@@ -102,6 +102,30 @@ it("runs a probe, the catalog and the store's observations once per request, the
   expect(again.sources[0]?.observedDate).toBe("2026-10-22");
   expect(fake.calls.filter((call) => call.kind === "submit")).toHaveLength(3);
 });
+it("a slow read finishes for the page that needs it; a status line stops waiting without cancelling it", async () => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const fake = await goLive({
+    submit: async (call) => {
+      const sql = (call.body as { query: string }).query;
+      if (sql.includes("INFORMATION_SCHEMA")) return rowsResponse(schemaFields, schema);
+      if (sql.includes("dim_semantic_metric_catalog`")) return rowsResponse(payloadFields, []);
+      await held;
+      return rowsResponse(payloadFields, [{ payload: JSON.stringify(observation) }]);
+    },
+  });
+  const page = loadReportMetadata("store-a", ["obt_orders"]);
+  const status = await loadReportMetadata("store-a", ["obt_orders"], { waitMs: 5 });
+  expect(status.sources[0]).toMatchObject({ metadata: "unknown", observedDate: null });
+  release();
+  expect((await page).sources[0]).toMatchObject({ metadata: "accessible", observedDate: "2026-10-22" });
+  expect(fake.calls.filter((call) => call.kind === "cancel")).toHaveLength(0);
+  // The next request's status line reads what the finished read cached.
+  requestHeaders.current = new Headers({ authorization: `Basic ${btoa(`viewer:${TEST_PASSWORD}`)}` });
+  const next = await loadReportMetadata("store-a", ["obt_orders"], { waitMs: 5 });
+  expect(next.sources[0]?.observedDate).toBe("2026-10-22");
+  expect(fake.calls.filter((call) => call.kind === "submit")).toHaveLength(3);
+});
 it("permission failure stays denied, does not retry a smaller schema, and does not substitute samples", async () => {
   const fake = await goLive({ submit: () => googleError(403, "accessDenied") });
   const result = await loadReportMetadata("store-a", ["obt_orders"]);
