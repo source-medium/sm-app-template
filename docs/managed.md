@@ -7,8 +7,8 @@ holds the credential, runs your SQL read-only, and checks on every request
 that the person or token behind it still has access.
 
 SourceMedium-hosted apps open at `<workspace>-app.sourcemedium.app`, such as
-`democo-app.sourcemedium.app`. Dashboards in the same workspace use
-`<workspace>-dashboards.sourcemedium.app`. Your workspace address stays the
+`democo-app.sourcemedium.app`. Hosted Metabase in the same workspace uses
+`<workspace>-metabase.sourcemedium.app`. Your workspace address stays the
 same when you rename or replace an app. Links to running apps continue to work. The same
 domain hosts workspace Metabase dashboards, with each app on its own origin.
 
@@ -64,7 +64,7 @@ change its code. SourceMedium keeps hosting it at the same address, with the
 same sign-in and data.
 
 1. In SourceMedium, choose **Customize the code** on the app's row in
-   **Dashboards & Apps**. Create the repository from this template when it
+   **Dashboards**. Create the repository from this template when it
    offers to; GitHub makes a private copy in your account or organization.
 2. Choose **Connect GitHub** and install SourceMedium's GitHub App on that
    account, for that repository. Back in SourceMedium, pick the repository if

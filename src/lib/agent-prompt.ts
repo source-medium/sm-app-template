@@ -114,7 +114,7 @@ function hostedCodeGuidance(codeSource: AgentPageContext["codeSource"]): string[
   const preview =
     "SourceMedium builds each push as a private preview and posts it on the commit as the SourceMedium preview status, with the preview's address or why the build failed; read it with gh pr checks or the commit's statuses. Never publish or merge without my approval: a workspace admin or editor publishes in SourceMedium.";
   const setup =
-    "a workspace admin or editor opens Dashboards & Apps in SourceMedium, chooses Customize the code on this app, then Create repository and Connect GitHub";
+    "a workspace admin or editor opens Dashboards in SourceMedium, chooses Customize the code on this app, then Create repository and Connect GitHub";
   if (codeSource === "template")
     return [
       `- SourceMedium hosts this app, and its live version runs SourceMedium's standard template, so a GitHub copy may not be connected yet. Before changing anything, check that you are in a clone of this app's own copy. If not, stop and ask me to set one up (${setup}; ${HOSTED_CODE_GUIDE}), then clone it.`,
