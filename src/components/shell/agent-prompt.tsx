@@ -395,7 +395,7 @@ function HostedCodeSteps({ fromTemplate }: { fromTemplate: boolean }) {
       </p>
       <ol className="mt-2 list-decimal space-y-1 pl-5">
         <li>
-          In SourceMedium, open <strong className="font-medium">Dashboards &amp; Apps</strong> and choose{" "}
+          In SourceMedium, open <strong className="font-medium">Dashboards</strong> and choose{" "}
           <strong className="font-medium">Customize the code</strong> on this app.
         </li>
         <li>
