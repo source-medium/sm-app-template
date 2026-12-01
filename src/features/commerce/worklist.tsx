@@ -17,19 +17,19 @@ const descriptions: Partial<Record<CommerceModule, string>> = {
   "subscriber-cohorts":
     "Compare equally mature months. Each cell is the percentage of the original signup cohort retained. A blank is a month the cohort has not reached.",
   "cancel-reasons":
-    "Cancellations by recorded reason, product variant and billing cadence in the selected period. Unrecorded reasons stay visible. Save rates require cancellation-flow entries and outcomes.",
+    "Includes subscriptions started and cancelled on the same day. The movement balance excludes these same-day cancellations. Reasons are grouped by product variant and billing cadence. Unrecorded reasons stay visible. Save rates require cancellation-flow entries and outcomes.",
   "mrr-exposure":
-    "Current monthly run rate by currency, excluding identified bundle components. The excluded count shows where bundle pricing needs reconciliation. Dunning shows payment recovery exposure when all active providers in the currency report a dunning signal.",
+    "Current monthly run rate by currency, excluding identified bundle components. The excluded count shows where bundle pricing needs reconciliation. A total is unknown when any included subscription has unknown monthly revenue. Dunning shows payment recovery exposure when all active providers in the currency report a dunning signal.",
   collections:
     "Settled Recharge charges net of refunds, by processing date and currency. Checkout and recurring charges are listed separately.",
   "billing-queue":
     "Recharge charges scheduled in the next 30 days and current failed charges. Examine the error and next retry. Scheduled amounts may change before collection.",
   "first-renewal":
-    "Completed 90-day observation windows from the subscriber’s first successful charge. A second successful recurring Recharge charge within the window counts once. Subscribers without a stable ID are excluded.",
+    "A paid charge is a settled Recharge charge with a positive amount after refunds. A later paid recurring charge within 90 days of the first paid charge counts once. Only completed observation windows are shown. Subscribers without a stable ID are excluded.",
   "cohort-value":
     "Settled Recharge revenue per original Recharge subscriber over their first 90 calendar days, by charge currency. Includes subscribers with no collected revenue in that currency. Only mature signup cohorts with linked charge coverage appear.",
   "stock-cover":
-    "Eligible stock across the store divided by average daily gross units ordered over the last 28 completed days. Unmatched positions are excluded.",
+    "Eligible stock across the store divided by average daily gross units ordered over the last 28 completed days. Oversold variants have zero days of cover. Unmatched positions are excluded.",
   "renewal-stock":
     "Next scheduled renewal per active subscription over the next 30 days. Compares matched variants across the store. Unmatched or unavailable stock is unknown. Orders, skips and replenishments can change this estimate.",
   "service-quality":
@@ -84,6 +84,8 @@ const quantityColumns = new Set([
   "Observed replies",
   "Median first reply (hours)",
   "Open records",
+  "Observed help desks",
+  "Help desks in period",
   "First-touch orders",
   "Last-touch orders",
   "Observed fulfillments",
@@ -135,7 +137,7 @@ export function CommerceWorklist({ section, rows }: { section: CommerceModule; r
       cells[header] = {
         display,
         sort: numeric ? (value ?? (decimal ? Number(raw) : null)) : raw,
-        tone: header === "Available units" && value === 0n ? "bad" : undefined,
+        tone: header === "Available units" && value !== null && value <= 0n ? "bad" : undefined,
       };
     });
     if (section === "attribution") {

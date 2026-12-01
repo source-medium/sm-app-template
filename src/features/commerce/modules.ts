@@ -109,7 +109,7 @@ export const modules = {
     heading: "Open support tickets by day",
     table: "rpt_support_backlog_daily",
     date: "snapshot_date",
-    headers: ["UTC date", "Open records", "Observed at (UTC)"],
+    headers: ["UTC date", "Open records", "Observed at (UTC)", "Observed help desks", "Help desks in period"],
   },
   "service-quality": {
     title: "Resolution time and satisfaction by team",

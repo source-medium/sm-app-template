@@ -153,9 +153,18 @@ test("a partial week and the stock quantity stay readable on a phone", async ({ 
   await page.goto("/subscriptions?store=sample-store-a&from=2026-11-03&to=2026-11-30");
   const movement = page.locator("#subscriber-movement");
   await expect(movement.getByText(/Partial weeks: .*Nov 30 \(1 day\)/)).toBeVisible();
-  await expect(
-    movement.getByRole("img", { name: "Subscriber movement chart" }).getByText("Nov 23", { exact: true }),
-  ).toBeVisible();
+  // Responsive ticks preserve both ends; the middle weeks that fit depend on the browser's font metrics.
+  const chart = movement.getByRole("img", { name: "Subscriber movement chart" });
+  await expect(chart.getByText("Nov 3", { exact: true })).toBeVisible();
+  await expect(chart.getByText("Nov 30", { exact: true })).toBeVisible();
+  const ticks = await chart.locator(".recharts-xAxis-tick-labels text").evaluateAll((labels) =>
+    labels.map((label) => {
+      const { left, right } = label.getBoundingClientRect();
+      return { left, right };
+    }),
+  );
+  expect(ticks.length).toBeGreaterThanOrEqual(2);
+  for (let i = 1; i < ticks.length; i++) expect(ticks[i]?.left).toBeGreaterThanOrEqual(ticks[i - 1]?.right ?? 0);
   await movement.getByRole("button", { name: "View as table" }).click();
   await expect(movement.getByRole("table").locator("tbody tr").first()).toContainText("Nov 30, 2026");
   await page.goto("/inventory?store=sample-store-a");

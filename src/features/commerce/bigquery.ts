@@ -19,13 +19,15 @@ FROM queue GROUP BY age_band ORDER BY MIN(age_hours) NULLS LAST`;
 const openOrder =
   "order_fulfillment_status IN ('unfulfilled', 'partial') AND (fulfillable_quantity > 0 OR fulfillable_quantity IS NULL)";
 const openTicket = "LOWER(ticket_status) = 'open'";
+// Subscription dates use the producer's business calendar. Older deliveries can have an invalid zone.
+const subscriptionToday = "COALESCE(SAFE.DATE(CURRENT_TIMESTAMP(), reporting_timezone), CURRENT_DATE(@zone))";
 
 export async function queryCommerceRows(module: CommerceModule, filters: ReportFilters, timeZone: string) {
   const access = await requireViewer({ live: true, storeId: filters.storeId });
   const report = modules[module];
   const table = access.warehouse.table(report.table);
   const eligibleInventory = `WITH positions AS (
-  SELECT *, COUNTIF(inventory_location_type != 'unknown') OVER (PARTITION BY sm_store_id) AS classified_positions
+  SELECT *, COUNTIF(inventory_location_type != 'unknown') OVER (PARTITION BY sm_store_id, source_system) AS classified_positions
   FROM ${access.warehouse.table("obt_inventory_positions")} WHERE sm_store_id = @store_id
 )
 SELECT *
@@ -42,16 +44,18 @@ FROM ${access.warehouse.table("rpt_subscriptions_performance_daily")} WHERE sm_s
   ROUND(100 * SAFE_DIVIDE(SUM(IF(months_since_signup=6, retained_subscribers, NULL)), SUM(IF(months_since_signup=6, cohort_size, NULL))), 1) AS month_6,
   ROUND(100 * SAFE_DIVIDE(SUM(IF(months_since_signup=12, retained_subscribers, NULL)), SUM(IF(months_since_signup=12, cohort_size, NULL))), 1) AS month_12
 FROM ${access.warehouse.table("rpt_subscription_signup_cohort_retention")} WHERE sm_store_id = @store_id
- AND cohort_month >= DATE_SUB(DATE_TRUNC(CURRENT_DATE(reporting_timezone), MONTH), INTERVAL 18 MONTH)
- AND DATE_ADD(cohort_month, INTERVAL months_since_signup MONTH) < DATE_TRUNC(CURRENT_DATE(reporting_timezone), MONTH)
+ AND cohort_month >= DATE_SUB(DATE_TRUNC(${subscriptionToday}, MONTH), INTERVAL 18 MONTH)
+ AND DATE_ADD(cohort_month, INTERVAL months_since_signup MONTH) < DATE_TRUNC(${subscriptionToday}, MONTH)
 GROUP BY signup_month ORDER BY signup_month DESC`,
     "cancel-reasons": `SELECT COALESCE(NULLIF(TRIM(cancellation_reason), ''), 'Reason unknown') AS reason, COALESCE(product_title,'Unknown') AS product, COALESCE(CAST(variant_id AS STRING),'Unknown') AS variant,
  COALESCE(CONCAT(CAST(order_interval_frequency AS STRING), ' ',order_interval_unit),'Unknown') AS cadence, COUNT(*) AS ended
 FROM ${access.warehouse.table("obt_subscriptions")} WHERE sm_store_id = @store_id AND subscription_cancelled_date BETWEEN @from AND @to AND subscription_cancelled_date IS NOT NULL GROUP BY reason,product,variant,cadence
 ORDER BY ended DESC, reason, product, variant, cadence LIMIT 100`,
     "mrr-exposure": `SELECT subscription_currency_code AS currency,
- SUM(IF(is_active AND NOT is_bundle_component, subscription_mrr, NULL)) AS monthly_run_rate,
+ IF(COUNTIF(is_active AND NOT is_bundle_component AND subscription_mrr IS NULL) = 0,
+     SUM(IF(is_active AND NOT is_bundle_component, subscription_mrr, NULL)), NULL) AS monthly_run_rate,
  CASE WHEN COUNTIF(is_active AND NOT is_bundle_component AND COALESCE(LOWER(platform),'') NOT IN ('recharge','skio'))>0 THEN NULL
+     WHEN COUNTIF(is_dunning AND NOT is_bundle_component AND subscription_mrr IS NULL)>0 THEN NULL
      WHEN COUNTIF(is_dunning AND NOT is_bundle_component)=0 THEN 0
      ELSE SUM(IF(is_dunning AND NOT is_bundle_component,subscription_mrr,NULL)) END AS at_risk_mrr,
  COUNTIF(is_bundle_component AND (is_active OR is_dunning)) AS excluded_bundles
@@ -61,14 +65,14 @@ FROM ${access.warehouse.table("obt_subscription_charges")} WHERE sm_store_id = @
 GROUP BY currency,billing_type ORDER BY currency,billing_type`,
     "billing-queue": `SELECT IF(is_failed,'Failed','Scheduled') AS billing_state,charge_id AS charge,charge_scheduled_date AS due, charge_currency_code AS currency,
  charge_amount AS amount_due, charge_error_type AS failure, CAST(charge_retry_at AS STRING) AS retry
-FROM ${access.warehouse.table("obt_subscription_charges")} WHERE sm_store_id = @store_id AND (is_failed OR (LOWER(charge_status)='queued' AND charge_scheduled_date BETWEEN CURRENT_DATE(reporting_timezone) AND DATE_ADD(CURRENT_DATE(reporting_timezone), INTERVAL 29 DAY)))
+FROM ${access.warehouse.table("obt_subscription_charges")} WHERE sm_store_id = @store_id AND (is_failed OR (LOWER(charge_status)='queued' AND charge_scheduled_date BETWEEN ${subscriptionToday} AND DATE_ADD(${subscriptionToday}, INTERVAL 29 DAY)))
 ORDER BY is_failed DESC, charge_scheduled_date, charge_id LIMIT 100`,
     "first-renewal": `WITH paid AS (
- SELECT sm_store_id, subscriber_id, charge_sequence, DATE(charge_processed_at, reporting_timezone) AS paid_day, reporting_timezone,
+ SELECT sm_store_id, subscriber_id, charge_sequence, charge_process_date AS paid_day, ${subscriptionToday} AS observed_day,
  ROW_NUMBER() OVER(PARTITION BY sm_store_id,subscriber_id ORDER BY charge_processed_at,charge_id) AS seq
- FROM ${access.warehouse.table("obt_subscription_charges")} WHERE sm_store_id = @store_id AND is_successful AND subscriber_id IS NOT NULL AND charge_processed_at IS NOT NULL
+ FROM ${access.warehouse.table("obt_subscription_charges")} WHERE sm_store_id = @store_id AND is_settled_charge AND charge_net_amount > 0 AND subscriber_id IS NOT NULL AND charge_processed_at IS NOT NULL AND charge_process_date IS NOT NULL
 ), firsts AS (
- SELECT sm_store_id, subscriber_id, paid_day, reporting_timezone FROM paid WHERE seq=1 AND DATE_ADD(LAST_DAY(paid_day),INTERVAL 90 DAY) < CURRENT_DATE(reporting_timezone)
+ SELECT sm_store_id, subscriber_id, paid_day FROM paid WHERE seq=1 AND DATE_ADD(LAST_DAY(paid_day),INTERVAL 90 DAY) < observed_day
 ), outcome AS (
  SELECT f.sm_store_id,f.subscriber_id,f.paid_day, COUNTIF(p.seq>1 AND LOWER(p.charge_sequence)='recurring')>0 AS renewed
  FROM firsts f LEFT JOIN paid p ON f.sm_store_id=p.sm_store_id AND f.subscriber_id=p.subscriber_id AND p.paid_day BETWEEN f.paid_day AND DATE_ADD(f.paid_day, INTERVAL 90 DAY)
@@ -78,7 +82,7 @@ SELECT DATE_TRUNC(paid_day,MONTH) AS signup_month, COUNT(*) AS eligible_people, 
  ROUND(100*SAFE_DIVIDE(COUNTIF(renewed),COUNT(*)),1) AS renewal_pct FROM outcome GROUP BY signup_month ORDER BY signup_month DESC LIMIT 24`,
     "cohort-value": `WITH collected AS (SELECT sm_store_id,subscriber_id,charge_process_date,charge_currency_code,charge_net_amount FROM ${access.warehouse.table("obt_subscription_charges")} WHERE sm_store_id = @store_id AND is_settled_charge AND charge_currency_code IS NOT NULL),
 members AS (SELECT sm_store_id,subscriber_id,MIN(subscription_created_date) AS signup_day, DATE_TRUNC(MIN(subscription_created_date),MONTH) AS subscriber_cohort_month FROM ${access.warehouse.table("obt_subscriptions")}
- WHERE sm_store_id = @store_id AND subscriber_id IS NOT NULL AND LOWER(platform) = 'recharge' GROUP BY sm_store_id,subscriber_id HAVING DATE_ADD(LAST_DAY(MIN(subscription_created_date)), INTERVAL 90 DAY)<CURRENT_DATE(MAX(reporting_timezone))),
+ WHERE sm_store_id = @store_id AND subscriber_id IS NOT NULL AND LOWER(platform) = 'recharge' GROUP BY sm_store_id,subscriber_id HAVING DATE_ADD(LAST_DAY(MIN(subscription_created_date)), INTERVAL 90 DAY)<MIN(${subscriptionToday})),
 sizes AS (SELECT sm_store_id,subscriber_cohort_month,COUNT(*) AS people FROM members GROUP BY 1,2)
 SELECT m.subscriber_cohort_month AS signup_month,c.charge_currency_code AS currency, s.people,
  ROUND(SAFE_DIVIDE(SUM(c.charge_net_amount),s.people),2) AS value_per_person
@@ -92,11 +96,11 @@ sales AS (SELECT l.sm_store_id,l.sm_product_variant_key,SUM(l.order_line_quantit
  AND DATE(l.order_processed_at_local_datetime) BETWEEN DATE_SUB(CURRENT_DATE(@zone), INTERVAL 28 DAY) AND DATE_SUB(CURRENT_DATE(@zone), INTERVAL 1 DAY)
  GROUP BY 1,2)
 SELECT product,sm_product_variant_key AS variant_key,available_units,COALESCE(sold_units,0) AS sold_units,
- ROUND(SAFE_DIVIDE(available_units*28,IF(sold_units>0,sold_units,NULL)),1) AS cover_days
+ ROUND(SAFE_DIVIDE(GREATEST(available_units, 0)*28,IF(sold_units>0,sold_units,NULL)),1) AS cover_days
 FROM stock LEFT JOIN sales USING(sm_store_id,sm_product_variant_key) ORDER BY cover_days ASC NULLS LAST,product,variant_key LIMIT 100`,
     "renewal-stock": `WITH upcoming AS (
  SELECT sm_store_id,subscription_id,platform,subscription_next_charge_scheduled_date,subscription_quantity
- FROM ${access.warehouse.table("dim_subscriptions")} WHERE sm_store_id = @store_id AND is_active AND subscription_quantity>0 AND subscription_next_charge_scheduled_date BETWEEN CURRENT_DATE(reporting_timezone) AND DATE_ADD(CURRENT_DATE(reporting_timezone), INTERVAL 29 DAY)
+ FROM ${access.warehouse.table("dim_subscriptions")} WHERE sm_store_id = @store_id AND is_active AND subscription_quantity>0 AND subscription_next_charge_scheduled_date BETWEEN ${subscriptionToday} AND DATE_ADD(${subscriptionToday}, INTERVAL 29 DAY)
 ), demand AS (
  SELECT u.sm_store_id,s.sm_product_variant_key,COALESCE(s.product_title,'Unmatched subscription product') AS product,
  SUM(u.subscription_quantity) AS due_units, MIN(u.subscription_next_charge_scheduled_date) AS next_due
@@ -111,7 +115,7 @@ SELECT product,sm_product_variant_key AS variant_key,due_units,available_units,G
 FROM variants LEFT JOIN stock USING(sm_store_id,sm_product_variant_key)
 ORDER BY short_units DESC NULLS LAST,next_due,variant_key LIMIT 100`,
     "service-quality": `SELECT source_system, COALESCE(ticket_assignee_team_name,'Unassigned') AS team, COALESCE(ticket_communication_channel,'Unknown') AS channel, COUNT(*) AS closed_count,
- ROUND(APPROX_QUANTILES(ticket_resolution_time_hours,100)[SAFE_OFFSET(50)],1) AS resolution_hours,
+ ROUND(APPROX_QUANTILES(IF(LOWER(ticket_status) = 'closed' AND ticket_closed_at >= ticket_created_at, TIMESTAMP_DIFF(ticket_closed_at,ticket_created_at,SECOND)/3600.0, NULL),100)[SAFE_OFFSET(50)],1) AS resolution_hours,
  ROUND(AVG(SAFE_CAST(ticket_csat_score AS FLOAT64)),2) AS csat, COUNT(SAFE_CAST(ticket_csat_score AS FLOAT64)) AS responses
 FROM ${access.warehouse.table("obt_customer_support_tickets")} WHERE sm_store_id = @store_id AND DATE(ticket_closed_at_local_datetime) BETWEEN @from AND @to AND ticket_closed_at_local_datetime IS NOT NULL GROUP BY source_system,team,channel ORDER BY closed_count DESC,source_system,team,channel LIMIT 100`,
     "closed-tickets": `SELECT DATE(ticket_closed_at_local_datetime) AS day, COUNT(DISTINCT sm_ticket_key) AS closed_count
@@ -123,14 +127,26 @@ FROM opened t LEFT JOIN ${access.warehouse.table("obt_customer_support_ticket_me
 SELECT COALESCE(ticket_communication_channel,'Unknown') AS channel,COUNT(*) AS opened_count,COUNT(first_reply) AS replied_count,
  ROUND(APPROX_QUANTILES(TIMESTAMP_DIFF(first_reply,ticket_created_at,SECOND)/3600,100)[SAFE_OFFSET(50)],1) AS first_reply_hours
 FROM replies GROUP BY channel ORDER BY opened_count DESC,channel`,
-    "model-comparison": `SELECT COALESCE(dimension_value.marketing_channel,'Unknown') AS channel,
+    "model-comparison": `WITH channels AS (
+SELECT COALESCE(dimension_value.marketing_channel,'Unknown') AS channel,
  SUM(first_touch_conversion_impact.marketing_channel) AS first_credit, SUM(last_touch_conversion_impact.marketing_channel) AS last_credit
 FROM ${access.warehouse.table("obt_purchase_journeys_with_mta_models")} WHERE sm_store_id = @store_id AND DATE(purchase_local_datetime) BETWEEN @from AND @to
-GROUP BY channel HAVING first_credit>0 OR last_credit>0 ORDER BY first_credit DESC,channel LIMIT 100`,
+GROUP BY channel HAVING first_credit>0 OR last_credit>0
+), ranked AS (
+ SELECT *, ROW_NUMBER() OVER(ORDER BY COALESCE(first_credit,0)+COALESCE(last_credit,0) DESC, channel) AS channel_rank, COUNT(*) OVER() AS channel_count FROM channels
+)
+SELECT IF(channel_count > 100 AND channel_rank > 99,'Other channels',channel) AS channel,
+ SUM(first_credit) AS first_credit,SUM(last_credit) AS last_credit
+FROM ranked GROUP BY 1 ORDER BY MIN(channel_rank)`,
     "fulfillment-history": `SELECT snapshot_date, SUM(open_count) AS open_count, CAST(MAX(observed_at) AS STRING) AS observed_utc
 FROM ${table} WHERE sm_store_id = @store_id AND snapshot_date BETWEEN @from AND @to GROUP BY snapshot_date ORDER BY snapshot_date DESC`,
-    "support-history": `SELECT snapshot_date, SUM(open_count) AS open_count, CAST(MAX(observed_at) AS STRING) AS observed_utc
-FROM ${table} WHERE sm_store_id = @store_id AND snapshot_date BETWEEN @from AND @to GROUP BY snapshot_date ORDER BY snapshot_date DESC`,
+    "support-history": `WITH observations AS (
+ SELECT snapshot_date,source_system,open_count,observed_at,COUNT(DISTINCT source_system) OVER () AS period_desks
+ FROM ${table} WHERE sm_store_id = @store_id AND snapshot_date BETWEEN @from AND @to
+)
+SELECT snapshot_date,IF(COUNT(DISTINCT source_system)=MAX(period_desks),SUM(open_count),NULL) AS open_count,
+ CAST(MAX(observed_at) AS STRING) AS observed_utc,COUNT(DISTINCT source_system) AS observed_desks,MAX(period_desks) AS period_desks
+FROM observations GROUP BY snapshot_date ORDER BY snapshot_date DESC`,
     "shipping-speed": `SELECT DATE_TRUNC(DATE(order_created_at,@zone), WEEK(MONDAY)) AS created_week,COUNT(*) AS eligible_orders,
  COUNTIF(first_fulfilled_at>=order_created_at) AS observed_ships,
  ROUND(APPROX_QUANTILES(IF(first_fulfilled_at>=order_created_at,TIMESTAMP_DIFF(first_fulfilled_at,order_created_at,MINUTE)/60,NULL),100)[SAFE_OFFSET(50)],1) AS fulfill_hours,
@@ -158,7 +174,7 @@ LIMIT 100`,
 FROM (${eligibleInventory})
 ORDER BY inventory_quantity_available ASC NULLS LAST, sm_inventory_position_key LIMIT 100`,
     "inventory-locations": `SELECT inventory_location_name, SUM(inventory_quantity_available) AS available_units FROM (${eligibleInventory}) GROUP BY inventory_location_name ORDER BY available_units DESC, inventory_location_name LIMIT 100`,
-    "inventory-totals": `SELECT SUM(inventory_quantity_available) AS available_units, COUNTIF(inventory_quantity_available = 0) AS out_of_stock_positions, COUNT(*) AS eligible_positions,
+    "inventory-totals": `SELECT SUM(inventory_quantity_available) AS available_units, COUNTIF(inventory_quantity_available <= 0) AS out_of_stock_positions, COUNT(*) AS eligible_positions,
  FORMAT_TIMESTAMP('%Y-%m-%d %H:%M UTC', MAX(inventory_snapshot_at), 'UTC') AS snapshot_utc
 FROM (${eligibleInventory}) HAVING COUNT(*) > 0`,
     "customer-service": `SELECT sm_ticket_key, ticket_status, ${ageHours("ticket_created_at")} AS age_hours, ticket_priority, ticket_assignee_full_name
@@ -189,9 +205,7 @@ FROM ranked GROUP BY 1 ORDER BY attributed_orders DESC,marketing_channel`,
     sql: statements[module],
     params: [
       { name: "store_id", type: "STRING", value: filters.storeId },
-      ...(["subscription-list", "shipping-speed", "stock-cover"].includes(module)
-        ? [{ name: "zone", type: "STRING" as const, value: timeZone }]
-        : []),
+      ...(statements[module].includes("@zone") ? [{ name: "zone", type: "STRING" as const, value: timeZone }] : []),
       ...(report.date
         ? [
             { name: "from", type: "DATE" as const, value: filters.range.from },

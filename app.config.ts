@@ -50,6 +50,7 @@ export type NavItem = {
 };
 
 const inventoryFields = [
+  "source_system",
   "inventory_quantity_available",
   "inventory_location_type",
   "is_inventory_default_total_eligible",
@@ -285,10 +286,10 @@ export const appConfig = {
             "charge_amount",
             "charge_scheduled_date",
             "charge_retry_at",
+            "reporting_timezone",
             "charge_error_type",
             "charge_status",
             "is_failed",
-            "reporting_timezone",
           ],
           emptyReason: "This section needs charge schedules and payment outcomes for this store.",
         },
@@ -296,13 +297,15 @@ export const appConfig = {
           relation: "obt_subscription_charges",
           fields: [
             "subscriber_id",
-            "is_successful",
+            "is_settled_charge",
+            "charge_net_amount",
             "charge_processed_at",
+            "charge_process_date",
+            "reporting_timezone",
             "charge_id",
             "charge_sequence",
-            "reporting_timezone",
           ],
-          emptyReason: "This section needs linked successful charge history for this store.",
+          emptyReason: "This section needs linked settled charge history for this store.",
         },
         "cohort-value": {
           relation: "obt_subscription_charges",
@@ -388,9 +391,9 @@ export const appConfig = {
             "subscription_id",
             "platform",
             "is_active",
+            "reporting_timezone",
             "subscription_next_charge_scheduled_date",
             "subscription_quantity",
-            "reporting_timezone",
           ],
           emptyReason: "This section needs scheduled renewals, matched variants and eligible stock for this store.",
           alsoRequires: [
@@ -415,7 +418,7 @@ export const appConfig = {
         "support-history": {
           relation: "rpt_support_backlog_daily",
           waitsForObservation: true,
-          fields: ["snapshot_date", "open_count", "observed_at"],
+          fields: ["snapshot_date", "open_count", "observed_at", "source_system"],
           emptyReason: "Daily observations start after the first warehouse snapshot for this store.",
         },
         "service-quality": {
@@ -425,7 +428,9 @@ export const appConfig = {
             "source_system",
             "ticket_assignee_team_name",
             "ticket_communication_channel",
-            "ticket_resolution_time_hours",
+            "ticket_created_at",
+            "ticket_closed_at",
+            "ticket_status",
             "ticket_csat_score",
           ],
           emptyReason: "This section needs ticket closures and survey fields for this store.",

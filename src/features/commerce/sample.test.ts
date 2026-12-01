@@ -30,7 +30,8 @@ it("ties stock totals and location bars to the position list", () => {
   const rows = sampleCommerceRows("inventory", filters, today);
   const [[units, zero, positions] = []] = sampleCommerceRows("inventory-totals", filters, today);
   expect(Number(positions)).toBe(rows.length);
-  expect(Number(zero)).toBe(rows.filter((r) => r[4] === "0").length);
+  expect(rows.some((r) => Number(r[4]) < 0)).toBe(true);
+  expect(Number(zero)).toBe(rows.filter((r) => Number(r[4]) <= 0).length);
   expect(Number(units)).toBe(
     sampleCommerceRows("inventory-locations", filters, today).reduce((n, r) => n + Number(r[1]), 0),
   );

@@ -20,7 +20,7 @@ function inventoryPositions(store: string, today: string) {
   const random = seededRandom(`inventory|${store}|${today}`);
   return LOCATIONS.flatMap((location, site) =>
     PRODUCTS.map((product, sku) => {
-      const units = sku === site ? 0 : randomInt(random, 1, 12 + 40 * (site + 1));
+      const units = sku === 0 && site === 0 ? -2 : sku === site ? 0 : randomInt(random, 1, 12 + 40 * (site + 1));
       return [`SM-${1001 + sku}`, product, location, today + " 08:00 UTC", String(units)];
     }),
   ).sort((a, b) => Number(a[4]) - Number(b[4]));
@@ -114,7 +114,7 @@ export function sampleCommerceRows(module: CommerceModule, filters: ReportFilter
     case "support-history":
       return days.map((day) => {
         const queue = sampleQueue(module === "fulfillment-history" ? "fulfillment" : "customer-service", storeId, day);
-        return [day, String(queue.length), day + " 08:00:00 UTC"];
+        return [day, String(queue.length), day + " 08:00:00 UTC", ...(module === "support-history" ? ["1", "1"] : [])];
       });
     case "closed-tickets":
       return days.map((date) => [date, String(arrivals(storeId, addDays(date, -1)))]);
@@ -150,7 +150,7 @@ export function sampleCommerceRows(module: CommerceModule, filters: ReportFilter
           "Variant-" + (1001 + i),
           String(units),
           String(sold),
-          sold ? ((units * 28) / sold).toFixed(1) : "No recent sales",
+          sold ? ((Math.max(0, units) * 28) / sold).toFixed(1) : "No recent sales",
         ];
       }).sort(
         (a, b) =>
@@ -316,7 +316,7 @@ export function sampleCommerceRows(module: CommerceModule, filters: ReportFilter
       return [
         [
           String(positions.reduce((n, p) => n + Number(p[4]), 0)),
-          String(positions.filter((p) => p[4] === "0").length),
+          String(positions.filter((p) => Number(p[4]) <= 0).length),
           String(positions.length),
           today + " 08:00 UTC",
         ],
