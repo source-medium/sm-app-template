@@ -295,11 +295,15 @@ export function CommerceVisuals({
           tableView={children}
           title={fulfillment ? "Shopify-reported backlog by day" : "Open support tickets by day"}
           axis="Observed date (UTC)"
-          description="Open at each daily UTC observation. Gaps mean no observation was recorded."
+          description={
+            fulfillment
+              ? "Open at each daily UTC observation. Gaps mean no observation was recorded."
+              : "Daily totals require an observation from every help desk seen in the selected period. The table shows coverage for each date."
+          }
           definition={
             fulfillment
               ? "Shopify marked these non-test, uncancelled orders unfulfilled or partially fulfilled. The current worklist also checks line eligibility."
-              : "The count includes open tickets from the Gorgias and Richpanel help desks observed that day."
+              : "The total counts open tickets across the observed Gorgias and Richpanel help desks."
           }
           dated
           bar
@@ -352,7 +356,16 @@ export function CommerceVisuals({
         />
       );
     }
-    case "model-comparison":
+    case "model-comparison": {
+      // The SQL orders by combined credit and folds channels beyond the table limit into its last row.
+      const remainder = rows.slice(9);
+      const chartRows =
+        rows.length > 10
+          ? [
+              ...rows.slice(0, 9),
+              ["Other channels", ...[1, 2].map((column) => total(remainder, column)?.toString() ?? "Unknown")],
+            ]
+          : rows;
       return (
         <Plot
           tableView={children}
@@ -360,14 +373,15 @@ export function CommerceVisuals({
           axis="Channel"
           horizontal
           bar
-          description="First-touch and last-touch order credit for the selected purchase dates."
-          rows={rows.slice(0, 10)}
+          description="Channels ranked by combined first-touch and last-touch credit. Other channels includes the remaining credit."
+          rows={chartRows}
           series={[
             { column: 1, label: "First touch", color: "1" },
             { column: 2, label: "Last touch", color: "2" },
           ]}
         />
       );
+    }
     case "closed-tickets":
       return (
         <Plot

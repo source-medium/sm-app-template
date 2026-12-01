@@ -112,6 +112,7 @@ it("keeps inventory totals and location summaries available when the worklist la
   const relation = "obt_inventory_positions";
   const fields = [
     "sm_store_id",
+    "source_system",
     "inventory_quantity_available",
     "inventory_location_type",
     "is_inventory_default_total_eligible",
