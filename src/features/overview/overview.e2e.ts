@@ -120,15 +120,18 @@ test("overview: scoped channel links fit the phone and land below its header eve
   await link.click();
   const heading = page.locator("#performance-trends h2");
   await expect(heading).toBeInViewport();
-  await expect
-    .poll(() =>
-      heading.evaluate(
-        (el) =>
-          el.getBoundingClientRect().top >=
-          (document.getElementById("report-top-bar")?.getBoundingClientRect().bottom ?? 0) - 1,
-      ),
-    )
-    .toBe(true);
+  const clearsHeader = () =>
+    heading.evaluate(
+      (el) =>
+        el.getBoundingClientRect().top >=
+        (document.getElementById("report-top-bar")?.getBoundingClientRect().bottom ?? 0) - 1,
+    );
+  await expect.poll(clearsHeader).toBe(true);
+  // A store picker can gain a second row after the browser follows the fragment.
+  await page.locator("#report-top-bar").evaluate((bar) => {
+    bar.style.minHeight = bar.getBoundingClientRect().height + 40 + "px";
+  });
+  await expect.poll(clearsHeader).toBe(true);
 });
 
 test("overview: cumulative trends and revenue highlights preserve scope and exact accessible values", async ({

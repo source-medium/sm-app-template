@@ -17,7 +17,24 @@ export function AnchoredReportBody({
     const report = body.current;
     const bar = document.getElementById("report-top-bar");
     if (!report || !bar) return;
-    const measure = () => report.style.setProperty("--report-top-bar-height", `${bar.offsetHeight}px`);
+    let previousHeight = bar.offsetHeight;
+    const measure = () => {
+      const height = bar.offsetHeight;
+      report.style.setProperty("--report-top-bar-height", `${height}px`);
+      if (height === previousHeight) return;
+      const target = location.hash && document.getElementById(location.hash.slice(1));
+      // A streamed store picker can resize the sticky bar after fragment navigation.
+      // Preserve a target aligned to its old edge, leaving a reader who scrolled away in place.
+      if (
+        target &&
+        report.contains(target) &&
+        !target.hasAttribute("data-scroll-nearest") &&
+        Math.abs(target.getBoundingClientRect().top - (bar.getBoundingClientRect().top + previousHeight)) <= 1
+      ) {
+        target.scrollIntoView({ block: "start", behavior: "instant" });
+      }
+      previousHeight = height;
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(bar);

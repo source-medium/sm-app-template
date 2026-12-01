@@ -17,6 +17,7 @@ export async function DataRegion<T>({
   emptyMessage,
   emptyAction,
   timestamp,
+  showSampleTimestamp = true,
   errorContent,
   children,
 }: {
@@ -31,6 +32,8 @@ export async function DataRegion<T>({
    * region on the view waits for and stamps (one load time per view).
    */
   timestamp: string | false;
+  /** A sample report can identify its synthetic load once while live regions retain their own cache provenance. */
+  showSampleTimestamp?: boolean;
   /** Keep applied form controls available when their options query fails. The error still renders. */
   errorContent?: React.ReactNode;
   children: (data: T) => React.ReactNode;
@@ -55,7 +58,7 @@ export async function DataRegion<T>({
   return (
     <div className="flex flex-col gap-3">
       {isEmpty(data) ? <EmptyState message={emptyMessage} action={emptyAction} /> : children(data)}
-      {timestamp !== false && (
+      {timestamp !== false && (access.mode === "live" || showSampleTimestamp) && (
         <p className="text-xs text-muted-foreground">
           {access.mode === "live" ? "Loaded at " : "Sample loaded at "}
           <time dateTime={completedAt} data-slot="data-loaded-at">

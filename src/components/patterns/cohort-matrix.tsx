@@ -15,10 +15,12 @@ export type CohortCell = {
  */
 export function CohortMatrix({
   caption,
+  sizeLabel = "Customers",
   columns,
   rows,
 }: {
   caption: string;
+  sizeLabel?: string;
   columns: string[];
   rows: { id: string; label: string; size: string; cells: CohortCell[] }[];
 }) {
@@ -43,7 +45,7 @@ export function CohortMatrix({
       <TableHeader className="sticky top-0 z-10 bg-muted">
         <TableRow>
           <TableHead>Cohort</TableHead>
-          <TableHead className="text-right">Customers</TableHead>
+          <TableHead className="text-right">{sizeLabel}</TableHead>
           {columns.map((column) => (
             <TableHead key={column} className="px-2 text-right">
               {column}

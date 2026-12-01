@@ -33,6 +33,11 @@ it("keeps the IDs the Metabase template's Start here list uses", () => {
       "cohort-health",
       "geography-mix",
       "store-portfolio",
+      "subscription-health",
+      "inventory-priorities",
+      "fulfillment-queue",
+      "support-queue",
+      "attribution-mix",
     ].sort(),
   );
   expect(PRESET_RELATIONS.length).toBeLessThanOrEqual(12);

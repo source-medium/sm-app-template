@@ -176,6 +176,12 @@ export function formatWallTime(datetime: string | null): string {
   return datetime ? wallTime.format(new Date(`${datetime.slice(0, 19)}Z`)) : EMPTY_VALUE;
 }
 
+/** A UTC warehouse timestamp, including values returned without an explicit offset. */
+export function formatUtcObservation(raw: string): string {
+  const utc = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})(:\d{2})?(?:\.\d+)?(?: UTC|Z|\+00(?::00)?)?$/.exec(raw);
+  return utc ? formatWallTime(utc[1] + "T" + utc[2] + (utc[3] ?? ":00")) + " UTC" : raw;
+}
+
 /** The calendar date (YYYY-MM-DD) at an instant in a time zone: an IANA name or an offset such as "-07:00". */
 export function calendarDate(now: Date, timeZone: string): string {
   const parts = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" })

@@ -4,10 +4,10 @@
  * The navigation, rendered from app.config.ts. On narrow screens the shadcn
  * sidebar becomes a sheet opened from the top bar.
  */
-import { Suspense, use } from "react";
+import { Suspense, use, useCallback } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { appConfig } from "@/app.config";
+import { appConfig, type NavItem } from "@/app.config";
 import { SHARED_FILTERS } from "@/lib/filters";
 import { LinkPending } from "./pending";
 import {
@@ -45,18 +45,31 @@ import { ThemeControl } from "./theme-control";
  * Connection page keeps them.
  */
 export function AppSidebar({
+  missing = {},
   fixedStore = false,
   storeCount,
   sample = false,
   theme,
 }: {
+  missing?: Record<string, string>;
   fixedStore?: boolean;
   /** How many stores the viewer can see; null when the list could not be read. */
   storeCount: Promise<number | null>;
   sample?: boolean;
   theme: Theme;
 }) {
+  const groupFor = (item: NavItem) => (missing[item.href] ? "Needs data" : (item.group ?? "Reports"));
+  const groups = [...new Set(appConfig.nav.map(groupFor))].filter((group) => group !== "Needs data");
+  if (appConfig.nav.some((item) => groupFor(item) === "Needs data")) groups.push("Needs data");
   const pathname = usePathname();
+  const revealActive = useCallback((link: HTMLAnchorElement | null) => {
+    const menu = link?.closest<HTMLElement>('[data-slot="sidebar-content"]');
+    if (!link || !menu) return;
+    const { top, bottom } = link.getBoundingClientRect();
+    const bounds = menu.getBoundingClientRect();
+    if (bottom > bounds.bottom) menu.scrollTop += bottom - bounds.bottom;
+    else if (top < bounds.top) menu.scrollTop += top - bounds.top;
+  }, []);
   const searchParams = useSearchParams();
   const shared = new URLSearchParams();
   for (const name of SHARED_FILTERS) {
@@ -69,13 +82,13 @@ export function AppSidebar({
         <AppName />
       </SidebarHeader>
       <SidebarContent>
-        {[...new Set(appConfig.nav.map((item) => item.group ?? "Reports"))].map((group) => (
+        {groups.map((group) => (
           <SidebarGroup key={group}>
             <SidebarGroupLabel>{group}</SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
                 {appConfig.nav
-                  .filter((item) => (item.group ?? "Reports") === group && (!fixedStore || item.scope !== "all-stores"))
+                  .filter((item) => groupFor(item) === group && (!fixedStore || item.scope !== "all-stores"))
                   .map((item) => {
                     const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
                     const target = new URLSearchParams(shared);
@@ -92,7 +105,12 @@ export function AppSidebar({
                     const link = (
                       <SidebarMenuItem key={item.href}>
                         <SidebarMenuButton asChild isActive={active} tooltip={item.label}>
-                          <Link prefetch={false} href={href} aria-current={active ? "page" : undefined}>
+                          <Link
+                            ref={active ? revealActive : undefined}
+                            prefetch={false}
+                            href={href}
+                            aria-current={active ? "page" : undefined}
+                          >
                             <item.icon aria-hidden />
                             <span>{item.label}</span>
                             <LinkPending className="ml-auto" />

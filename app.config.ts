@@ -21,6 +21,14 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+type SourceRequirement = {
+  relation: string;
+  fields?: readonly string[];
+  emptyReason?: string;
+  waitsForObservation?: boolean;
+  alsoRequires?: readonly { relation: string; fields?: readonly string[] }[];
+};
+
 export type NavItem = {
   href: `/${string}`;
   label: string;
@@ -28,6 +36,9 @@ export type NavItem = {
   scope?: "all-stores";
   group?: string;
   comparisons?: boolean;
+  requirement?: SourceRequirement;
+  sections?: Record<string, SourceRequirement>;
+  dataNeeded?: string;
   /** The view reads `sales_channel`, so the sidebar carries the applied sales channel to it. */
   salesChannel?: boolean;
   /**
@@ -36,6 +47,17 @@ export type NavItem = {
    * "View in report". Deleting the view's entry removes its links.
    */
   metrics?: readonly string[];
+};
+
+const inventoryFields = [
+  "inventory_quantity_available",
+  "inventory_location_type",
+  "is_inventory_default_total_eligible",
+  "is_inventory_quantity_eligible",
+];
+const inventorySource = {
+  relation: "obt_inventory_positions",
+  emptyReason: "This store has no inventory snapshots yet. Stock levels will appear after the first snapshot arrives.",
 };
 
 export const appConfig = {
@@ -63,6 +85,11 @@ export const appConfig = {
     {
       group: "Business",
       href: "/overview",
+      dataNeeded: "Commerce data",
+      requirement: {
+        relation: "rpt_executive_summary_daily",
+        fields: ["date", "sm_channel", "order_net_revenue", "order_count"],
+      },
       comparisons: true,
       salesChannel: true,
       label: "Overview",
@@ -78,16 +105,55 @@ export const appConfig = {
     {
       group: "Business",
       href: "/performance",
+      dataNeeded: "Performance data",
+      sections: {
+        business: {
+          relation: "rpt_executive_summary_daily",
+          fields: ["date", "sm_channel", "order_net_revenue", "order_count"],
+          emptyReason: "Business performance needs daily sales summaries.",
+        },
+        platforms: {
+          relation: "rpt_ad_performance_daily",
+          fields: ["date", "sm_channel", "source_system", "ad_spend"],
+          emptyReason: "Platform performance needs daily advertising records.",
+        },
+      },
       comparisons: true,
       salesChannel: true,
       label: "Performance tables",
       icon: Table2,
     },
-    { group: "Business", href: "/stores", comparisons: true, label: "All stores", icon: Store, scope: "all-stores" },
-    { group: "Marketing", href: "/paid-marketing", comparisons: true, label: "Paid marketing", icon: Megaphone },
+    {
+      group: "Business",
+      href: "/stores",
+      comparisons: true,
+      label: "All stores",
+      icon: Store,
+      scope: "all-stores",
+      dataNeeded: "Commerce data",
+      requirement: {
+        relation: "rpt_executive_summary_daily",
+        fields: ["date", "sm_channel", "order_net_revenue", "order_count", "ad_spend"],
+        emptyReason: "None of the stores in this workspace have published sales summaries yet.",
+      },
+    },
+    {
+      group: "Marketing",
+      href: "/paid-marketing",
+      dataNeeded: "Ad performance data",
+      requirement: { relation: "rpt_ad_performance_daily", fields: ["date", "source_system", "ad_spend"] },
+      comparisons: true,
+      label: "Paid marketing",
+      icon: Megaphone,
+    },
     {
       group: "Marketing",
       href: "/creatives",
+      dataNeeded: "Ad creative data",
+      requirement: {
+        relation: "rpt_ad_performance_daily",
+        fields: ["date", "ad_id", "ad_spend", "ad_creative_id", "ad_creative_format"],
+      },
       comparisons: true,
       label: "Creatives",
       icon: ImageIcon,
@@ -102,20 +168,385 @@ export const appConfig = {
         "click_through_rate",
       ],
     },
-    { group: "Sales", href: "/products", comparisons: true, salesChannel: true, label: "Products", icon: Package },
-    { group: "Sales", href: "/retention", label: "Retention", icon: Repeat2 },
+    {
+      group: "Sales",
+      href: "/products",
+      dataNeeded: "Product sales data",
+      requirement: { relation: "obt_order_lines", fields: ["order_processed_at_local_datetime", "product_variant_id"] },
+      comparisons: true,
+      salesChannel: true,
+      label: "Products",
+      icon: Package,
+    },
+    {
+      group: "Sales",
+      href: "/retention",
+      dataNeeded: "Customer purchase data",
+      requirement: {
+        relation: "rpt_cohort_ltv_by_first_valid_purchase_attribute_no_product_filters",
+        fields: ["cohort_month", "months_since_first_order", "cohort_size", "customer_count"],
+      },
+      label: "Retention",
+      icon: Repeat2,
+    },
     {
       group: "Sales",
       href: "/geography",
+      dataNeeded: "Order shipping data",
+      requirement: {
+        relation: "obt_orders",
+        fields: [
+          "order_shipping_country_code",
+          "order_shipping_state",
+          "is_order_sm_valid",
+          "order_processed_at_local_datetime",
+        ],
+      },
       comparisons: true,
       salesChannel: true,
       label: "Geography",
       icon: Map,
       metrics: ["order_net_revenue", "order_count"],
     },
-    { group: "Sales", href: "/orders", salesChannel: true, label: "Orders", icon: ShoppingBag },
+    {
+      group: "Sales",
+      href: "/orders",
+      dataNeeded: "Order data",
+      requirement: { relation: "obt_orders", fields: ["sm_order_key", "order_processed_at_local_datetime"] },
+      salesChannel: true,
+      label: "Orders",
+      icon: ShoppingBag,
+    },
     { href: "/templates", label: "Templates", icon: LayoutTemplate, group: "Reference" },
     { href: "/data", label: "Explore your data", icon: Database, group: "Reference" },
+    {
+      group: "Operations",
+      href: "/subscriptions",
+      dataNeeded: "Subscription data",
+      label: "Subscriptions",
+      sections: {
+        "subscriber-movement": {
+          relation: "rpt_subscriptions_performance_daily",
+          fields: [
+            "date",
+            "subscribers_active",
+            "subscribers_first_time",
+            "subscribers_returning",
+            "churn_active",
+            "churn_passive",
+          ],
+          emptyReason: "This section needs daily subscriber activity for this store.",
+        },
+        "subscriber-cohorts": {
+          relation: "rpt_subscription_signup_cohort_retention",
+          fields: ["cohort_month", "months_since_signup", "reporting_timezone", "cohort_size", "retained_subscribers"],
+          emptyReason: "This section needs signup cohort history for this store.",
+        },
+        "cancel-reasons": {
+          relation: "obt_subscriptions",
+          fields: [
+            "variant_id",
+            "subscription_cancelled_date",
+            "cancellation_reason",
+            "product_title",
+            "order_interval_frequency",
+            "order_interval_unit",
+          ],
+          emptyReason: "This section needs subscription cancellation dates and reasons for this store.",
+        },
+        "mrr-exposure": {
+          relation: "dim_subscriptions",
+          fields: [
+            "platform",
+            "subscription_currency_code",
+            "subscription_mrr",
+            "is_dunning",
+            "is_active",
+            "is_bundle_component",
+          ],
+          emptyReason: "This section needs current subscription prices and billing status for this store.",
+        },
+        collections: {
+          relation: "obt_subscription_charges",
+          fields: [
+            "charge_process_date",
+            "charge_currency_code",
+            "charge_sequence",
+            "charge_net_amount",
+            "is_settled_charge",
+          ],
+          emptyReason: "This section needs settled subscription charge records for this store.",
+        },
+        "billing-queue": {
+          relation: "obt_subscription_charges",
+          fields: [
+            "charge_id",
+            "charge_currency_code",
+            "charge_amount",
+            "charge_scheduled_date",
+            "charge_retry_at",
+            "charge_error_type",
+            "charge_status",
+            "is_failed",
+            "reporting_timezone",
+          ],
+          emptyReason: "This section needs charge schedules and payment outcomes for this store.",
+        },
+        "first-renewal": {
+          relation: "obt_subscription_charges",
+          fields: [
+            "subscriber_id",
+            "is_successful",
+            "charge_processed_at",
+            "charge_id",
+            "charge_sequence",
+            "reporting_timezone",
+          ],
+          emptyReason: "This section needs linked successful charge history for this store.",
+        },
+        "cohort-value": {
+          relation: "obt_subscription_charges",
+          fields: [
+            "subscriber_id",
+            "charge_net_amount",
+            "charge_currency_code",
+            "charge_process_date",
+            "is_settled_charge",
+          ],
+          emptyReason: "This section needs subscription signup dates and linked settled charges for this store.",
+          alsoRequires: [
+            {
+              relation: "obt_subscriptions",
+              fields: ["platform", "subscriber_id", "subscription_created_date", "reporting_timezone"],
+            },
+          ],
+        },
+        subscriptions: {
+          emptyReason: "Daily subscription records are needed to show active subscriptions, starts and cancellations.",
+          relation: "rpt_subscriptions_performance_daily",
+          fields: [
+            "date",
+            "subscriptions_active",
+            "subscriptions_new",
+            "subscriptions_cancelled",
+            "subscriptions_cancelled_passive",
+          ],
+        },
+        "subscription-list": {
+          emptyReason: "The list of individual subscriptions needs published subscription records.",
+          relation: "obt_subscriptions",
+          fields: ["subscription_id", "subscription_status", "subscription_created_at"],
+        },
+      },
+      icon: Repeat2,
+    },
+    {
+      group: "Operations",
+      href: "/inventory",
+      dataNeeded: "Inventory data",
+      label: "Inventory",
+      icon: Package,
+      sections: {
+        inventory: {
+          ...inventorySource,
+          fields: [
+            ...inventoryFields,
+            "sku",
+            "product_title",
+            "inventory_location_name",
+            "inventory_snapshot_at",
+            "sm_inventory_position_key",
+          ],
+        },
+        "inventory-locations": {
+          ...inventorySource,
+          fields: [...inventoryFields, "inventory_location_name"],
+        },
+        "inventory-totals": {
+          ...inventorySource,
+          fields: [...inventoryFields, "inventory_snapshot_at"],
+        },
+        "stock-cover": {
+          relation: "obt_inventory_positions",
+          fields: ["sm_product_variant_key", "product_title", ...inventoryFields],
+          emptyReason: "This section needs matched stock positions and store sales for this store.",
+          alsoRequires: [
+            {
+              relation: "obt_order_lines",
+              fields: [
+                "sm_product_variant_key",
+                "order_line_quantity",
+                "is_order_sm_valid",
+                "order_processed_at_local_datetime",
+              ],
+            },
+          ],
+        },
+        "renewal-stock": {
+          relation: "dim_subscriptions",
+          fields: [
+            "subscription_id",
+            "platform",
+            "is_active",
+            "subscription_next_charge_scheduled_date",
+            "subscription_quantity",
+            "reporting_timezone",
+          ],
+          emptyReason: "This section needs scheduled renewals, matched variants and eligible stock for this store.",
+          alsoRequires: [
+            {
+              relation: "obt_subscriptions",
+              fields: ["subscription_id", "platform", "sm_product_variant_key", "product_title"],
+            },
+            {
+              relation: "obt_inventory_positions",
+              fields: ["sm_product_variant_key", ...inventoryFields],
+            },
+          ],
+        },
+      },
+    },
+    {
+      group: "Operations",
+      href: "/customer-service",
+      dataNeeded: "Support ticket data",
+      label: "Customer service",
+      sections: {
+        "support-history": {
+          relation: "rpt_support_backlog_daily",
+          waitsForObservation: true,
+          fields: ["snapshot_date", "open_count", "observed_at"],
+          emptyReason: "Daily observations start after the first warehouse snapshot for this store.",
+        },
+        "service-quality": {
+          relation: "obt_customer_support_tickets",
+          fields: [
+            "ticket_closed_at_local_datetime",
+            "source_system",
+            "ticket_assignee_team_name",
+            "ticket_communication_channel",
+            "ticket_resolution_time_hours",
+            "ticket_csat_score",
+          ],
+          emptyReason: "This section needs ticket closures and survey fields for this store.",
+        },
+        "closed-tickets": {
+          relation: "obt_customer_support_tickets",
+          fields: ["ticket_closed_at_local_datetime", "sm_ticket_key"],
+          emptyReason: "This section needs ticket close dates for this store.",
+        },
+        "first-reply": {
+          relation: "obt_customer_support_tickets",
+          fields: [
+            "sm_ticket_key",
+            "ticket_created_at",
+            "is_ticket_from_agent",
+            "ticket_created_at_local_datetime",
+            "ticket_communication_channel",
+          ],
+          emptyReason: "This section needs support tickets and public agent message timestamps for this store.",
+          alsoRequires: [
+            {
+              relation: "obt_customer_support_ticket_messages",
+              fields: ["sm_ticket_key", "is_message_from_agent", "is_message_public", "message_sent_at"],
+            },
+          ],
+        },
+        "service-age": {
+          relation: "obt_customer_support_tickets",
+          fields: ["ticket_status", "ticket_created_at"],
+          emptyReason: "This section needs open support tickets for this store.",
+        },
+        "customer-service": {
+          emptyReason:
+            "This store has no support tickets yet. Ticket volume and the open queue will appear once tickets arrive.",
+          relation: "obt_customer_support_tickets",
+          fields: [
+            "sm_ticket_key",
+            "ticket_status",
+            "ticket_created_at",
+            "ticket_priority",
+            "ticket_assignee_full_name",
+          ],
+        },
+        "ticket-arrivals": {
+          relation: "obt_customer_support_tickets",
+          fields: ["ticket_created_at_local_datetime", "sm_ticket_key"],
+          emptyReason: "The ticket arrivals chart needs support tickets with creation dates.",
+        },
+      },
+      icon: Store,
+    },
+    {
+      group: "Operations",
+      href: "/attribution",
+      dataNeeded: "Order attribution data",
+      label: "Attribution",
+      icon: Megaphone,
+      sections: {
+        attribution: {
+          relation: "fct_order_attribution_signals",
+          fields: ["sm_order_key", "sm_utm_final_source_priority", "sm_marketing_channel"],
+          alsoRequires: [
+            {
+              relation: "obt_orders",
+              fields: ["sm_order_key", "order_processed_at_local_datetime", "is_order_sm_valid"],
+            },
+          ],
+          emptyReason: "Published attribution signals and eligible order records are needed for coverage.",
+        },
+
+        "model-comparison": {
+          relation: "obt_purchase_journeys_with_mta_models",
+          fields: [
+            "purchase_local_datetime",
+            "dimension_value",
+            "first_touch_conversion_impact",
+            "last_touch_conversion_impact",
+          ],
+          emptyReason: "This section needs published purchase-journey model credits for this store.",
+        },
+      },
+    },
+    {
+      group: "Operations",
+      href: "/fulfillment",
+      dataNeeded: "Fulfillment data",
+      label: "Fulfillment",
+      icon: Package,
+      sections: {
+        fulfillment: {
+          relation: "rpt_shopify_order_fulfillment",
+          fields: [
+            "order_id",
+            "order_name",
+            "order_created_at",
+            "order_product_titles_csv",
+            "order_fulfillment_status",
+            "fulfillable_quantity",
+          ],
+          emptyReason:
+            "This store has no published Shopify fulfillment records yet. Fulfillment status and outstanding units come from its Shopify orders.",
+        },
+
+        "fulfillment-history": {
+          relation: "rpt_fulfillment_backlog_daily",
+          waitsForObservation: true,
+          fields: ["snapshot_date", "open_count", "observed_at"],
+          emptyReason: "Daily observations start after the first warehouse snapshot for this store.",
+        },
+        "shipping-speed": {
+          relation: "rpt_shopify_order_fulfillment",
+          fields: ["order_created_at", "first_fulfilled_at", "first_in_transit_at", "first_delivered_at"],
+          emptyReason: "This section needs observed fulfillment and delivery timestamps for this store.",
+        },
+        "fulfillment-age": {
+          relation: "rpt_shopify_order_fulfillment",
+          fields: ["order_fulfillment_status", "fulfillable_quantity", "order_created_at"],
+          emptyReason: "This section needs published Shopify fulfillment records for this store.",
+        },
+      },
+    },
   ] satisfies NavItem[] as NavItem[],
   /** Optional overrides for dim_stores.store_name. Names and brand groups otherwise come from SourceMedium. */
   storeLabels: {} as Record<string, string>,

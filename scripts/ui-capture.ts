@@ -225,6 +225,11 @@ async function capture(
     await page
       .waitForFunction((selector) => !document.querySelector(selector), LOADING_SELECTOR, { timeout: 15_000 })
       .catch(() => {});
+    await page.waitForFunction(
+      () => getComputedStyle(document.documentElement).getPropertyValue("--background").trim() !== "",
+      undefined,
+      { timeout: 15_000 },
+    );
     await page.evaluate(() => document.fonts.ready);
     await page.waitForTimeout(500);
     const probes = await readProbes(page);

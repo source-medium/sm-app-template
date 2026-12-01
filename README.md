@@ -121,7 +121,9 @@ Open **http://127.0.0.1:3000**. Sample data works immediately, with no credentia
 database setup, or AI API key. Or give your agent the [setup prompt](docs/cloud.md#your-first-message-in-either-agent)
 and let it guide you through connecting your warehouse and hosting the app.
 
-## Ten reports to start from
+## Reports
+
+Open **Templates** and switch stores to see how reports respond to data availability. Sample Store A has all feeds. Sample Store B lacks subscriptions and fulfillment. Sample Store C has no published report data, so every store report appears under **Needs data** with a link to connect its source. **All stores** checks coverage across the workspace.
 
 Store selection travels between reports, and report filters live in shareable
 URLs. Period comparisons, CSV exports where available, chart-to-table views,
@@ -146,8 +148,17 @@ links product photos to scoped detail reports.
 | **Retention**          | How do customers from each cohort return over time?                                  |
 | **Orders**             | What happened with a particular order, and why was it attributed where it was?       |
 | **Geography**          | Where are valid-order sales happening, and which shipping destinations are changing? |
+| **Subscriptions**      | How are active subscriptions, starts and cancellations changing?                     |
+| **Inventory**          | Which items have the least stock, and where are the remaining units?                 |
+| **Fulfillment**        | Which outstanding Shopify orders have been waiting longest?                          |
+| **Customer service**   | When do tickets arrive, and which open tickets are oldest?                           |
+| **Attribution**        | How many eligible orders have a primary channel, conflicting evidence or no signals? |
 | **Explore your data**  | What do these metrics mean, where do they appear, and which evidence is available?   |
 | **Templates**          | Which report answers a common question, and is it ready for this store?              |
+
+Subscription counts use the provider’s published grain. Recharge bundle components can each count as a subscription. The run-rate table excludes identified components and reports the number excluded. The standardized subscription feed covers Recharge, Skio and Medusa. Stay AI is absent from this feed. Payment reports use Recharge charges. Cancellation reasons can be missing from a provider. A save rate requires recorded cancellation-flow entries and outcomes.
+
+Inventory cover uses 28 completed days of store-level variant sales. Renewal demand includes the next scheduled quantity on active subscriptions within 30 days. Fulfillment backlog counts are current snapshots. Historical timing covers orders with observed shipment events and includes the observation counts. Attribution includes valid orders with missing signals and compares journey-model credit where the store has that dataset.
 
 ### Where sales are happening
 
@@ -318,3 +329,5 @@ See [release evidence and remaining checks](docs/maintainers/release-readiness.m
 [MIT license](LICENSE) · [Security](SECURITY.md) · [Support](SUPPORT.md) · [Contributing](CONTRIBUTING.md)
 
 For a resumable local, preview and production setup, start with [the setup guide](docs/setup.md). `pnpm app:setup plan` records sign-in and live intent; `pnpm app:setup status` checks current progress. [Reconcile a reference period](docs/reconciliation.md) before treating an adapted dashboard as numerically verified.
+
+Daily backlog history starts on the first observed UTC day. Fulfillment history uses native Shopify header statuses for uncancelled, non-test orders. The current worklist also checks line eligibility. Support history uses observed open Gorgias and Richpanel tickets. A missing observation stays blank.
