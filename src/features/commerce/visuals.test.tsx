@@ -8,7 +8,8 @@ vi.mock("@/components/charts/chart-card", () => ({ ChartCard: vi.fn(() => null) 
 
 it("keeps both models' credit when the chart has more channels than fit", () => {
   const rows = [
-    ["Closing channel", "0", "21"],
+    ["Other channels", "0", "12"],
+    ["Closing channel", "0", "9"],
     ...Array.from({ length: 21 }, (_, i) => ["Opening channel " + i, "1", "0"]),
   ];
   render(
@@ -18,6 +19,7 @@ it("keeps both models' credit when the chart has more channels than fit", () => 
   );
   const plotted = vi.mocked(ChartCard).mock.calls[0]?.[0].data ?? [];
   expect(plotted).toHaveLength(10);
-  expect(plotted.at(-1)).toMatchObject({ label: "Other channels", v1: 13, v2: 0 });
+  expect(new Set(plotted.map((row) => row.label)).size).toBe(10);
+  expect(plotted.at(-1)).toMatchObject({ label: "Other channels", v1: 13, v2: 12 });
   expect(["v1", "v2"].map((key) => plotted.reduce((sum, row) => sum + Number(row[key]), 0))).toEqual([21, 21]);
 });
