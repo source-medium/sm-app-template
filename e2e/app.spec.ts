@@ -317,7 +317,11 @@ test("keyboard users can reach the navigation", async ({ page }) => {
   test.skip(!target || appConfig.nav.length < 2, "needs two pages");
   await page.goto(home);
   const link = page.getByRole("link", { name: target?.label ?? "", exact: true });
-  for (let index = 0; index < 12 && !(await link.evaluate((node) => node === document.activeElement)); index += 1) {
+  for (
+    let index = 0;
+    index < appConfig.nav.length + 1 && !(await link.evaluate((node) => node === document.activeElement));
+    index += 1
+  ) {
     await page.keyboard.press("Tab");
   }
   await expect(link).toBeFocused();

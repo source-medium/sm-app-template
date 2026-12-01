@@ -10,13 +10,13 @@ import type { ChartDatum } from "./chart-card";
 
 export type PointValue = { value: bigint | number | null; display: string };
 
-export function buildChartData(points: { label: string; values: Record<string, PointValue> }[]): {
+export function buildChartData(points: { label: string; axisLabel?: string; values: Record<string, PointValue> }[]): {
   data: ChartDatum[];
   plottable: boolean;
 } {
   let plottable = true;
-  const data = points.map(({ label, values }) => {
-    const datum: ChartDatum = { label };
+  const data = points.map(({ label, axisLabel, values }) => {
+    const datum: ChartDatum = axisLabel ? { label, axisLabel } : { label };
     for (const [key, { value, display }] of Object.entries(values)) {
       const numeric = value === null ? null : toChartNumber(value);
       if (value !== null && numeric === null) plottable = false;

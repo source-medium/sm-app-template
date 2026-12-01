@@ -51,11 +51,14 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
         },
       ]}
     >
-      {({ filters, dates, timeZone, currency, dataStatus }) => {
+      {({ filters, dates, timeZone, currency, dataStatus, missingSections }) => {
         const selected: PerformanceFilters = { ...filters, grain, channel };
         const scope = `${filters.storeId}|${filters.range.from}|${filters.range.to}|${channel}`;
         const applied = <MultiChannelFilter channels={[]} />;
-        const platformData = view === "platforms" ? getPlatforms(selected) : null;
+        const notice = missingSections?.[view]?.(view === "business" ? "Business performance" : "Platform performance");
+        const otherView = view === "business" ? "platforms" : "business";
+        const channelSource = notice ? otherView : missingSections?.[otherView] ? view : "both";
+        const platformData = !notice && view === "platforms" ? getPlatforms(selected) : null;
         platformData?.catch(() => undefined); // The roster and tables handle the same query's failure.
         const appliedPlatform = <PlatformFilter platform={platform} />;
         const reportLabel =
@@ -111,7 +114,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                 <Suspense key={scope} fallback={<LoadingState variant="control" label="Loading sales channels" />}>
                   <DataRegion
                     timestamp={false}
-                    load={() => getPerformanceChannels(selected)}
+                    load={() => getPerformanceChannels(selected, channelSource)}
                     isEmpty={() => false}
                     emptyMessage="No sales channels."
                     errorContent={applied}
@@ -143,47 +146,17 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
               )}
             </ReportControls>
             {dataStatus}
-            {view === "business" ? (
-              <Suspense
-                key={`business|${scope}|${grain}|${group}`}
-                fallback={<LoadingState variant="table" label="Loading business performance" />}
-              >
-                <DataRegion
-                  timestamp={timeZone}
-                  load={() => getBusiness(selected)}
-                  isEmpty={(rows) => !rows.some((row) => !row.is_total)}
-                  emptyMessage="No business rows match this store, sales channel, and date range."
-                  emptyAction={
-                    channel
-                      ? {
-                          href: withParams("/performance", params, { sales_channel: "" }),
-                          label: "Show all sales channels",
-                        }
-                      : undefined
-                  }
-                >
-                  {(records) => (
-                    <BusinessTable
-                      records={records}
-                      filters={selected}
-                      group={group}
-                      currency={currency}
-                      actions={businessActions}
-                    />
-                  )}
-                </DataRegion>
-              </Suspense>
-            ) : (
-              platformData && (
+            {notice ??
+              (view === "business" ? (
                 <Suspense
-                  key={`platforms|${scope}|${grain}|${platform}`}
-                  fallback={<LoadingState variant="table" label="Loading platform performance" />}
+                  key={`business|${scope}|${grain}|${group}`}
+                  fallback={<LoadingState variant="table" label="Loading business performance" />}
                 >
                   <DataRegion
                     timestamp={timeZone}
-                    load={() => platformData}
+                    load={() => getBusiness(selected)}
                     isEmpty={(rows) => !rows.some((row) => !row.is_total)}
-                    emptyMessage="No platform rows match this store, sales channel, and date range."
+                    emptyMessage="No business rows match this store, sales channel, and date range."
                     emptyAction={
                       channel
                         ? {
@@ -194,18 +167,49 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                     }
                   >
                     {(records) => (
-                      <PlatformTables
+                      <BusinessTable
                         records={records}
                         filters={selected}
+                        group={group}
                         currency={currency}
-                        platform={platform}
-                        actions={download}
+                        actions={businessActions}
                       />
                     )}
                   </DataRegion>
                 </Suspense>
-              )
-            )}
+              ) : (
+                platformData && (
+                  <Suspense
+                    key={`platforms|${scope}|${grain}|${platform}`}
+                    fallback={<LoadingState variant="table" label="Loading platform performance" />}
+                  >
+                    <DataRegion
+                      timestamp={timeZone}
+                      load={() => platformData}
+                      isEmpty={(rows) => !rows.some((row) => !row.is_total)}
+                      emptyMessage="No platform rows match this store, sales channel, and date range."
+                      emptyAction={
+                        channel
+                          ? {
+                              href: withParams("/performance", params, { sales_channel: "" }),
+                              label: "Show all sales channels",
+                            }
+                          : undefined
+                      }
+                    >
+                      {(records) => (
+                        <PlatformTables
+                          records={records}
+                          filters={selected}
+                          currency={currency}
+                          platform={platform}
+                          actions={download}
+                        />
+                      )}
+                    </DataRegion>
+                  </Suspense>
+                )
+              ))}
           </div>
         );
       }}

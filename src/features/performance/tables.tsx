@@ -122,9 +122,10 @@ export function BusinessTable({
   const columns = BUSINESS_COLUMNS[group];
   const label = METRIC_GROUPS.find((item) => item.value === group)?.label ?? "Revenue and orders";
   return (
-    <section className="flex flex-col gap-3" aria-labelledby="business-table-heading">
+    <section className="flex flex-col gap-3 xl:[&_td]:px-2 xl:[&_th]:px-2" aria-labelledby="business-table-heading">
       <SectionHeader id="business-table-heading" title={label} actions={actions} />
       <DataTable
+        totalsFirst
         caption={label}
         columns={[
           { key: "period", header: "Period", sortable: false, nowrap: true },

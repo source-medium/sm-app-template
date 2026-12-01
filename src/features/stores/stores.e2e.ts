@@ -29,7 +29,7 @@ test("compares stores separately and drills through with the same dates", async 
   await expect(page.getByRole("button", { name: "Store: All stores" })).toHaveAttribute("data-store-id", "all");
   expect(new URL(page.url()).searchParams.has("sales_channel")).toBe(false);
   const table = page.getByRole("table", { name: "Store performance" });
-  await expect(table.getByRole("row")).toHaveCount(3);
+  await expect(table.getByRole("row")).toHaveCount(4);
   await expect(table.getByRole("row").nth(1)).toContainText("USD");
   await expect(table.getByRole("row").nth(2)).toContainText("USD");
   await expect(table.getByRole("columnheader", { name: "Net revenue" }).getByRole("button")).toHaveCount(0);
@@ -132,7 +132,7 @@ test("phone store records show full changes and keep sorting available", async (
     expect(await region.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     const sort = page.getByRole("combobox", { name: "Sort by column in Store performance", exact: true });
     await sort.selectOption({ label: "Store (descending)" });
-    await expect(table.locator("tbody tr").first()).toContainText("Sample Store B");
+    await expect(table.locator("tbody tr").first()).toContainText("Sample Store C");
     await sort.selectOption({ label: "Store (ascending)" });
     await expect(table.locator("tbody tr").first()).toContainText("Sample Store A");
   }

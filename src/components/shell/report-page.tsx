@@ -1,3 +1,7 @@
+import { appConfig } from "@/app.config";
+import { MissingModule } from "./missing-module";
+import { storeSourcesHref } from "@/lib/data/store-sources.server";
+import { loadModuleAvailability } from "@/lib/data/module-readiness.server";
 import { Suspense } from "react";
 import { cookies } from "next/headers";
 import type { MetricBinding } from "@/lib/metric-binding";
@@ -56,6 +60,7 @@ export type ReportContext = {
   currency: string | null;
   /** Render immediately after feature controls when dataStatusAfterControls is enabled. */
   dataStatus?: React.ReactNode;
+  missingSections?: Record<string, (title: string) => React.ReactNode>;
 };
 
 export async function ReportPage({
@@ -156,6 +161,31 @@ export async function ReportPage({
   const roster = loadStores();
   // Handled where it is awaited; this keeps an early failure from being reported as unhandled.
   roster.catch(() => undefined);
+  const { storeId } = store;
+  const availability = await loadModuleAvailability(storeId);
+  const missingReason = availability.missing[pathname];
+  const sectionPrefix = pathname + "#";
+  const missingSections = Object.entries(availability.missing).filter(([key]) => key.startsWith(sectionPrefix));
+  const sectionConfig = appConfig.nav.find((item) => item.href === pathname)?.sections;
+  const hasMissing = missingReason || missingSections.length > 0;
+  const storeName = hasMissing
+    ? await roster.then(
+        (stores) => stores.find((item) => item.id === storeId)?.label ?? storeId,
+        () => storeId,
+      )
+    : storeId;
+  const missingNotice = (reason: string, heading?: string, dataNeeded?: string) => (
+    <MissingModule
+      key={heading ?? pathname}
+      pathname={pathname}
+      reason={reason}
+      heading={heading}
+      dataNeeded={dataNeeded}
+      storeName={storeName}
+      sample={access.mode === "sample"}
+      sourcesHref={storeSourcesHref(storeId, access)}
+    />
+  );
   if (store.status === "no_date") {
     // The filter bar shows a failed store list itself, or that the store is not listed.
     const rosterFailed = await roster.then(
@@ -178,14 +208,15 @@ export async function ReportPage({
             fixedStore={fixedStore}
           />
           {store.error && !rosterFailed && <WarehouseErrorState error={store.error} />}
+          {missingReason && store.error?.kind === "time_zone_unknown" && missingNotice(missingReason)}
         </div>
       </ReportNavigationProvider>
     );
   }
   // Links built from params name the store, so the next page can run its queries in parallel.
-  const { storeId, timeZone, currency } = store;
+  const { timeZone, currency } = store;
   const today = calendarDate(new Date(), timeZone);
-  const derived = (await defaults?.(today, storeId)) ?? {};
+  const derived = missingReason ? {} : ((await defaults?.(today, storeId)) ?? {});
   params = { ...params, ...derived };
   const range = parseDateRange(params, today, maxDays);
   const issue = dates ? dateRangeIssue(params, today, maxDays) : null;
@@ -229,15 +260,22 @@ export async function ReportPage({
           today={today}
           maxDays={maxDays}
           comparisonLabel={comparisonLabel}
-          dates={dates}
-          plan={plan}
+          dates={dates && !missingReason}
+          plan={missingReason ? undefined : plan}
           dateIssue={Boolean(issue)}
           allStores={allStores}
           fixedStore={fixedStore}
         />
         <ReportBusy>
-          {!dataStatusAfterControls && dataStatus}
-          {issue ? (
+          {!missingReason && !dataStatusAfterControls && dataStatus}
+          {availability.unknown.includes(pathname) && (
+            <p className="text-sm text-muted-foreground">
+              Source availability is unconfirmed. Refresh data to check again.
+            </p>
+          )}
+          {missingReason ? (
+            missingNotice(missingReason)
+          ) : issue ? (
             <ErrorState
               tone="warning"
               title="Check the date range"
@@ -247,6 +285,21 @@ export async function ReportPage({
             <BaselineProvider available={[!!plan?.slots[0].range, !!plan?.slots[1].range]}>
               <ChartMemoryProvider initial={chartMemory}>
                 {children({
+                  missingSections: Object.fromEntries(
+                    missingSections.map(([key, reason]) => [
+                      key.slice(sectionPrefix.length),
+                      (title: string) =>
+                        sectionConfig?.[key.slice(sectionPrefix.length)]?.waitsForObservation ? (
+                          <EmptyState message={title + ". " + reason} />
+                        ) : (
+                          missingNotice(
+                            reason,
+                            availability.missingSources?.[key] ? title : title + " needs data",
+                            availability.missingSources?.[key],
+                          )
+                        ),
+                    ]),
+                  ),
                   filters: { storeId, range },
                   params: { ...(dates ? withDates(params, dateParams.live) : params), store: storeId },
                   dates: dateParams,
@@ -259,23 +312,25 @@ export async function ReportPage({
               </ChartMemoryProvider>
             </BaselineProvider>
           )}
-          <footer className="border-t pt-4 text-xs text-muted-foreground">
-            {access.mode === "sample"
-              ? "Synthetic sample data for demonstration; not from any warehouse."
-              : "Data freshness unknown."}
-            {dates &&
-              (allStores
-                ? ` The same calendar dates are used in each store's local time. Default dates use ${zoneLabel}.`
-                : ` Dates are calendar dates in the store's time zone, ${zoneLabel}.`)}
-            {dates && range.to === today && " Today may be incomplete."}
-            <span className="mt-1 block">
-              {allStores
-                ? "Reporting currencies are shown per store. Amounts are never added across stores."
-                : currency
-                  ? `Reporting currency: ${currency}.`
-                  : "Reporting currency unknown."}
-            </span>
-          </footer>
+          {!missingReason && (
+            <footer className="border-t pt-4 text-xs text-muted-foreground">
+              {access.mode === "sample"
+                ? "Synthetic sample data for demonstration; not from any warehouse."
+                : "Data freshness unknown."}
+              {dates &&
+                (allStores
+                  ? ` The same calendar dates are used in each store's local time. Default dates use ${zoneLabel}.`
+                  : ` Dates are calendar dates in the store's time zone, ${zoneLabel}.`)}
+              {dates && range.to === today && " Today may be incomplete."}
+              <span className="mt-1 block">
+                {allStores
+                  ? "Reporting currencies are shown per store. Amounts are never added across stores."
+                  : currency
+                    ? `Reporting currency: ${currency}.`
+                    : "Reporting currency unknown."}
+              </span>
+            </footer>
+          )}
         </ReportBusy>
       </div>
     </ReportNavigationProvider>
