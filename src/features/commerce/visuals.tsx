@@ -357,15 +357,16 @@ export function CommerceVisuals({
       );
     }
     case "model-comparison": {
-      // The SQL orders by combined credit and folds channels beyond the table limit into its last row.
-      const remainder = rows.slice(9);
-      const chartRows =
-        rows.length > 10
-          ? [
-              ...rows.slice(0, 9),
-              ["Other channels", ...[1, 2].map((column) => total(remainder, column)?.toString() ?? "Unknown")],
-            ]
-          : rows;
+      let chartRows = rows;
+      if (rows.length > 10) {
+        // A channel can already have the rollup's label in the warehouse.
+        const named = rows.filter(([channel]) => channel !== "Other channels").slice(0, 9);
+        const remainder = rows.filter((row) => !named.includes(row));
+        chartRows = [
+          ...named,
+          ["Other channels", ...[1, 2].map((column) => total(remainder, column)?.toString() ?? "Unknown")],
+        ];
+      }
       return (
         <Plot
           tableView={children}
