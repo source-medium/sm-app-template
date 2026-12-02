@@ -1,0 +1,307 @@
+import "server-only";
+import { cache } from "react";
+import { appConfig } from "@/app.config";
+import { requireViewer } from "@/lib/auth/require-viewer";
+import { sampleHasSource, SAMPLE_STORES } from "@/lib/sample/stores";
+import { dictionaryIdentity } from "./catalog.server";
+import { CACHE_POLICY } from "./query-cache";
+import { loadReportMetadata } from "./report-metadata.server";
+import { loadStores } from "./stores.server";
+import { WarehouseError } from "./warehouse-error";
+
+/**
+ * Keys are a report's href, or `href#section`. Navigation and the template
+ * gallery read `missing` as is. A report hides data only on a confirmed miss:
+ * a key in `unconfirmed` rests on the data dictionary's observation alone,
+ * which can trail a delivery, so the report's own queries decide.
+ */
+export type ModuleAvailability = {
+  missing: Record<string, string>;
+  unknown: string[];
+  missingSources?: Record<string, string>;
+  /** Missing only because the dictionary observed no rows for this store. */
+  unconfirmed?: string[];
+  /** The relation is not published, or lacks a required field, so no query against it can succeed. */
+  absent?: string[];
+};
+
+const sourceLabels: Readonly<Record<string, string>> = {
+  obt_customer_support_ticket_messages: "Support message data",
+  obt_customer_support_tickets: "Support ticket data",
+  rpt_subscription_signup_cohort_retention: "Subscription data",
+  dim_subscriptions: "Subscription data",
+  obt_subscriptions: "Subscription data",
+  obt_subscription_charges: "Subscription data",
+  rpt_subscriptions_performance_daily: "Subscription data",
+  obt_order_lines: "Order item data",
+  obt_orders: "Order data",
+  obt_inventory_positions: "Inventory data",
+  obt_purchase_journeys_with_mta_models: "Customer journey data",
+  fct_order_attribution_signals: "Order attribution data",
+  rpt_fulfillment_backlog_daily: "Fulfillment data",
+  rpt_support_backlog_daily: "Support ticket data",
+  rpt_shopify_order_fulfillment: "Fulfillment data",
+};
+
+/** A requirement in a dataset other than the transformed one reads as `experimental.obt_…`, as dictionaryIdentity() takes it. */
+const qualified = (part: { relation: string; dataset?: string }) =>
+  part.dataset ? part.dataset + "." + part.relation : part.relation;
+/** Sample feeds and labels name the table alone. */
+const tableName = (relation: string) => relation.split(".").at(-1) ?? relation;
+
+/**
+ * The reason `href` shows its missing-data state in place of its data, or null to render it.
+ * A miss the warehouse proved stands; one the dictionary alone observed stands only when the
+ * caller's own queries also came back empty.
+ */
+export async function confirmedMiss(
+  ready: ModuleAvailability,
+  href: string,
+  confirmEmpty?: () => Promise<boolean>,
+): Promise<string | null> {
+  const reason = ready.missing[href];
+  if (!reason) return null;
+  if (!ready.unconfirmed?.includes(href)) return reason;
+  try {
+    return (await confirmEmpty?.()) ? reason : null;
+  } catch {
+    // A failed confirmation confirms nothing; the report renders and explains its own failure.
+    return null;
+  }
+}
+
+export const loadModuleAvailability = cache(async (storeId: string): Promise<ModuleAvailability> => {
+  const access = await requireViewer({ storeId });
+  const reports = appConfig.nav.filter((item) => item.scope !== "all-stores" || access.storeId === null);
+  const requirements = reports.flatMap((item) => [
+    ...(item.requirement
+      ? [
+          {
+            href: item.href,
+            dataNeeded: item.dataNeeded,
+            subject: item.label,
+            ...item.requirement,
+            relation: qualified(item.requirement),
+            portfolio: item.scope === "all-stores",
+          },
+        ]
+      : []),
+    ...Object.entries(item.sections ?? {}).flatMap(([key, source]) =>
+      [source, ...(source.alsoRequires ?? [])].map((part) => ({
+        href: item.href + "#" + key,
+        ...part,
+        relation: qualified(part),
+        subject: sourceLabels[part.relation] ?? item.dataNeeded ?? item.label,
+        emptyReason: source.emptyReason,
+        dataNeeded: item.dataNeeded,
+        portfolio: false,
+      })),
+    ),
+  ]);
+  const relations = [...new Set(requirements.map((r) => r.relation))];
+  const missing = new Map<string, string>();
+  const unknown: string[] = [];
+  /** Misses proven by the warehouse itself (or the sample's own feeds), not only by the dictionary. */
+  const confirmed = new Set<string>();
+  const absent = new Set<string>();
+  const missingSources: Record<string, string> = {};
+  function markMissing(report: (typeof requirements)[number], reason: string, proven = true) {
+    missing.set(report.href, reason);
+    if (proven) confirmed.add(report.href);
+    const label = sourceLabels[tableName(report.relation)];
+    if (label) missingSources[report.href] = label;
+  }
+  function availability(): ModuleAvailability {
+    for (const item of reports) {
+      const sections = Object.keys(item.sections ?? {}).map((key) => item.href + "#" + key);
+      if (!sections.length) continue;
+      if (sections.every((key) => missing.has(key))) {
+        const primary = sections.find((key) => key === item.href + "#" + item.href.slice(1)) ?? sections[0];
+        const reason = primary && missing.get(primary);
+        if (reason) missing.set(item.href, reason);
+        if (sections.every((key) => confirmed.has(key))) confirmed.add(item.href);
+      } else if (sections.every((key) => missing.has(key) || unknown.includes(key))) unknown.push(item.href);
+    }
+    return {
+      missing: Object.fromEntries(missing),
+      unknown,
+      missingSources,
+      unconfirmed: [...missing.keys()].filter((href) => !confirmed.has(href)),
+      absent: [...absent],
+    };
+  }
+  const emptyReason = (report: (typeof requirements)[number]) =>
+    report.emptyReason ?? `This store has no published ${report.dataNeeded?.toLowerCase() ?? "records"} yet.`;
+  if (access.mode === "sample") {
+    for (const report of requirements) {
+      const covered = report.portfolio
+        ? SAMPLE_STORES.some((store) => sampleHasSource(store.id, tableName(report.relation)))
+        : sampleHasSource(storeId, tableName(report.relation));
+      if (!covered) markMissing(report, emptyReason(report));
+    }
+    return availability();
+  }
+  const warehouse = access.warehouse;
+  // Each relation as the dictionary identifies it. An experimental relation the dictionary documents
+  // in no single dataset is not published; a failed lookup leaves its sections unchecked.
+  const identities = new Map<string, [string, string]>();
+  for (const [relation, identity] of await Promise.all(
+    relations.map(async (relation) => {
+      try {
+        return [relation, await dictionaryIdentity(warehouse, storeId, relation)] as const;
+      } catch (error) {
+        if (!(error instanceof WarehouseError)) throw error;
+        return [relation, undefined] as const;
+      }
+    }),
+  )) {
+    if (identity) identities.set(relation, identity);
+    else
+      for (const report of requirements.filter((r) => r.relation === relation)) {
+        if (identity === undefined) unknown.push(report.href);
+        else {
+          absent.add(report.href);
+          markMissing(report, `${report.subject} is not published for this store yet.`);
+        }
+      }
+  }
+  const resolved = requirements.filter((r) => identities.has(r.relation));
+  const resolvedRelations = relations.filter((relation) => identities.has(relation));
+  /** The backquoted table a resolved relation names. */
+  const tableOf = (relation: string) => {
+    const [dataset = "", table = relation] = identities.get(relation) ?? [];
+    return warehouse.table(table, dataset);
+  };
+  // Each relation's columns come from the INFORMATION_SCHEMA of the dataset it resolves to.
+  // A dataset that cannot be read leaves its relations unchecked, never reported as unpublished.
+  const located = new Map(
+    resolvedRelations.map((relation) => {
+      const name = tableOf(relation);
+      const dot = name.lastIndexOf(".");
+      return [relation, { dataset: name.slice(0, dot), table: name.slice(dot + 1, -1) }] as const;
+    }),
+  );
+  const fieldNames = JSON.stringify([...new Set(["sm_store_id", ...resolved.flatMap((r) => r.fields ?? [])])]);
+  const [metadata, schemaReads] = await Promise.all([
+    Promise.all(
+      Array.from({ length: Math.ceil(resolvedRelations.length / 12) }, (_, index) =>
+        loadReportMetadata(storeId, resolvedRelations.slice(index * 12, index * 12 + 12)),
+      ),
+    ),
+    Promise.all(
+      [...new Set([...located.values()].map((place) => place.dataset))].map((dataset) =>
+        warehouse
+          .query(
+            {
+              name: "module_columns",
+              cache: CACHE_POLICY.schema,
+              sql: `SELECT table_name, column_name FROM ${dataset}.INFORMATION_SCHEMA.COLUMNS\`
+      WHERE table_name IN UNNEST(JSON_VALUE_ARRAY(@relations)) AND column_name IN UNNEST(JSON_VALUE_ARRAY(@fields))`,
+              params: [
+                { name: "store_id", type: "STRING", value: storeId },
+                {
+                  name: "relations",
+                  type: "STRING",
+                  value: JSON.stringify([
+                    ...new Set([...located.values()].filter((p) => p.dataset === dataset).map((p) => p.table)),
+                  ]),
+                },
+                { name: "fields", type: "STRING", value: fieldNames },
+              ],
+            },
+            { signal: AbortSignal.timeout(2500) },
+          )
+          .then(
+            (result) => [dataset, result.rows] as const,
+            (error) => {
+              if (!(error instanceof WarehouseError)) throw error;
+              return [dataset, null] as const;
+            },
+          ),
+      ),
+    ),
+  ]);
+  const schemaRows = new Map(schemaReads);
+  const columnsOf = (relation: string) => {
+    const place = located.get(relation);
+    const rows = place && schemaRows.get(place.dataset);
+    return rows ? new Set(rows.filter((c) => c.table_name === place.table).map((c) => String(c.column_name))) : null;
+  };
+  const sources = metadata.flatMap((m) => m.sources);
+  // A newly delivered table can precede its first dictionary observation.
+  // Check store coverage once per unknown relation, separately from any report filters.
+  const unobserved = new Map<string, string[]>();
+  for (const report of resolved) {
+    const [dataset, table] = identities.get(report.relation) ?? [];
+    const evidence = sources.find((s) => s.dataset === dataset && s.relation === table);
+    const fields = columnsOf(report.relation);
+    const missingFields = fields && ["sm_store_id", ...(report.fields ?? [])].filter((f) => !fields.has(f));
+    if (missingFields?.length) {
+      absent.add(report.href);
+      // A relation the schema does not list is unpublished, whatever the cause; a denied read never reaches here.
+      markMissing(
+        report,
+        fields?.size
+          ? `Required fields missing from ${report.relation}: ${missingFields.join(", ")}.`
+          : `${report.subject} is not published for this store yet.`,
+      );
+    } else if (report.portfolio && fields && evidence?.hasData !== true) {
+      // The selected store can prove a portfolio is populated. An empty store cannot prove the whole roster is empty.
+      try {
+        const stores = await loadStores();
+        const checked = await warehouse.query(
+          {
+            name: "module_portfolio_coverage",
+            cache: CACHE_POLICY.observation,
+            sql: `SELECT EXISTS(SELECT 1 FROM ${tableOf(report.relation)} WHERE sm_store_id IN UNNEST(JSON_VALUE_ARRAY(@store_ids))) AS has_rows`,
+            params: [{ name: "store_ids", type: "STRING", value: JSON.stringify(stores.map((s) => s.id)) }],
+          },
+          { signal: AbortSignal.timeout(2500) },
+        );
+        const hasRows = checked.rows[0]?.has_rows;
+        if (hasRows === false || hasRows === "false") markMissing(report, emptyReason(report));
+        else if (hasRows !== true && hasRows !== "true") unknown.push(report.href);
+      } catch (error) {
+        if (!(error instanceof WarehouseError)) throw error;
+        unknown.push(report.href);
+      }
+    } else if (evidence?.hasData === false && !report.portfolio) markMissing(report, emptyReason(report), false);
+    else if (fields && evidence?.hasData !== true && evidence?.consistency !== "inconsistent" && !report.portfolio) {
+      const hrefs = unobserved.get(report.relation) ?? [];
+      hrefs.push(report.href);
+      unobserved.set(report.relation, hrefs);
+    } else if (!fields || evidence?.hasData !== true) unknown.push(report.href);
+  }
+  if (unobserved.size) {
+    const sql = [...unobserved.keys()]
+      .map(
+        (relation) =>
+          `SELECT '${relation}' AS relation, EXISTS(SELECT 1 FROM ${tableOf(relation)} WHERE sm_store_id = @store_id) AS has_rows`,
+      )
+      .join("\nUNION ALL\n");
+    const checks = await warehouse
+      .query(
+        {
+          name: "module_store_coverage",
+          cache: CACHE_POLICY.observation,
+          sql,
+          params: [{ name: "store_id", type: "STRING", value: storeId }],
+        },
+        { signal: AbortSignal.timeout(2500) },
+      )
+      .catch((error) => {
+        if (!(error instanceof WarehouseError)) throw error;
+        return null;
+      });
+    for (const [relation, hrefs] of unobserved) {
+      const hasRows = checks?.rows.find((row) => row.relation === relation)?.has_rows;
+      for (const href of hrefs) {
+        if (hasRows === false || hasRows === "false") {
+          const report = resolved.find((r) => r.href === href && r.relation === relation);
+          if (report) markMissing(report, emptyReason(report));
+        } else if (hasRows !== true && hasRows !== "true") unknown.push(href);
+      }
+    }
+  }
+  return availability();
+});

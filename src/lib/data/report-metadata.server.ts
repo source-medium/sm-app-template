@@ -4,7 +4,7 @@ import { requireViewer } from "@/lib/auth/require-viewer";
 import { requestScoped } from "@/lib/request-scope";
 import type { PublishedMetric } from "@/lib/metric-binding";
 import { DICTIONARY, METRIC_CATALOG, dictionaryIdentity } from "./catalog.server";
-import { sourceEvidence, type Availability, type SourceEvidence } from "./evidence";
+import { sourceEvidence, type Availability, type DictionaryObservation, type SourceEvidence } from "./evidence";
 import { CACHE_POLICY } from "./query-cache";
 import { WarehouseError } from "./warehouse-error";
 import { bq, decodeRows } from "./decode";
@@ -99,16 +99,35 @@ async function readMetadata(
   storeId: string,
   relations: readonly string[],
 ): Promise<ReportMetadata> {
-  const sources = relations.map((relation) => dictionaryIdentity(warehouse, relation));
+  // Metadata never holds otherwise usable report data for the warehouse's full 30-second deadline.
+  const signal = AbortSignal.timeout(2500);
+  // An experimental source whose dataset the dictionary does not document as one has no metadata to read.
+  const identities = await Promise.all(
+    relations.map(async (source) => {
+      const [role = "", table = source] = source.includes(".") ? source.split(".") : [];
+      try {
+        const identity = await dictionaryIdentity(warehouse, storeId, source, signal);
+        return identity
+          ? { dataset: identity[0], relation: identity[1], status: null }
+          : { dataset: role, relation: table, status: "missing" as const };
+      } catch (error) {
+        if (!(error instanceof WarehouseError)) throw error;
+        return { dataset: role, relation: table, status: availability(error) };
+      }
+    }),
+  );
+  const sources = identities.flatMap(({ dataset, relation, status }) => (status ? [] : [[dataset, relation]]));
+  const evidence = (observations: DictionaryObservation[], status: Availability) =>
+    identities.map((identity) =>
+      sourceEvidence(identity.dataset, identity.relation, storeId, observations, identity.status ?? status),
+    );
   const empty = (status: Availability): ReportMetadata => ({
     mode: "live",
     metrics: [],
     catalog: status,
-    sources: sources.map(([dataset, relation]) => sourceEvidence(dataset, relation, storeId, [], status)),
+    sources: evidence([], status),
     truncated: false,
   });
-  // Metadata never holds otherwise usable report data for the warehouse's full 30-second deadline.
-  const signal = AbortSignal.timeout(2500);
   try {
     const metadataTable = warehouse.table(DICTIONARY, "metadata");
     const schemaTable = metadataTable.replace(/\.dim_data_dictionary`$/, ".INFORMATION_SCHEMA.COLUMNS`");
@@ -221,9 +240,7 @@ async function readMetadata(
       metrics,
       catalog: catalogStatus,
       truncated: catalogData?.truncated ?? false,
-      sources: sources.map(([dataset, relation]) =>
-        sourceEvidence(dataset, relation, storeId, observations, dictionaryStatus),
-      ),
+      sources: evidence(observations, dictionaryStatus),
     };
   } catch (error) {
     return empty(error instanceof z.ZodError ? "incompatible" : availability(error));

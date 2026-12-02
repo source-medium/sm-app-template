@@ -4,10 +4,10 @@
  * The navigation, rendered from app.config.ts. On narrow screens the shadcn
  * sidebar becomes a sheet opened from the top bar.
  */
-import { Suspense, use } from "react";
+import { Suspense, use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { appConfig } from "@/app.config";
+import { appConfig, type NavItem } from "@/app.config";
 import { SHARED_FILTERS } from "@/lib/filters";
 import { LinkPending } from "./pending";
 import {
@@ -43,13 +43,20 @@ import { ThemeControl } from "./theme-control";
  * browser only. Template links help whoever is setting the app up, so they
  * show on sample data and step aside once it reports on a real store; the
  * Connection page keeps them.
+ *
+ * Reports the selected store cannot fill move to "Needs data" once its
+ * availability check resolves. Navigation never waits for that check: until
+ * it resolves, the last result for the same store stands.
  */
 export function AppSidebar({
+  missing,
   fixedStore = false,
   storeCount,
   sample = false,
   theme,
 }: {
+  /** Report hrefs the selected store has no data for, from loadModuleAvailability. */
+  missing?: Promise<Record<string, string>>;
   fixedStore?: boolean;
   /** How many stores the viewer can see; null when the list could not be read. */
   storeCount: Promise<number | null>;
@@ -58,60 +65,22 @@ export function AppSidebar({
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const shared = new URLSearchParams();
-  for (const name of SHARED_FILTERS) {
-    const value = searchParams.get(name);
-    if (value) shared.set(name, value);
-  }
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader className="px-3 py-4 group-data-[collapsible=icon]:px-2">
         <AppName />
       </SidebarHeader>
       <SidebarContent>
-        {[...new Set(appConfig.nav.map((item) => item.group ?? "Reports"))].map((group) => (
-          <SidebarGroup key={group}>
-            <SidebarGroupLabel>{group}</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                {appConfig.nav
-                  .filter((item) => (item.group ?? "Reports") === group && (!fixedStore || item.scope !== "all-stores"))
-                  .map((item) => {
-                    const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
-                    const target = new URLSearchParams(shared);
-                    if (item.salesChannel && searchParams.has("sales_channel"))
-                      target.set("sales_channel", searchParams.get("sales_channel") ?? "");
-                    // A report without period comparisons cannot apply one; dropping it is not a lost filter.
-                    if (!item.comparisons) {
-                      target.delete("compare");
-                      target.delete("compare2");
-                    }
-                    const href = active
-                      ? `${pathname}?${searchParams.toString()}`
-                      : `${item.href}${target.size ? `?${target}` : ""}`;
-                    const link = (
-                      <SidebarMenuItem key={item.href}>
-                        <SidebarMenuButton asChild isActive={active} tooltip={item.label}>
-                          <Link prefetch={false} href={href} aria-current={active ? "page" : undefined}>
-                            <item.icon aria-hidden />
-                            <span>{item.label}</span>
-                            <LinkPending className="ml-auto" />
-                          </Link>
-                        </SidebarMenuButton>
-                      </SidebarMenuItem>
-                    );
-                    return item.scope === "all-stores" ? (
-                      <Suspense key={item.href} fallback={null}>
-                        <WithSeveralStores count={storeCount}>{link}</WithSeveralStores>
-                      </Suspense>
-                    ) : (
-                      link
-                    );
-                  })}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        ))}
+        {missing ? (
+          <StreamedNavGroups
+            missing={missing}
+            store={searchParams.get("store")}
+            fixedStore={fixedStore}
+            storeCount={storeCount}
+          />
+        ) : (
+          <NavGroups fixedStore={fixedStore} storeCount={storeCount} />
+        )}
         <SavedViews current={`${pathname}?${searchParams.toString()}`} />
       </SidebarContent>
       <SidebarFooter className="gap-2 border-t p-2">
@@ -153,6 +122,124 @@ export function AppSidebar({
       </SidebarFooter>
     </Sidebar>
   );
+}
+
+type NavGroupsProps = { fixedStore: boolean; storeCount: Promise<number | null> };
+type Known = { store: string | null; missing: Record<string, string> };
+
+/** One Suspense boundary per check: a new boundary may show its fallback, so a navigation (a transition) never waits. */
+const checkKeys = new WeakMap<Promise<Record<string, string>>, number>();
+let nextCheckKey = 0;
+function checkKey(check: Promise<Record<string, string>>) {
+  let key = checkKeys.get(check);
+  if (key === undefined) checkKeys.set(check, (key = nextCheckKey++));
+  return key;
+}
+
+function StreamedNavGroups({
+  missing,
+  store,
+  ...props
+}: NavGroupsProps & { missing: Promise<Record<string, string>>; store: string | null }) {
+  const [known, setKnown] = useState<Known>({ store, missing: {} });
+  return (
+    <Suspense
+      key={checkKey(missing)}
+      fallback={<NavGroups {...props} missing={known.store === store ? known.missing : {}} />}
+    >
+      <ResolvedNavGroups {...props} missing={missing} store={store} onResolved={setKnown} />
+    </Suspense>
+  );
+}
+
+function ResolvedNavGroups({
+  missing,
+  store,
+  onResolved,
+  ...props
+}: NavGroupsProps & {
+  missing: Promise<Record<string, string>>;
+  store: string | null;
+  onResolved: React.Dispatch<React.SetStateAction<Known>>;
+}) {
+  const resolved = use(missing);
+  useEffect(
+    () =>
+      onResolved((known) =>
+        known.store === store && known.missing === resolved ? known : { store, missing: resolved },
+      ),
+    [onResolved, resolved, store],
+  );
+  return <NavGroups {...props} missing={resolved} />;
+}
+
+function NavGroups({ missing = {}, fixedStore, storeCount }: NavGroupsProps & { missing?: Record<string, string> }) {
+  const groupFor = (item: NavItem) => (missing[item.href] ? "Needs data" : (item.group ?? "Reports"));
+  const groups = [...new Set(appConfig.nav.map(groupFor))].filter((group) => group !== "Needs data");
+  if (appConfig.nav.some((item) => groupFor(item) === "Needs data")) groups.push("Needs data");
+  const pathname = usePathname();
+  const revealActive = useCallback((link: HTMLAnchorElement | null) => {
+    const menu = link?.closest<HTMLElement>('[data-slot="sidebar-content"]');
+    if (!link || !menu) return;
+    const { top, bottom } = link.getBoundingClientRect();
+    const bounds = menu.getBoundingClientRect();
+    if (bottom > bounds.bottom) menu.scrollTop += bottom - bounds.bottom;
+    else if (top < bounds.top) menu.scrollTop += top - bounds.top;
+  }, []);
+  const searchParams = useSearchParams();
+  const shared = new URLSearchParams();
+  for (const name of SHARED_FILTERS) {
+    const value = searchParams.get(name);
+    if (value) shared.set(name, value);
+  }
+  return groups.map((group) => (
+    <SidebarGroup key={group}>
+      <SidebarGroupLabel>{group}</SidebarGroupLabel>
+      <SidebarGroupContent>
+        <SidebarMenu>
+          {appConfig.nav
+            .filter((item) => groupFor(item) === group && (!fixedStore || item.scope !== "all-stores"))
+            .map((item) => {
+              const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+              const target = new URLSearchParams(shared);
+              if (item.salesChannel && searchParams.has("sales_channel"))
+                target.set("sales_channel", searchParams.get("sales_channel") ?? "");
+              // A report without period comparisons cannot apply one; dropping it is not a lost filter.
+              if (!item.comparisons) {
+                target.delete("compare");
+                target.delete("compare2");
+              }
+              const href = active
+                ? `${pathname}?${searchParams.toString()}`
+                : `${item.href}${target.size ? `?${target}` : ""}`;
+              const link = (
+                <SidebarMenuItem key={item.href}>
+                  <SidebarMenuButton asChild isActive={active} tooltip={item.label}>
+                    <Link
+                      ref={active ? revealActive : undefined}
+                      prefetch={false}
+                      href={href}
+                      aria-current={active ? "page" : undefined}
+                    >
+                      <item.icon aria-hidden />
+                      <span>{item.label}</span>
+                      <LinkPending className="ml-auto" />
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              );
+              return item.scope === "all-stores" ? (
+                <Suspense key={item.href} fallback={null}>
+                  <WithSeveralStores count={storeCount}>{link}</WithSeveralStores>
+                </Suspense>
+              ) : (
+                link
+              );
+            })}
+        </SidebarMenu>
+      </SidebarGroupContent>
+    </SidebarGroup>
+  ));
 }
 
 /** Shown when the viewer has several stores, or when the list could not be read (as before it was known). */

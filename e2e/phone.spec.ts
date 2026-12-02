@@ -334,3 +334,13 @@ test("phone: name filters fit and the element picker selects by touch", async ({
   await expect(dialog.getByLabel("Your request")).toHaveValue("Simplify this control.");
   await expect(page.getByLabel("Values, one per line")).toHaveCount(0);
 });
+
+test("mobile navigation groups subscriptions for a store without subscription data", async ({ page }) => {
+  await page.goto("/subscriptions?store=sample-store-b");
+  await expect(page.getByRole("heading", { name: "Subscription data is missing" })).toBeVisible();
+  await page.getByRole("button", { name: "Toggle navigation" }).click();
+  const group = page
+    .locator('[data-slot="sidebar-group"]')
+    .filter({ has: page.getByText("Needs data", { exact: true }) });
+  await expect(group.getByRole("link", { name: "Subscriptions" })).toBeVisible();
+});

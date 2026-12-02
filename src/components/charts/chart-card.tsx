@@ -10,7 +10,18 @@
  * are two or more series.
  */
 import { useId, useState } from "react";
-import { Bar, BarChart, CartesianGrid, Line, LineChart, XAxis, YAxis, usePlotArea } from "recharts";
+import {
+  Bar,
+  BarChart,
+  LabelList,
+  Rectangle,
+  CartesianGrid,
+  Line,
+  LineChart,
+  XAxis,
+  YAxis,
+  usePlotArea,
+} from "recharts";
 import { Button } from "@/components/ui/button";
 import { Table, TableRow } from "@/components/ui/table";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -39,7 +50,16 @@ const RANK_LABEL_HEIGHT = 32;
  * plot is measured it draws the full five steps.
  */
 function RankingValueAxis({ values, format }: { values: number[]; format: (value: number) => string }) {
-  const ticks = valueTicks(values, tickTarget(usePlotArea()?.width));
+  const domainTicks = valueTicks(values);
+  const target = tickTarget(usePlotArea()?.width);
+  const intervals = domainTicks.length - 1;
+  let stride = Math.max(1, Math.ceil(intervals / target));
+  while (stride < intervals && intervals % stride !== 0) stride++;
+  const ticks = domainTicks.filter((_, i) => i % stride === 0);
+  if (ticks.length === 2 && intervals > 2) {
+    const middle = ((ticks[0] ?? 0) + (ticks[1] ?? 0)) / 2;
+    if (Number.isInteger(middle) || values.some((value) => !Number.isInteger(value))) ticks.splice(1, 0, middle);
+  }
   return (
     <XAxis
       type="number"
@@ -68,12 +88,17 @@ export type ChartCardProps = {
   footer?: React.ReactNode;
   kind: "line" | "bar";
   horizontal?: boolean;
+  showBarValues?: boolean;
+  barColors?: Record<string, string>;
+  fitLineRange?: boolean;
   series: ChartSeries[];
   data: ChartDatum[];
   /** False when a value cannot be plotted exactly; the card then opens on the table. */
   plottable?: boolean;
   /** Header for the first table column, such as "Date". */
   categoryHeader: string;
+  /** Detailed sortable records when the plotted series summarize a wider table. */
+  tableView?: React.ReactNode;
   /** Axis ticks: ratios as percentages, money with the currency from `moneyAxis` (lib/format). */
   valueFormat?: AxisFormat;
   /** Keep single-observation cohort curves visible. */
@@ -90,10 +115,14 @@ export function ChartCard({
   footer,
   kind,
   horizontal = false,
+  showBarValues = false,
+  barColors,
+  fitLineRange = false,
   series,
   data,
   plottable = true,
   categoryHeader,
+  tableView,
   valueFormat = "number",
   showPoints = false,
   className,
@@ -110,6 +139,13 @@ export function ChartCard({
   const values = data.flatMap((point) =>
     series.map((item) => point[item.key]).filter((value) => typeof value === "number"),
   );
+  const axisLabels = new Map(data.map((point) => [point.label, point.axisLabel]));
+  const rankLabelWidth = horizontal
+    ? Math.min(
+        RANK_LABEL_WIDTH,
+        data.reduce((width, row) => Math.max(width, String(row.axisLabel ?? row.label).length * 7), 56),
+      )
+    : 0;
   const config: ChartConfig = Object.fromEntries(
     series.map((item) => [item.key, { label: item.label, color: item.color, dashed: item.dashed }]),
   );
@@ -159,18 +195,22 @@ export function ChartCard({
           </p>
         )}
         {showTable ? (
-          <ChartTable title={title} categoryHeader={categoryHeader} series={series} data={data} />
+          (tableView ?? <ChartTable title={title} categoryHeader={categoryHeader} series={series} data={data} />)
         ) : (
           <ChartContainer
             config={config}
             className={cn("aspect-auto w-full", !horizontal && "h-64")}
             // A ranking labels every bar, so its height follows the row count.
-            style={horizontal ? { height: Math.max(256, data.length * HORIZONTAL_ROW_PX) } : undefined}
+            style={horizontal ? { height: Math.max(164, data.length * HORIZONTAL_ROW_PX + 32) } : undefined}
             role="img"
             aria-label={`${title} chart`}
           >
             {/* Both axes end on a labelled tick, so the plot keeps room at the right for it. */}
-            <Plot data={data} layout={horizontal ? "vertical" : "horizontal"} margin={{ left: 4, right: 24, top: 8 }}>
+            <Plot
+              data={data}
+              layout={horizontal ? "vertical" : "horizontal"}
+              margin={{ left: 4, right: showBarValues ? 40 : 24, top: 8 }}
+            >
               <CartesianGrid vertical={horizontal} horizontal={!horizontal} stroke="var(--chart-grid)" />
               {horizontal ? (
                 <>
@@ -178,7 +218,7 @@ export function ChartCard({
                   <YAxis
                     type="category"
                     dataKey="label"
-                    width={128}
+                    width={rankLabelWidth + 12}
                     interval={0}
                     tickLine={false}
                     axisLine={false}
@@ -188,9 +228,9 @@ export function ChartCard({
                       return (
                         <foreignObject
                           className={className}
-                          x={Number(x) - RANK_LABEL_WIDTH}
+                          x={Number(x) - rankLabelWidth}
                           y={Number(y) - RANK_LABEL_HEIGHT / 2}
-                          width={RANK_LABEL_WIDTH}
+                          width={rankLabelWidth}
                           height={RANK_LABEL_HEIGHT}
                         >
                           <div className="flex h-full items-center justify-end">
@@ -215,9 +255,16 @@ export function ChartCard({
                     axisLine={false}
                     tickMargin={8}
                     minTickGap={8}
-                    interval="preserveStart"
+                    interval="preserveStartEnd"
+                    tickFormatter={(label: string) => String(axisLabels.get(label) ?? label)}
                   />
-                  <YAxis tickLine={false} axisLine={false} width={44 + affix * 7} tickFormatter={tickValue} />
+                  <YAxis
+                    domain={fitLineRange ? ["auto", "auto"] : undefined}
+                    tickLine={false}
+                    axisLine={false}
+                    width={44 + affix * 7}
+                    tickFormatter={tickValue}
+                  />
                 </>
               )}
               <ChartTooltip
@@ -253,9 +300,32 @@ export function ChartCard({
                     dataKey={item.key}
                     fill={`var(--color-${item.key})`}
                     radius={horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0]}
+                    // An explicit rectangle keeps zero-length bars in Recharts' label data.
+                    shape={
+                      barColors ? (
+                        ({ payload, ...shape }) => (
+                          <Rectangle
+                            {...shape}
+                            fill={Object.hasOwn(barColors, payload.label) ? barColors[payload.label] : shape.fill}
+                          />
+                        )
+                      ) : showBarValues ? (
+                        <Rectangle />
+                      ) : undefined
+                    }
                     maxBarSize={24}
                     isAnimationActive={false}
-                  />
+                  >
+                    {showBarValues && (
+                      <LabelList
+                        dataKey={item.key}
+                        position="right"
+                        fontSize={11}
+                        fill="var(--foreground)"
+                        formatter={(value) => (typeof value === "number" ? tickValue(value) : "")}
+                      />
+                    )}
+                  </Bar>
                 ),
               )}
             </Plot>

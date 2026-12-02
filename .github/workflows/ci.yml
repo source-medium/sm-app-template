@@ -43,6 +43,25 @@ jobs:
         if: failure()
         run: pnpm exec vitest run
 
+  commerce-sql:
+    # pnpm check runs this only where uv is installed, so CI runs it here.
+    name: Commerce SQL on synthetic rows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Execute the commerce sections' SQL on DuckDB
+        run: |
+          python3 -m venv "$RUNNER_TEMP/sql-check"
+          "$RUNNER_TEMP/sql-check/bin/pip" install uv==0.13.8
+          "$RUNNER_TEMP/sql-check/bin/uv" run --script tests/test_commerce_sql.py
+
   build:
     name: Builds, secret isolation, and Worker smoke
     runs-on: ubuntu-latest

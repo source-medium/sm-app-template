@@ -2,10 +2,12 @@
  * pnpm check: the one command to run before declaring a change done.
  * Format, lint, types, auth and store-scope coverage, skill copies, and every test
  * (including the invariants, in Node and workerd), run side by side. Each
- * failure is one sentence naming the file and the fix.
+ * failure is one sentence naming the file and the fix. Where uv is installed it
+ * also runs the commerce sections' SQL on DuckDB fixtures (tests/test_commerce_sql.py);
+ * CI always runs that check.
  */
 import { liveIntentGaps, SetupPlan, readWorkerConfig } from "./lib/setup";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { findAuthGaps, readSourceFiles } from "./lib/auth-coverage";
 import { findStoreScopeGaps } from "./lib/store-scope";
 import { root } from "./lib/environment";
@@ -13,16 +15,24 @@ import { skillDifferences } from "./lib/skills";
 import { existsSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
-type Step = { name: string; run: () => Promise<string[]> | string[] };
+/** The commerce sections' SQL on DuckDB fixtures; a uv script, so it runs where uv is installed. */
+const COMMERCE_SQL = "tests/test_commerce_sql.py";
 
-function command(args: string[], explain: (output: string) => string[]): () => Promise<string[]> {
+type Step = { name: string; run: () => Promise<string[]> | string[]; skip?: () => string | undefined };
+
+function command(
+  args: string[],
+  explain: (output: string) => string[],
+  program: "pnpm" | "uv" = "pnpm",
+): () => Promise<string[]> {
   return () =>
     new Promise((resolve, reject) => {
       // Windows resolves pnpm.cmd only through a shell, which takes one command string; these arguments are fixed.
-      const windows = process.platform === "win32";
-      const child = spawn(windows ? ["pnpm", "exec", ...args].join(" ") : "pnpm", windows ? [] : ["exec", ...args], {
+      const shell = program === "pnpm" && process.platform === "win32";
+      const argv = program === "pnpm" ? ["exec", ...args] : args;
+      const child = spawn(shell ? [program, ...argv].join(" ") : program, shell ? [] : argv, {
         cwd: root,
-        shell: windows,
+        shell,
         env: { ...process.env, FORCE_COLOR: "0", NO_COLOR: "1" },
       });
       let output = "";
@@ -121,18 +131,41 @@ const steps: Step[] = [
       return problems;
     }),
   },
+  {
+    name: "commerce-sql",
+    skip: () =>
+      !existsSync(join(root, COMMERCE_SQL))
+        ? "no commerce SQL check in this copy"
+        : spawnSync("uv", ["--version"]).error
+          ? "uv is not installed; CI runs it"
+          : undefined,
+    run: command(
+      ["run", "--script", COMMERCE_SQL],
+      (output) =>
+        [...output.matchAll(/^(?:FAIL|ERROR): (\w+)/gm)].map(
+          (match) =>
+            `\`${COMMERCE_SQL}\` failed "${match[1]}"; run \`uv run --script ${COMMERCE_SQL}\` for the details and fix the commerce SQL (or the test if it is wrong).`,
+        ),
+      "uv",
+    ),
+  },
 ];
 
 const started = Date.now();
 const results = await Promise.all(
   steps.map(async (step) => {
     const stepStarted = Date.now();
-    const problems = await step.run();
-    return { step, problems, seconds: ((Date.now() - stepStarted) / 1000).toFixed(1) };
+    const skipped = step.skip?.();
+    const problems = skipped ? [] : await step.run();
+    return { step, problems, skipped, seconds: ((Date.now() - stepStarted) / 1000).toFixed(1) };
   }),
 );
 let failed = false;
-for (const { step, problems, seconds } of results) {
+for (const { step, problems, skipped, seconds } of results) {
+  if (skipped) {
+    console.log(`- ${step.name} skipped: ${skipped}`);
+    continue;
+  }
   if (problems.length === 0) {
     console.log(`✓ ${step.name} (${seconds}s)`);
     continue;
