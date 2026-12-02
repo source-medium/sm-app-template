@@ -10,11 +10,12 @@ import { useReportNavigation } from "./report-navigation";
 /**
  * Every report's own filters, folded behind one button that says what is
  * applied, styled like the date button so the two read as the page's
- * controls. One mounted set of form fields, so a draft in one still travels
- * with a choice in another. `summary` lists each applied choice in words, one
- * entry per filter (empty entries are dropped); update it with the filters, or
- * the button describes a filter that no longer applies. `keepOpen` holds the
- * fields on screen when the report cannot load until one is corrected.
+ * controls. One mounted set of form fields, so a draft keeps its place while
+ * they fold and a submission before scripts load sends them all. `summary`
+ * lists each applied choice in words, one entry per filter (empty entries are
+ * dropped); update it with the filters, or the button describes a filter that
+ * no longer applies. `keepOpen` holds the fields on screen when the report
+ * cannot load until one is corrected.
  */
 export function ReportControls({
   summary,
