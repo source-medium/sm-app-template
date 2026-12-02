@@ -203,7 +203,7 @@ export function CommercePage({ module, params }: { module: keyof typeof sections
                             showSampleTimestamp={key === last}
                           >
                             {(rows) => (
-                              <CommerceVisuals section={key} rows={rows}>
+                              <CommerceVisuals section={key} rows={rows} range={filters.range}>
                                 <CommerceWorklist section={key} rows={rows} />
                               </CommerceVisuals>
                             )}
