@@ -18,7 +18,7 @@ test("explore your data: find a metric, understand it, and open its report in th
   // 2. Open the metric: plain meaning first, technical details on request.
   await list.getByRole("button", { name: /Net Revenue \(Executive Summary\)/ }).click();
   const drawer = page.getByRole("dialog", { name: "Net Revenue (Executive Summary)" });
-  await expect(drawer.getByText(/Net revenue from executive summary data/)).toBeVisible();
+  await expect(drawer.getByText(/Net revenue on the sales-report basis/)).toBeVisible();
   await expect(drawer.getByText("order_net_revenue_summary", { exact: true })).toBeHidden();
   await drawer.getByText("Technical details", { exact: true }).click();
   await expect(drawer.getByText("order_net_revenue_summary", { exact: true })).toBeVisible();
@@ -31,7 +31,7 @@ test("explore your data: find a metric, understand it, and open its report in th
 });
 
 for (const { name, query, category, chip, count } of [
-  { name: "search", query: "orders", category: "", chip: "All categories", count: 2 },
+  { name: "search", query: "order count", category: "", chip: "All categories", count: 3 },
   { name: "category", query: "revenue", category: "obt_orders", chip: "Orders", count: 1 },
 ]) {
   test(`explore your data: Back restores the URL's ${name} and matching results`, async ({ page }) => {
