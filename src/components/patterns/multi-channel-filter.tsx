@@ -41,7 +41,7 @@ export function SalesChannelFilter({ value, children }: { value?: string | null;
         },
       }}
     >
-      {/* The checkboxes' draft, for an explicit Apply; another control's change leaves it behind. */}
+      {/* Sent by a submission before scripts load; afterwards the checkboxes' draft, which controls leave behind. */}
       <input
         type="hidden"
         name="sales_channel"

@@ -15,10 +15,15 @@ import { useHydrated } from "@/hooks/use-hydrated";
 /** `quick` presets sit beside the date button with the active one; the rest open with it. */
 export type FilterPreset = { label: string; href: string; active: boolean; quick?: boolean };
 
+/** The date and comparison fields Apply changes; every other key keeps its applied value. */
+const APPLY_KEYS = ["range", "from", "to", "compare", "compare2"] as const;
+
 /**
  * One GET form holds every report control, including streamed fields associated
- * by form id. A select applies only its own choice (report-navigation.tsx); an
- * explicit Apply submits the form, so the choices typed into it travel together.
+ * by form id, so a submission before scripts load sends the whole report. Once
+ * they load, each control changes only its own keys (report-navigation.tsx): a
+ * select on change, typed fields with their own button (patterns/typed-filters),
+ * and the dates with Apply.
  */
 export function FilterBar({
   pathname,
@@ -127,6 +132,8 @@ export function FilterBar({
       data-agent-target="Report filters"
       data-agent-component="FilterBar"
       className={hasControls ? "flex flex-col gap-3" : "hidden"}
+      // Once scripts run, Apply checks only its own dates (below), so another field's draft never blocks it.
+      noValidate={hydrated}
       onSubmit={(event) => {
         event.preventDefault();
         const form = event.currentTarget;
@@ -159,11 +166,16 @@ export function FilterBar({
         }
         // A second comparison left at its default is not a choice: drop it, so Yesterday gets the same weekday last year.
         if (comparison2Default && data.get("compare2") === comparison2Default) data.delete("compare2");
-        // The query a native GET submission would send, applied without leaving the page.
-        const query = new URLSearchParams();
-        for (const [key, value] of data) if (typeof value === "string") query.append(key, value);
-        const search = query.toString();
-        go(search ? `${pathname}?${search}` : pathname);
+        // Only the dates and comparisons apply, so a draft typed elsewhere (a search, channel checkboxes)
+        // neither travels with them nor blocks them.
+        navigate(
+          Object.fromEntries(
+            APPLY_KEYS.map((key) => {
+              const value = data.get(key);
+              return [key, typeof value === "string" ? value : null];
+            }),
+          ),
+        );
       }}
     >
       {comparison === undefined && carriedComparison && (
