@@ -302,3 +302,52 @@ it("keeps inventory totals and location summaries available when the worklist la
     expect(missing[href], href).toBeUndefined();
   }
 });
+
+it("checks only the published fields of a relation a section reads without needing its rows", async () => {
+  const section = appConfig.nav.find((item) => item.href === "/attribution")?.sections?.attribution;
+  assert.isDefined(section);
+  const signals = section.relation;
+  guard.mockResolvedValue(live());
+  // The store has valid orders; the dictionary observed no attribution signals for it.
+  const evidence = (orders: boolean) => ({
+    sources: [
+      { dataset: "dataset", relation: "obt_orders", hasData: orders, consistency: "consistent" },
+      { dataset: "dataset", relation: signals, hasData: false, consistency: "consistent" },
+    ],
+  });
+  metadata.mockResolvedValue(evidence(true));
+  const rowChecks: string[] = [];
+  query.mockImplementation(async (request) => {
+    if (request.name === "module_columns") return { rows: allColumns };
+    rowChecks.push(request.sql);
+    return {
+      rows: [...request.sql.matchAll(/SELECT '([^']+)' AS relation/g)].map(([, relation]) => ({
+        relation,
+        has_rows: false,
+      })),
+    };
+  });
+  const ready = await loadModuleAvailability("store");
+  expect(ready.missing["/attribution#attribution"]).toBeUndefined();
+  expect(ready.missing["/attribution"]).toBeUndefined();
+  expect(ready.unknown).not.toContain("/attribution#attribution");
+  expect(rowChecks.join("\n")).not.toContain(signals);
+  // Without valid orders the section has nothing to answer with.
+  metadata.mockResolvedValue(evidence(false));
+  expect((await loadModuleAvailability("store")).missing["/attribution#attribution"]).toBe(section.emptyReason);
+  // The signals must still be published with the fields the section reads.
+  metadata.mockResolvedValue(evidence(true));
+  query.mockImplementation(async (request) => ({
+    rows:
+      request.name === "module_columns"
+        ? allColumns.filter(
+            (column) => !(column.table_name === signals && column.column_name === "sm_marketing_channel"),
+          )
+        : [],
+  }));
+  const unpublished = await loadModuleAvailability("store");
+  expect(unpublished.missing["/attribution#attribution"]).toBe(
+    `Required fields missing from ${signals}: sm_marketing_channel.`,
+  );
+  expect(unpublished.absent).toContain("/attribution#attribution");
+});

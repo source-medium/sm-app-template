@@ -21,14 +21,22 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-type SourceRequirement = {
+type RequiredRelation = {
   relation: string;
+  fields?: readonly string[];
+  /**
+   * The section still answers when `relation` has no rows for the store (a left join labels what it lacks), so
+   * readiness checks only that it is published with `fields`; another relation's rows decide coverage.
+   */
+  mayBeEmpty?: boolean;
+};
+
+type SourceRequirement = RequiredRelation & {
   /** The SourceMedium dataset role publishing `relation` when it is not the transformed dataset. */
   dataset?: "experimental";
-  fields?: readonly string[];
   emptyReason?: string;
   waitsForObservation?: boolean;
-  alsoRequires?: readonly { relation: string; fields?: readonly string[] }[];
+  alsoRequires?: readonly RequiredRelation[];
 };
 
 export type NavItem = {
@@ -515,13 +523,15 @@ export const appConfig = {
         attribution: {
           relation: "fct_order_attribution_signals",
           fields: ["sm_order_key", "order_processed_at", "sm_utm_final_source_priority", "sm_marketing_channel"],
+          // Valid orders without signals count as "No signals", so only order rows decide coverage.
+          mayBeEmpty: true,
           alsoRequires: [
             {
               relation: "obt_orders",
               fields: ["sm_order_key", "order_processed_at_local_datetime", "is_order_sm_valid"],
             },
           ],
-          emptyReason: "Published attribution signals and eligible order records are needed for coverage.",
+          emptyReason: "Attribution coverage needs valid order records for this store.",
         },
 
         "model-comparison": {
