@@ -10,7 +10,8 @@ import { useReportNavigation } from "@/components/shell/report-navigation";
  * the button stay in the report form, which a submission before scripts load
  * sends whole.
  */
-export function TypedFilters({ children, ...props }: React.ComponentProps<"div">) {
+// Its click and Enter handlers are what apply the fields, so callers cannot replace them.
+export function TypedFilters({ children, ...props }: Omit<React.ComponentProps<"div">, "onClick" | "onKeyDown">) {
   const { navigate } = useReportNavigation();
   function apply(event: React.SyntheticEvent<HTMLDivElement>) {
     event.preventDefault();
@@ -32,8 +33,9 @@ export function TypedFilters({ children, ...props }: React.ComponentProps<"div">
         if (event.target instanceof Element && event.target.closest("button")?.type === "submit") apply(event);
       }}
       onKeyDown={(event) => {
-        if (event.key === "Enter" && !event.nativeEvent.isComposing && event.target instanceof HTMLInputElement)
-          apply(event);
+        // Safari ends an IME composition with an Enter whose isComposing is false but whose keyCode is 229.
+        const composing = event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
+        if (event.key === "Enter" && !composing && event.target instanceof HTMLInputElement) apply(event);
       }}
     >
       {children}
