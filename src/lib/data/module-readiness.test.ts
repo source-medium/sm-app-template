@@ -1,0 +1,304 @@
+import { assert, beforeEach, expect, it, vi } from "vitest";
+import { appConfig } from "@/app.config";
+import { WarehouseError } from "./warehouse-error";
+import { confirmedMiss, loadModuleAvailability } from "./module-readiness.server";
+const { query, guard, metadata, stores, documented } = vi.hoisted(() => ({
+  query: vi.fn(),
+  guard: vi.fn(),
+  metadata: vi.fn(),
+  stores: vi.fn(),
+  documented: vi.fn(),
+}));
+vi.mock("./stores.server", () => ({ loadStores: stores }));
+vi.mock("@/lib/auth/require-viewer", () => ({ requireViewer: guard }));
+vi.mock("./report-metadata.server", () => ({ loadReportMetadata: metadata }));
+/** The dataset the data dictionary documents the experimental models in. Nothing derives it. */
+const EXPERIMENTAL = "journeys_lane_b";
+beforeEach(() => {
+  stores.mockResolvedValue([{ id: "store" }]);
+  documented.mockResolvedValue({ rows: [{ dataset_name: EXPERIMENTAL }] });
+});
+
+/** The transformed dataset by default, or the dataset a relation or caller names. */
+const table = (name: string, dataset = "dataset") => {
+  const [inDataset, relation] = name.includes(".") ? name.split(".") : [dataset, name];
+  return `\`project.${inDataset}.${relation}\``;
+};
+/** The dictionary's experimental dataset lookup is answered apart from readiness's own reads. */
+const warehouseQuery = (request: { name: string }, options?: unknown) =>
+  request.name === "experimental_dataset" ? documented(request) : query(request, options);
+const live = (storeId: string | null = null) => ({
+  mode: "live",
+  storeId,
+  warehouse: { table, query: warehouseQuery },
+});
+/** A relation as dictionaryIdentity() resolves it: `experimental.` through the dictionary, any other through table(). */
+const identity = (relation: string) =>
+  relation.startsWith("experimental.")
+    ? [EXPERIMENTAL, relation.slice("experimental.".length)]
+    : table(relation).replaceAll("`", "").split(".").slice(-2);
+const requirements = appConfig.nav.flatMap((item) => [
+  ...(item.requirement ? [item.requirement] : []),
+  ...Object.values(item.sections ?? {}).flatMap((source) => [source, ...(source.alsoRequires ?? [])]),
+]);
+const relationOf = (part: { relation: string; dataset?: string }) =>
+  part.dataset ? part.dataset + "." + part.relation : part.relation;
+/** Every required column of every report, as INFORMATION_SCHEMA lists them. */
+const allColumns = requirements.flatMap((r) =>
+  ["sm_store_id", ...(r.fields ?? [])].map((column_name) => ({ table_name: r.relation, column_name })),
+);
+
+it("uses confirmed store coverage and checks section fields separately", async () => {
+  const source = "rpt_subscriptions_performance_daily";
+  const fields = appConfig.nav.find((item) => item.href === "/subscriptions")?.sections?.subscriptions?.fields ?? [];
+  guard.mockResolvedValue(live());
+  query.mockResolvedValue({
+    rows: ["sm_store_id", ...fields].map((column_name) => ({ table_name: source, column_name })),
+  });
+  metadata.mockImplementation(async (store: string) => ({
+    sources: [{ dataset: "dataset", relation: source, hasData: store === "connected" }],
+  }));
+  const ready = await loadModuleAvailability("connected");
+  expect(ready.missing["/subscriptions"]).toBeUndefined();
+  expect(ready.missing["/subscriptions#subscription-list"]).toBe(
+    "Subscription data is not published for this store yet.",
+  );
+  expect(ready.absent).toContain("/subscriptions#subscription-list");
+  expect((await loadModuleAvailability("other")).missing["/subscriptions"]).toContain("Daily subscription records");
+  query.mockRejectedValue(new WarehouseError("permission_denied"));
+  metadata.mockResolvedValue({ sources: [] });
+  const unavailableCheck = await loadModuleAvailability("other");
+  expect(unavailableCheck.unknown).toContain("/subscriptions");
+  expect(unavailableCheck.missing["/subscriptions"]).toBeUndefined();
+});
+
+it("names an unpublished relation as unpublished and only a missing column as a field problem", async () => {
+  guard.mockResolvedValue(live());
+  metadata.mockResolvedValue({ sources: [] });
+  const model = appConfig.nav.find((item) => item.href === "/attribution")?.sections?.["model-comparison"];
+  assert.isDefined(model);
+  query.mockImplementation(async (request) => {
+    if (request.name !== "module_columns") return { rows: [] };
+    // The journey table is absent; the support tickets table lacks one required column.
+    return {
+      rows: allColumns.filter(
+        (column) =>
+          column.table_name !== model.relation &&
+          !(column.table_name === "obt_customer_support_tickets" && column.column_name === "ticket_status"),
+      ),
+    };
+  });
+  const ready = await loadModuleAvailability("store");
+  expect(ready.missing["/attribution#model-comparison"]).toBe(
+    "Customer journey data is not published for this store yet.",
+  );
+  expect(ready.missing["/attribution#model-comparison"]).not.toMatch(/access/);
+  expect(ready.missing["/customer-service#service-age"]).toMatch(/^Required fields missing from .*: ticket_status\.$/);
+  expect(ready.absent).toEqual(
+    expect.arrayContaining(["/attribution#model-comparison", "/customer-service#service-age"]),
+  );
+  expect(ready.unconfirmed ?? []).not.toContain("/attribution#model-comparison");
+});
+
+it("reads each relation's columns from the dataset its section declares", async () => {
+  const declared = requirements.filter((r) => "dataset" in r && r.dataset);
+  expect(declared.length).toBeGreaterThan(0);
+  guard.mockResolvedValue(live());
+  metadata.mockResolvedValue({ sources: [] });
+  const reads: { schema: string; relations: string[] }[] = [];
+  query.mockImplementation(async (request) => {
+    if (request.name !== "module_columns") return { rows: [] };
+    const schema = /FROM (`[^`]+`)/.exec(request.sql)?.[1] ?? "";
+    reads.push({ schema, relations: JSON.parse(request.params[1].value) });
+    // The experimental dataset cannot be read: its sections stay unchecked, never "not published".
+    if (schema.includes(EXPERIMENTAL)) throw new WarehouseError("not_found");
+    return { rows: allColumns };
+  });
+  const ready = await loadModuleAvailability("store");
+  for (const part of declared) {
+    const schema = `\`project.${identity(relationOf(part))[0]}.INFORMATION_SCHEMA.COLUMNS\``;
+    expect(reads.find((read) => read.schema === schema)?.relations).toContain(part.relation);
+  }
+  expect(reads.find((read) => read.schema === "`project.dataset.INFORMATION_SCHEMA.COLUMNS`")?.relations).not.toContain(
+    declared[0]?.relation,
+  );
+  expect(ready.missing["/attribution#model-comparison"]).toBeUndefined();
+  expect(ready.unknown).toContain("/attribution#model-comparison");
+});
+
+it.each([
+  ["none", []],
+  ["several", [{ dataset_name: "sm_experimental" }, { dataset_name: EXPERIMENTAL }]],
+])(
+  "reports an experimental model as not published when the dictionary documents %s of its datasets",
+  async (_, rows) => {
+    guard.mockResolvedValue(live());
+    metadata.mockClear().mockResolvedValue({ sources: [] });
+    documented.mockResolvedValue({ rows });
+    const reads: string[] = [];
+    query.mockImplementation(async (request) => {
+      reads.push(request.sql + JSON.stringify(request.params));
+      return { rows: request.name === "module_columns" ? allColumns : [] };
+    });
+    const ready = await loadModuleAvailability("store");
+    expect(ready.missing["/attribution#model-comparison"]).toBe(
+      "Customer journey data is not published for this store yet.",
+    );
+    expect(ready.absent).toContain("/attribution#model-comparison");
+    expect(ready.unconfirmed ?? []).not.toContain("/attribution#model-comparison");
+    // No dataset is guessed: neither the schema, the dictionary evidence nor a row check reads the model.
+    expect(reads.join("\n")).not.toContain("obt_purchase_journeys_with_mta_models");
+    expect(metadata.mock.calls.flatMap(([, relations]) => relations)).not.toContain(
+      "experimental.obt_purchase_journeys_with_mta_models",
+    );
+    expect(ready.missing["/attribution#attribution"]).toBeUndefined();
+  },
+);
+
+it("leaves an experimental model unchecked when the dictionary lookup fails", async () => {
+  guard.mockResolvedValue(live());
+  metadata.mockResolvedValue({ sources: [] });
+  documented.mockRejectedValue(new WarehouseError("permission_denied"));
+  query.mockImplementation(async (request) => ({ rows: request.name === "module_columns" ? allColumns : [] }));
+  const ready = await loadModuleAvailability("store");
+  expect(ready.missing["/attribution#model-comparison"]).toBeUndefined();
+  expect(ready.unknown).toContain("/attribution#model-comparison");
+});
+
+it("marks a miss the dictionary alone observed as unconfirmed, and a row check's miss as confirmed", async () => {
+  guard.mockResolvedValue(live());
+  const fulfillment = appConfig.nav.find((item) => item.href === "/fulfillment")?.sections ?? {};
+  const relations = new Set(Object.values(fulfillment).map((s) => s.relation));
+  // The dictionary says the store has no fulfillment rows; it observed nothing for subscriptions.
+  metadata.mockImplementation(async (_store: string, names: string[]) => ({
+    sources: names
+      .filter((relation) => relations.has(relation))
+      .map((relation) => ({ dataset: "dataset", relation, hasData: false, consistency: "consistent" })),
+  }));
+  query.mockImplementation(async (request) => {
+    if (request.name === "module_columns") return { rows: allColumns };
+    return {
+      rows: [...request.sql.matchAll(/SELECT '([^']+)' AS relation/g)].map(([, relation]) => ({
+        relation,
+        has_rows: false,
+      })),
+    };
+  });
+  const ready = await loadModuleAvailability("store");
+  expect(ready.missing["/fulfillment"]).toBeTruthy();
+  expect(ready.unconfirmed).toContain("/fulfillment");
+  expect(ready.unconfirmed).toContain("/fulfillment#fulfillment");
+  expect(ready.missing["/subscriptions"]).toBeTruthy();
+  expect(ready.unconfirmed ?? []).not.toContain("/subscriptions");
+});
+
+it("hides data only on a confirmed miss", async () => {
+  const ready = {
+    missing: { "/fulfillment": "No fulfillment data.", "/inventory": "Not published." },
+    unknown: [],
+    unconfirmed: ["/fulfillment"],
+  };
+  expect(await confirmedMiss(ready, "/overview")).toBeNull();
+  expect(await confirmedMiss(ready, "/inventory")).toBe("Not published.");
+  // A stale observation: the report's own queries found rows, or were not asked.
+  expect(await confirmedMiss(ready, "/fulfillment")).toBeNull();
+  expect(await confirmedMiss(ready, "/fulfillment", async () => false)).toBeNull();
+  expect(
+    await confirmedMiss(ready, "/fulfillment", async () => {
+      throw new WarehouseError("deadline_exceeded");
+    }),
+  ).toBeNull();
+  expect(await confirmedMiss(ready, "/fulfillment", async () => true)).toBe("No fulfillment data.");
+});
+
+it("distinguishes store coverage from open orders before the dictionary observes a store", async () => {
+  const report = appConfig.nav.find((item) => item.href === "/fulfillment")?.sections?.fulfillment;
+  assert.isDefined(report);
+  guard.mockResolvedValue(live());
+  metadata.mockResolvedValue({
+    sources: [
+      { dataset: "dataset", relation: report.relation, metadata: "accessible", scope: "unknown", hasData: null },
+    ],
+  });
+  const columns = ["sm_store_id", ...(report.fields ?? [])].map((column_name) => ({
+    table_name: report.relation,
+    column_name,
+  }));
+  query.mockImplementation(async (request) => {
+    if (request.name === "module_columns") return { rows: columns };
+    expect(request.sql).toContain("WHERE sm_store_id = @store_id");
+    expect(request.sql).not.toContain("WHERE order_fulfillment_status");
+    return { rows: [{ relation: report.relation, has_rows: request.params[0].value === "fulfilled-store" }] };
+  });
+  expect((await loadModuleAvailability("fulfilled-store")).missing["/fulfillment"]).toBeUndefined();
+  const noFeed = await loadModuleAvailability("no-feed");
+  expect(noFeed.missing["/fulfillment#fulfillment"]).toBe(report.emptyReason);
+  expect(noFeed.missing["/fulfillment"]).toBeTruthy();
+  query.mockImplementation(async (request) => {
+    if (request.name === "module_columns") return { rows: columns };
+    throw new WarehouseError("permission_denied");
+  });
+  const unknown = await loadModuleAvailability("unverified");
+  expect(unknown.unknown).toContain("/fulfillment");
+  expect(unknown.missing["/fulfillment"]).toBeUndefined();
+});
+
+it("checks every data-backed report for the authorized store and keeps a covered portfolio and subscription list usable", async () => {
+  const reports = appConfig.nav.filter((item) => item.group !== "Reference");
+  guard.mockResolvedValue(live());
+  metadata.mockImplementation(async (storeId: string, relations: string[]) => ({
+    // Dictionary evidence names the dataset a role resolves to, as dictionaryIdentity does.
+    sources: relations.map((relation) => {
+      const [dataset, name] = identity(relation);
+      return {
+        dataset,
+        relation: name,
+        hasData: storeId === "full" || (storeId === "partial" && relation === "obt_subscriptions"),
+      };
+    }),
+  }));
+  stores.mockResolvedValue([{ id: "full" }, { id: "empty" }]);
+  query.mockImplementation(async (request) => {
+    if (request.name === "module_columns") return { rows: allColumns };
+    if (request.name === "module_store_coverage") return { rows: [] };
+    expect(request.name).toBe("module_portfolio_coverage");
+    expect(JSON.parse(request.params[0].value)).toEqual(["full", "empty"]);
+    return { rows: [{ has_rows: true }] };
+  });
+  expect((await loadModuleAvailability("full")).missing).toEqual({});
+  const empty = await loadModuleAvailability("empty");
+  for (const report of reports.filter((r) => r.scope !== "all-stores"))
+    expect(empty.missing[report.href], report.label).toBeTruthy();
+  expect(empty.missing["/stores"]).toBeUndefined();
+  expect(empty.missingSources?.["/subscriptions#billing-queue"]).toBe("Subscription data");
+  const partial = await loadModuleAvailability("partial");
+  expect(partial.missing["/subscriptions"]).toBeUndefined();
+  expect(partial.missing["/subscriptions#subscriptions"]).toBeTruthy();
+  expect(partial.missing["/subscriptions#subscription-list"]).toBeUndefined();
+  query.mockImplementation(async (request) => ({
+    rows: request.name === "module_columns" ? allColumns : [{ has_rows: false }],
+  }));
+  expect((await loadModuleAvailability("empty-portfolio")).missing["/stores"]).toBeTruthy();
+});
+
+it("keeps inventory totals and location summaries available when the worklist lacks SKU", async () => {
+  const relation = "obt_inventory_positions";
+  const fields = [
+    "sm_store_id",
+    "source_system",
+    "inventory_quantity_available",
+    "inventory_location_type",
+    "is_inventory_default_total_eligible",
+    "is_inventory_quantity_eligible",
+    "inventory_location_name",
+    "inventory_snapshot_at",
+  ];
+  guard.mockResolvedValue(live("shop"));
+  metadata.mockResolvedValue({ sources: [{ dataset: "dataset", relation, hasData: true }] });
+  query.mockResolvedValue({ rows: fields.map((column_name) => ({ table_name: relation, column_name })) });
+  const { missing } = await loadModuleAvailability("shop");
+  expect(missing["/inventory#inventory"]).toContain("sku");
+  for (const href of ["/inventory", "/inventory#inventory-locations", "/inventory#inventory-totals"]) {
+    expect(missing[href], href).toBeUndefined();
+  }
+});

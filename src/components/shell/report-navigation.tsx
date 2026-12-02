@@ -12,7 +12,7 @@
  * newer one replaced, so the URL, Share and downloads always describe the data
  * on screen. Nothing here stores report data.
  */
-import { createContext, useContext, useEffect, useRef, useTransition } from "react";
+import { createContext, useContext, useEffect, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { LoaderCircle } from "lucide-react";
 import { REPORT_FILTER_FORM_ID } from "@/lib/filters";
@@ -33,6 +33,12 @@ type ReportNavigation = {
   pending: boolean;
   navigate: (patch: ReportPatch) => void;
   go: (href: string) => void;
+  /**
+   * Whether the report's folded filters are open. Held here, above the report body, so a store
+   * switch that remounts the body keeps the fields where the viewer left them.
+   */
+  filtersOpen: boolean;
+  setFiltersOpen: (open: boolean) => void;
 };
 
 const outsideReport = () => {
@@ -43,6 +49,8 @@ const NavigationContext = createContext<ReportNavigation>({
   pending: false,
   navigate: outsideReport,
   go: outsideReport,
+  filtersOpen: false,
+  setFiltersOpen: () => {},
 });
 
 /** The keys whose values differ between two queries: a value to set, or null to remove. */
@@ -86,6 +94,9 @@ export function ReportNavigationProvider({ children }: { children: React.ReactNo
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [pending, startTransition] = useTransition();
+  // Open filters belong to this report: another report starts them folded.
+  const [filters, setFilters] = useState({ pathname, open: false });
+  const filtersOpen = filters.pathname === pathname && filters.open;
   // Changes since the URL last committed, so a second choice builds on the first instead of undoing it.
   const queued = useRef<Record<string, string | null>>({});
   useEffect(() => {
@@ -123,7 +134,12 @@ export function ReportNavigationProvider({ children }: { children: React.ReactNo
     change(current, changedParams(url.searchParams, current));
   }
 
-  return <NavigationContext.Provider value={{ pending, navigate, go }}>{children}</NavigationContext.Provider>;
+  const setFiltersOpen = (open: boolean) => setFilters({ pathname, open });
+  return (
+    <NavigationContext.Provider value={{ pending, navigate, go, filtersOpen, setFiltersOpen }}>
+      {children}
+    </NavigationContext.Provider>
+  );
 }
 
 export function useReportNavigation(): ReportNavigation {

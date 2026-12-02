@@ -37,7 +37,7 @@ test("performance: calendar grains and metric groups preserve the full business 
     .getAttribute("href");
   expect(new URL(allScope ?? "", "http://example.com").searchParams.get("sales_channel")).toBe("");
   await expect(table).toBeVisible();
-  const total = table.locator("tfoot");
+  const total = table.getByRole("row", { name: /Selected period total/ });
   const original = await total.locator("td").allTextContents();
   for (const grain of ["week", "month"]) {
     await choose(page, "Period", grain);
@@ -103,7 +103,10 @@ test("performance: multiple channels survive reload and CSV includes the full ye
   await page.goto("/performance?store=sample-store-a&from=2025-01-01&to=2025-12-31&grain=month");
   const table = page.getByRole("table", { name: "Revenue and orders", exact: true });
   await expect(table).toBeVisible();
-  const original = await table.locator("tfoot td").allTextContents();
+  const original = await table
+    .getByRole("row", { name: /Selected period total/ })
+    .locator("td")
+    .allTextContents();
   await openFilters(page);
   await page.getByText("Choose multiple channels", { exact: true }).click();
   await page.getByRole("checkbox", { name: "Online DTC", exact: true }).check();
@@ -112,7 +115,7 @@ test("performance: multiple channels survive reload and CSV includes the full ye
   await expect(page).toHaveURL((url) => url.searchParams.get("sales_channel") === '["amazon","online_dtc"]');
   await page.reload();
   // The sample also publishes exchange orders, which are not sales, so its two sales channels are every total.
-  await expect(table.locator("tfoot td")).toHaveText(original);
+  await expect(table.getByRole("row", { name: /Selected period total/ }).locator("td")).toHaveText(original);
   const href = await page.getByRole("link", { name: "Download business CSV", exact: true }).getAttribute("href");
   if (!href) throw new Error("Missing scoped export");
   const response = await request.get(href);
@@ -127,5 +130,5 @@ test("performance: multiple channels survive reload and CSV includes the full ye
     ),
   ).toBe(true);
   await choose(page, "Sales channel", "online_dtc");
-  await expect(table.locator("tfoot td")).not.toHaveText(original);
+  await expect(table.getByRole("row", { name: /Selected period total/ }).locator("td")).not.toHaveText(original);
 });

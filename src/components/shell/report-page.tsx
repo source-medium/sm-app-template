@@ -1,3 +1,8 @@
+import { appConfig } from "@/app.config";
+import { MissingModule } from "./missing-module";
+import { storeSourcesHref } from "@/lib/data/store-sources.server";
+import { confirmedMiss, loadModuleAvailability, type ModuleAvailability } from "@/lib/data/module-readiness.server";
+import type { RegionMissing } from "@/components/patterns/data-region";
 import { Suspense } from "react";
 import { cookies } from "next/headers";
 import type { MetricBinding } from "@/lib/metric-binding";
@@ -14,6 +19,10 @@ import { DataStatus, PendingDataStatus } from "./data-status";
  * store whose zone it knows, the view's queries start at once, alongside the
  * store list: each is a BigQuery job, so running them together saves a round
  * trip. Otherwise the page first waits for the list.
+ *
+ * Whether the store publishes the report's data is checked beside those
+ * queries, never before them: the page waits on the check only where a
+ * confirmed miss would replace the body (see GatedBody).
  */
 import { EmptyState, ErrorState, WarehouseErrorState } from "@/components/patterns/data-states";
 import { isPublicDemoVisitor } from "@/lib/auth/authenticate";
@@ -56,6 +65,11 @@ export type ReportContext = {
   currency: string | null;
   /** Render immediately after feature controls when dataStatusAfterControls is enabled. */
   dataStatus?: React.ReactNode;
+  /**
+   * The missing-data state of one of the view's `sections` (app.config.ts), for
+   * that section's `DataRegion missing`; null when readiness found its source.
+   */
+  missingSection?: (key: string, title: string) => Promise<RegionMissing | null>;
 };
 
 export async function ReportPage({
@@ -76,6 +90,7 @@ export async function ReportPage({
   chartParams = [],
   dataStatusAfterControls = false,
   defaults,
+  confirmEmpty,
   children,
 }: {
   title: string;
@@ -113,6 +128,12 @@ export async function ReportPage({
    * for agents.
    */
   defaults?: (today: string, storeId: string) => Record<string, string> | Promise<Record<string, string>>;
+  /**
+   * Resolves true when the view's own queries found no rows. A whole-view miss
+   * that rests only on the data dictionary replaces the view only once this
+   * confirms it; without it, the view renders and shows its own empty states.
+   */
+  confirmEmpty?: (context: ReportContext) => Promise<boolean>;
   children: (context: ReportContext) => React.ReactNode;
 }) {
   const access = await requireViewer();
@@ -156,6 +177,35 @@ export async function ReportPage({
   const roster = loadStores();
   // Handled where it is awaited; this keeps an early failure from being reported as unhandled.
   roster.catch(() => undefined);
+  const { storeId } = store;
+  const report = appConfig.nav.find((item) => item.href === pathname);
+  const checked = Boolean(report?.requirement || report?.sections);
+  // Started now and never awaited by the frame. A failed check leaves availability unconfirmed, not the report blank.
+  const availability: Promise<ModuleAvailability> = checked
+    ? loadModuleAvailability(storeId).catch(() => ({ missing: {}, unknown: [pathname] }))
+    : Promise.resolve({ missing: {}, unknown: [] });
+  const storeName = roster.then(
+    (stores) => stores.find((item) => item.id === storeId)?.label ?? storeId,
+    () => storeId,
+  );
+  const missingNotice = async (reason: string, heading?: string, dataNeeded?: string) => (
+    <MissingModule
+      key={heading ?? pathname}
+      pathname={pathname}
+      reason={reason}
+      heading={heading}
+      dataNeeded={dataNeeded}
+      storeName={await storeName}
+      sample={access.mode === "sample"}
+      sourcesHref={storeSourcesHref(storeId, access)}
+    />
+  );
+  /** The whole-view missing state, once confirmed: by the warehouse or sample feeds, or by the view's own empty queries. */
+  const viewMiss = (confirm?: () => Promise<boolean>) =>
+    availability.then(async (ready) => {
+      const reason = await confirmedMiss(ready, pathname, confirm);
+      return reason ? missingNotice(reason) : null;
+    });
   if (store.status === "no_date") {
     // The filter bar shows a failed store list itself, or that the store is not listed.
     const rosterFailed = await roster.then(
@@ -178,12 +228,17 @@ export async function ReportPage({
             fixedStore={fixedStore}
           />
           {store.error && !rosterFailed && <WarehouseErrorState error={store.error} />}
+          {store.error?.kind === "time_zone_unknown" && checked && (
+            <Suspense fallback={null}>
+              <Resolved value={viewMiss()} />
+            </Suspense>
+          )}
         </div>
       </ReportNavigationProvider>
     );
   }
   // Links built from params name the store, so the next page can run its queries in parallel.
-  const { storeId, timeZone, currency } = store;
+  const { timeZone, currency } = store;
   const today = calendarDate(new Date(), timeZone);
   const derived = (await defaults?.(today, storeId)) ?? {};
   params = { ...params, ...derived };
@@ -207,6 +262,79 @@ export async function ReportPage({
         <DataStatus storeId={storeId} sources={sources} bindings={bindings} />
       </Suspense>
     ) : null;
+  const missingSection = (key: string, title: string): Promise<RegionMissing | null> => {
+    const href = pathname + "#" + key;
+    return availability.then(async (ready) => {
+      const reason = ready.missing[href];
+      if (!reason) return null;
+      const source = ready.missingSources?.[href];
+      return {
+        absent: ready.absent?.includes(href) ?? false,
+        notice: report?.sections?.[key]?.waitsForObservation ? (
+          <EmptyState message={title + ". " + reason} />
+        ) : (
+          await missingNotice(reason, source ? title : title + " needs data", source)
+        ),
+      };
+    });
+  };
+  const context: ReportContext = {
+    missingSection,
+    filters: { storeId, range },
+    params: { ...(dates ? withDates(params, dateParams.live) : params), store: storeId },
+    dates: dateParams,
+    plan,
+    today,
+    timeZone,
+    currency,
+    dataStatus,
+  };
+  const body = (
+    <>
+      {!dataStatusAfterControls && dataStatus}
+      {checked && (
+        <Suspense fallback={null}>
+          <Resolved
+            value={availability.then((ready) =>
+              ready.unknown.includes(pathname) ? (
+                <p className="text-sm text-muted-foreground">
+                  Source availability is unconfirmed. Refresh data to check again.
+                </p>
+              ) : null,
+            )}
+          />
+        </Suspense>
+      )}
+      {issue ? (
+        <ErrorState
+          tone="warning"
+          title="Check the date range"
+          remedy={`${issue} The dates above show a suggested range. Apply it or pick another range to load the report.`}
+        />
+      ) : (
+        <BaselineProvider available={[!!plan?.slots[0].range, !!plan?.slots[1].range]}>
+          <ChartMemoryProvider initial={chartMemory}>{children(context)}</ChartMemoryProvider>
+        </BaselineProvider>
+      )}
+      <footer className="border-t pt-4 text-xs text-muted-foreground">
+        {access.mode === "sample"
+          ? "Synthetic sample data for demonstration; not from any warehouse."
+          : "Data freshness unknown."}
+        {dates &&
+          (allStores
+            ? ` The same calendar dates are used in each store's local time. Default dates use ${zoneLabel}.`
+            : ` Dates are calendar dates in the store's time zone, ${zoneLabel}.`)}
+        {dates && range.to === today && " Today may be incomplete."}
+        <span className="mt-1 block">
+          {allStores
+            ? "Reporting currencies are shown per store. Amounts are never added across stores."
+            : currency
+              ? `Reporting currency: ${currency}.`
+              : "Reporting currency unknown."}
+        </span>
+      </footer>
+    </>
+  );
   return (
     <ReportNavigationProvider>
       <div className="flex flex-col gap-4">
@@ -236,48 +364,31 @@ export async function ReportPage({
           fixedStore={fixedStore}
         />
         <ReportBusy>
-          {!dataStatusAfterControls && dataStatus}
-          {issue ? (
-            <ErrorState
-              tone="warning"
-              title="Check the date range"
-              remedy={`${issue} The dates above show a suggested range. Apply it or pick another range to load the report.`}
-            />
+          {checked ? (
+            // In the page's own stream, not a boundary of its own: a body that streamed in later could be
+            // client-rendered beside its server copy when the layout updates during hydration (the phone sidebar).
+            <GatedBody miss={viewMiss(issue || !confirmEmpty ? undefined : () => confirmEmpty(context))}>
+              {body}
+            </GatedBody>
           ) : (
-            <BaselineProvider available={[!!plan?.slots[0].range, !!plan?.slots[1].range]}>
-              <ChartMemoryProvider initial={chartMemory}>
-                {children({
-                  filters: { storeId, range },
-                  params: { ...(dates ? withDates(params, dateParams.live) : params), store: storeId },
-                  dates: dateParams,
-                  plan,
-                  today,
-                  timeZone,
-                  currency,
-                  dataStatus,
-                })}
-              </ChartMemoryProvider>
-            </BaselineProvider>
+            body
           )}
-          <footer className="border-t pt-4 text-xs text-muted-foreground">
-            {access.mode === "sample"
-              ? "Synthetic sample data for demonstration; not from any warehouse."
-              : "Data freshness unknown."}
-            {dates &&
-              (allStores
-                ? ` The same calendar dates are used in each store's local time. Default dates use ${zoneLabel}.`
-                : ` Dates are calendar dates in the store's time zone, ${zoneLabel}.`)}
-            {dates && range.to === today && " Today may be incomplete."}
-            <span className="mt-1 block">
-              {allStores
-                ? "Reporting currencies are shown per store. Amounts are never added across stores."
-                : currency
-                  ? `Reporting currency: ${currency}.`
-                  : "Reporting currency unknown."}
-            </span>
-          </footer>
         </ReportBusy>
       </div>
     </ReportNavigationProvider>
   );
+}
+
+/**
+ * The report body, or what replaces it once a miss is confirmed, decided on the server. The check
+ * started before the store's other reads, and views that read their sections through a per-request
+ * cache start those reads while building the body, so waiting here overlaps both.
+ */
+async function GatedBody({ miss, children }: { miss: Promise<React.ReactNode>; children: React.ReactNode }) {
+  return (await miss) ?? children;
+}
+
+/** Renders a server-side promise of content inside its own Suspense boundary. */
+async function Resolved({ value }: { value: Promise<React.ReactNode> }) {
+  return await value;
 }

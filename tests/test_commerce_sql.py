@@ -1,0 +1,402 @@
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["duckdb==1.4.3", "sqlglot==28.10.1"]
+# ///
+"""Run the commerce sections' SQL, exactly as src/features/commerce/bigquery.ts emits it, over small
+offline fixtures: GoogleSQL transpiled by sqlglot and executed on DuckDB. No warehouse is read.
+
+Run: uv run --script tests/test_commerce_sql.py (needs node_modules; `pnpm check` runs it when uv is installed).
+"""
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+from pathlib import Path
+
+import duckdb
+from sqlglot import exp, parse_one
+
+ROOT = Path(__file__).resolve().parents[1]
+# Fixed "now": 10:00 in New York on Dec 1, so the store's today is 2026-12-01.
+NOW = datetime(2026, 12, 1, 15, 0, tzinfo=timezone.utc)
+TODAY = date(2026, 12, 1)
+PERIOD = {"from": date(2026, 11, 1), "to": date(2026, 11, 30)}
+
+
+def emit_statements():
+    """The app's own statements, captured through the fake BigQuery by a vitest test."""
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "statements.json"
+        subprocess.run(
+            ["node", "node_modules/vitest/vitest.mjs", "run", "--project", "node",
+             "tests/unit/commerce-sql-statements.test.ts"],
+            cwd=ROOT, check=True, stdout=subprocess.DEVNULL,
+            env={**os.environ, "SM_COMMERCE_SQL_OUT": str(out)},
+        )
+        return json.loads(out.read_text())
+
+
+STATEMENTS = emit_statements()
+
+# Every column the sections read, per relation; tests insert only the columns a case needs.
+TABLES = {
+    "sm_transformed_v2.obt_customer_support_tickets": """sm_store_id VARCHAR, sm_ticket_key VARCHAR,
+        source_system VARCHAR, ticket_status VARCHAR, is_ticket_spam BOOLEAN, is_ticket_one_touch BOOLEAN,
+        is_ticket_from_agent BOOLEAN, ticket_created_at TIMESTAMPTZ, ticket_closed_at TIMESTAMPTZ,
+        ticket_created_at_local_datetime TIMESTAMP, ticket_closed_at_local_datetime TIMESTAMP,
+        ticket_assignee_team_name VARCHAR, ticket_assignee_full_name VARCHAR, ticket_priority VARCHAR,
+        ticket_communication_channel VARCHAR, ticket_csat_score BIGINT""",
+    "sm_transformed_v2.obt_customer_support_ticket_messages": """sm_store_id VARCHAR, sm_ticket_key VARCHAR,
+        is_message_from_agent BOOLEAN, is_message_public BOOLEAN, message_sent_at TIMESTAMPTZ""",
+    "sm_transformed_v2.rpt_support_backlog_daily": """sm_store_id VARCHAR, source_system VARCHAR,
+        snapshot_date DATE, open_count BIGINT, observed_at TIMESTAMPTZ""",
+    "sm_transformed_v2.rpt_fulfillment_backlog_daily": """sm_store_id VARCHAR, snapshot_date DATE,
+        open_count BIGINT, observed_at TIMESTAMPTZ""",
+    "sm_transformed_v2.rpt_shopify_order_fulfillment": """sm_store_id VARCHAR, order_id VARCHAR,
+        order_name VARCHAR, order_product_titles_csv VARCHAR, order_fulfillment_status VARCHAR,
+        fulfillable_quantity BIGINT, order_created_at TIMESTAMPTZ, orders_synced_at TIMESTAMPTZ,
+        first_fulfilled_at TIMESTAMPTZ, first_in_transit_at TIMESTAMPTZ, first_delivered_at TIMESTAMPTZ""",
+    "sm_transformed_v2.obt_subscription_charges": """sm_store_id VARCHAR, charge_id VARCHAR,
+        subscriber_id VARCHAR, charge_sequence VARCHAR, charge_status VARCHAR, is_failed BOOLEAN,
+        is_settled_charge BOOLEAN, charge_amount DECIMAL(18,2), charge_net_amount DECIMAL(18,2),
+        charge_currency_code VARCHAR, charge_error_type VARCHAR, charge_scheduled_date DATE,
+        charge_retry_at TIMESTAMPTZ, charge_processed_at TIMESTAMPTZ, charge_process_date DATE,
+        reporting_timezone VARCHAR""",
+    "sm_transformed_v2.dim_subscriptions": """sm_store_id VARCHAR, subscription_id VARCHAR, platform VARCHAR,
+        is_active BOOLEAN, is_dunning BOOLEAN, is_bundle_component BOOLEAN, subscription_currency_code VARCHAR,
+        subscription_mrr DOUBLE, subscription_quantity BIGINT, subscription_next_charge_scheduled_date DATE,
+        reporting_timezone VARCHAR""",
+    "sm_transformed_v2.obt_subscriptions": """sm_store_id VARCHAR, subscription_id VARCHAR,
+        subscriber_id VARCHAR, platform VARCHAR, sm_product_variant_key VARCHAR, product_title VARCHAR,
+        sku VARCHAR, variant_id VARCHAR, cancellation_reason VARCHAR, subscription_cancelled_date DATE,
+        order_interval_frequency BIGINT, order_interval_unit VARCHAR, subscription_created_date DATE,
+        subscription_created_at TIMESTAMPTZ, subscription_status VARCHAR, reporting_timezone VARCHAR""",
+    "sm_transformed_v2.rpt_subscriptions_performance_daily": """sm_store_id VARCHAR, date DATE,
+        subscribers_active BIGINT, subscribers_first_time BIGINT, subscribers_returning BIGINT,
+        churn_active BIGINT, churn_passive BIGINT, subscriptions_active BIGINT, subscriptions_new BIGINT,
+        subscriptions_cancelled BIGINT, subscriptions_cancelled_passive BIGINT""",
+    "sm_transformed_v2.rpt_subscription_signup_cohort_retention": """sm_store_id VARCHAR, cohort_month DATE,
+        months_since_signup BIGINT, cohort_size BIGINT, retained_subscribers BIGINT, reporting_timezone VARCHAR""",
+    "sm_transformed_v2.obt_inventory_positions": """sm_store_id VARCHAR, sm_inventory_position_key VARCHAR,
+        sm_product_variant_key VARCHAR, source_system VARCHAR, sku VARCHAR, product_title VARCHAR,
+        product_variant_title VARCHAR, inventory_location_name VARCHAR, inventory_location_type VARCHAR,
+        inventory_quantity_available BIGINT, is_inventory_default_total_eligible BOOLEAN,
+        is_inventory_quantity_eligible BOOLEAN, inventory_snapshot_at TIMESTAMPTZ""",
+    "sm_transformed_v2.obt_order_lines": """sm_store_id VARCHAR, sm_product_variant_key VARCHAR,
+        source_system VARCHAR, order_line_quantity DECIMAL(18,2), is_order_sm_valid BOOLEAN,
+        order_processed_at_local_datetime TIMESTAMP""",
+    "sm_transformed_v2.obt_orders": """sm_store_id VARCHAR, sm_order_key VARCHAR,
+        order_processed_at_local_datetime TIMESTAMP, is_order_sm_valid BOOLEAN""",
+    "sm_transformed_v2.fct_order_attribution_signals": """sm_store_id VARCHAR, sm_order_key VARCHAR,
+        order_processed_at TIMESTAMPTZ, sm_utm_final_source_priority BIGINT, sm_marketing_channel VARCHAR""",
+    # Delivery publishes the purchase-journey models in the experimental dataset, not the transformed one.
+    "sm_experimental.obt_purchase_journeys_with_mta_models": """sm_store_id VARCHAR,
+        purchase_local_datetime TIMESTAMP, dimension_value STRUCT(marketing_channel VARCHAR),
+        first_touch_conversion_impact STRUCT(marketing_channel BIGINT),
+        last_touch_conversion_impact STRUCT(marketing_channel BIGINT)""",
+}
+SECONDS = {"SECOND": 1, "MINUTE": 60, "HOUR": 3600}
+
+
+def duckdb_sql(key, params):
+    tree = parse_one(STATEMENTS[key]["query"], read="bigquery")
+
+    def bind(node):
+        # `project.dataset.table` becomes `dataset.table`; parameters and the clock become literals.
+        if isinstance(node, exp.Table) and node.args.get("catalog"):
+            node = node.copy()
+            node.set("catalog", None)
+            return node
+        if isinstance(node, exp.Parameter):
+            value = params[node.name]
+            return exp.cast(exp.Literal.string(value.isoformat()), "DATE") if isinstance(value, date) \
+                else exp.Literal.string(value)
+        if isinstance(node, exp.CurrentTimestamp):
+            return exp.cast(exp.Literal.string(NOW.isoformat()), "TIMESTAMPTZ")
+        return node
+
+    def syntax(node):
+        # BigQuery semantics DuckDB spells differently: SAFE.DATE(ts, zone) is NULL for an unknown zone,
+        # TIMESTAMP_DIFF truncates elapsed time (DuckDB counts boundaries), CURRENT_DATE(zone) is the
+        # zone's date, and APPROX_QUANTILES(x, 100)[OFFSET(50)] is the median (exact on these fixtures).
+        if isinstance(node, exp.SafeFunc) and isinstance(node.this, exp.Date) and node.this.args.get("zone"):
+            return exp.Anonymous(this="bq_safe_date", expressions=[node.this.this.copy(), node.this.args["zone"].copy()])
+        if isinstance(node, exp.TimestampDiff):
+            return exp.Anonymous(this="bq_timestamp_diff", expressions=[
+                node.this.copy(), node.expression.copy(), exp.Literal.number(SECONDS[node.unit.name.upper()])])
+        if isinstance(node, exp.CurrentDate) and node.this is not None:
+            return exp.Anonymous(this="bq_safe_date", expressions=[
+                exp.cast(exp.Literal.string(NOW.isoformat()), "TIMESTAMPTZ"), node.this.copy()])
+        if isinstance(node, exp.Bracket) and isinstance(node.this, exp.ApproxQuantiles):
+            buckets, offset = int(node.this.expression.name), int(node.expressions[0].name)
+            return exp.Anonymous(this="quantile_disc", expressions=[
+                node.this.this.copy(), exp.Literal.number(offset / buckets)])
+        if isinstance(node, exp.WeekStart) and node.this.name == "MONDAY":
+            return exp.var("WEEK")
+        return node
+
+    return tree.transform(bind).transform(syntax).sql("duckdb")
+
+
+class CommerceSql(unittest.TestCase):
+    def setUp(self):
+        self.db = duckdb.connect()
+        self.addCleanup(self.db.close)
+        self.db.execute("""
+          SET TimeZone = 'UTC';
+          CREATE SCHEMA sm_transformed_v2;
+          CREATE SCHEMA sm_experimental;
+          CREATE MACRO bq_safe_date(ts, zone) AS (
+            CAST(timezone(IF(zone IN (SELECT name FROM pg_timezone_names()), zone, NULL), ts) AS DATE)
+          );
+          CREATE MACRO bq_timestamp_diff(a, b, seconds) AS (CAST(trunc((epoch(a) - epoch(b)) / seconds) AS BIGINT));
+        """)
+        for name, columns in TABLES.items():
+            self.db.execute(f"CREATE TABLE {name} ({columns})")
+
+    def insert(self, table, rows):
+        for row in rows:
+            row = {"sm_store_id": "a", **row}
+            relation = next(name for name in TABLES if name.endswith("." + table))
+            self.db.execute(f"INSERT INTO {relation} ({', '.join(row)}) VALUES ({', '.join('?' for _ in row)})",
+                            list(row.values()))
+
+    def query(self, key, **params):
+        values = {"store_id": "a", "zone": "America/New_York", **PERIOD, **params}
+        result = self.db.execute(duckdb_sql(key, values))
+        return [dict(zip([column[0] for column in result.description], row)) for row in result.fetchall()]
+
+    def test_every_section_executes(self):
+        for key in STATEMENTS:
+            with self.subTest(key):
+                self.assertEqual(self.query(key), [])
+
+    def test_spam_is_never_support_work(self):
+        tickets = [
+            dict(sm_ticket_key="open", ticket_status="open", is_ticket_spam=False, ticket_created_at=NOW - timedelta(hours=30)),
+            dict(sm_ticket_key="open spam", ticket_status="open", is_ticket_spam=True, ticket_created_at=NOW - timedelta(hours=5)),
+            dict(sm_ticket_key="open unflagged", ticket_status="Open", is_ticket_spam=None, ticket_created_at=NOW - timedelta(hours=200)),
+            dict(sm_ticket_key="arrival", ticket_status="pending", is_ticket_spam=False, is_ticket_from_agent=False,
+                 ticket_created_at=datetime(2026, 11, 10, 15, tzinfo=timezone.utc),
+                 ticket_created_at_local_datetime=datetime(2026, 11, 10, 10)),
+            dict(sm_ticket_key="arrival spam", ticket_status="pending", is_ticket_spam=True, is_ticket_from_agent=False,
+                 ticket_created_at=datetime(2026, 11, 10, 15, tzinfo=timezone.utc),
+                 ticket_created_at_local_datetime=datetime(2026, 11, 10, 10)),
+            dict(sm_ticket_key="closed spam", ticket_status="closed", is_ticket_spam=True,
+                 ticket_created_at=datetime(2026, 11, 10, 14, tzinfo=timezone.utc),
+                 ticket_closed_at=datetime(2026, 11, 10, 15, tzinfo=timezone.utc),
+                 ticket_closed_at_local_datetime=datetime(2026, 11, 10, 10)),
+        ]
+        self.insert("obt_customer_support_tickets", tickets)
+        self.insert("obt_customer_support_ticket_messages", [dict(sm_ticket_key="closed spam", is_message_from_agent=True,
+                    is_message_public=True, message_sent_at=datetime(2026, 11, 10, 14, 30, tzinfo=timezone.utc))])
+        self.assertEqual([(r["age_band"], r["queue_records"], r["backlog_total"]) for r in self.query("service-age")],
+                         [("1–2 days", 1, 2), ("7–30 days", 1, 2)])
+        self.assertEqual([r["sm_ticket_key"] for r in self.query("customer-service")], ["open unflagged", "open"])
+        self.assertEqual([(r["day"], r["tickets_received"]) for r in self.query("ticket-arrivals")], [(date(2026, 11, 10), 1)])
+        self.assertEqual([(r["channel"], r["opened_count"]) for r in self.query("first-reply")], [("Unknown", 1)])
+        self.assertEqual(self.query("closed-tickets"), [])
+        self.assertEqual(self.query("service-quality"), [])
+
+    def test_closed_tickets_and_agent_handled_resolution(self):
+        def ticket(key, status, created, closed=None, **extra):
+            created = datetime(2026, 11, 10, *created, tzinfo=timezone.utc) if isinstance(created, tuple) else created
+            closed = datetime(2026, 11, 10, *closed, tzinfo=timezone.utc) if isinstance(closed, tuple) else closed
+            return dict(sm_ticket_key=key, ticket_status=status, source_system="gorgias", ticket_assignee_team_name="Care",
+                        ticket_communication_channel="email", ticket_created_at=created,
+                        ticket_created_at_local_datetime=created.replace(tzinfo=None) if created else None,
+                        ticket_closed_at=closed, ticket_closed_at_local_datetime=closed.replace(tzinfo=None) if closed else None,
+                        **extra)
+        self.insert("obt_customer_support_tickets", [
+            ticket("day", "closed", datetime(2026, 11, 9, 10, tzinfo=timezone.utc), (10,), ticket_csat_score=5),  # 24 h
+            ticket("two hours", "closed", (8,), (10,), is_ticket_one_touch=True, ticket_csat_score=4),
+            ticket("auto close", "closed", (9,), (9, 1), is_ticket_one_touch=True),  # no agent message
+            ticket("private note", "closed", (9,), (13,)),  # agent message is not public
+            ticket("closed before created", "Closed", (9,), (8,)),
+            ticket("six hours", "closed", (5,), (11,)),
+            ticket("open with close time", "open", (5,), (11,)),
+            ticket("snoozed with close time", "snoozed", (5,), (11,)),
+            ticket("spam", "closed", (5,), (11,), is_ticket_spam=True),
+            ticket("no close time", "closed", datetime(2026, 11, 12, 9, tzinfo=timezone.utc)),
+            ticket("no close time, earlier", "closed", datetime(2026, 10, 15, 9, tzinfo=timezone.utc)),
+            ticket("no close time, spam", "closed", datetime(2026, 11, 12, 9, tzinfo=timezone.utc), is_ticket_spam=True),
+        ])
+        replies = ["day", "two hours", "closed before created", "six hours", "spam"]
+        self.insert("obt_customer_support_ticket_messages", [
+            *[dict(sm_ticket_key=key, is_message_from_agent=True, is_message_public=True,
+                   message_sent_at=datetime(2026, 11, 10, 4, tzinfo=timezone.utc)) for key in replies],
+            dict(sm_ticket_key="private note", is_message_from_agent=True, is_message_public=False,
+                 message_sent_at=datetime(2026, 11, 10, 10, tzinfo=timezone.utc)),
+            dict(sm_ticket_key="auto close", is_message_from_agent=False, is_message_public=True,
+                 message_sent_at=datetime(2026, 11, 10, 9, tzinfo=timezone.utc)),
+        ])
+        self.assertEqual(self.query("closed-tickets"), [
+            {"day": date(2026, 11, 10), "closed_count": 6, "closed_without_close_time": 1}])
+        [team] = self.query("service-quality")
+        self.assertEqual(team, {
+            "source_system": "gorgias", "team": "Care", "channel": "email", "closed_count": 6,
+            "agent_handled": 3, "resolution_hours": 6.0, "one_touch_pct": 33.3, "csat": 4.5, "responses": 2,
+            "csat_response_rate": 33.3, "closed_without_close_time": 1})
+
+    def test_queue_age_bands_and_shopify_sync_time(self):
+        # rpt_shopify_order_fulfillment already leaves out orders Shopify archived (Reporting R-F1).
+        synced = datetime(2026, 12, 1, 14, 40, tzinfo=timezone.utc)
+        ages = [1, 30, 50, 100, 200, 1000, 3000, -2]
+        self.insert("rpt_shopify_order_fulfillment", [
+            *[dict(order_id=str(age), order_name=f"#{age}", order_fulfillment_status="unfulfilled", fulfillable_quantity=1,
+                   order_created_at=NOW - timedelta(hours=age), orders_synced_at=synced - timedelta(hours=1)) for age in ages],
+            dict(order_id="no units", order_fulfillment_status="partial", fulfillable_quantity=0, order_created_at=NOW,
+                 orders_synced_at=synced),
+            dict(order_id="fulfilled", order_fulfillment_status="fulfilled", fulfillable_quantity=0,
+                 order_created_at=NOW, orders_synced_at=synced),
+        ])
+        bands = self.query("fulfillment-age")
+        self.assertEqual([(b["age_band"], b["queue_records"]) for b in bands], [
+            ("Under 1 day", 1), ("1–2 days", 1), ("2–3 days", 1), ("3–7 days", 1), ("7–30 days", 1),
+            ("30–90 days", 1), ("90+ days", 1), ("Age unknown", 1)])
+        self.assertEqual({(b["backlog_total"], b["synced_utc"]) for b in bands}, {(8, "2026-12-01 14:40:00+00")})
+        queue = self.query("fulfillment")
+        self.assertEqual([r["order_reference"] for r in queue], ["#3000", "#1000", "#200", "#100", "#50", "#30", "#1", "#-2"])
+        self.assertEqual({r["synced_utc"] for r in queue}, {"2026-12-01 14:40:00+00"})
+
+    def test_billing_queue_lists_each_state_with_totals_before_its_limit(self):
+        def charge(key, **values):
+            return {"charge_id": key, "reporting_timezone": "America/New_York", "charge_currency_code": "USD", **values}
+        failed = [charge(f"f{n:02}", is_failed=True, charge_status="error", charge_amount=Decimal("10"),
+                         charge_scheduled_date=date(2026, 11, 21) + timedelta(days=n // 5)) for n in range(50)]
+        failed += [
+            charge("cad", is_failed=True, charge_currency_code="CAD", charge_amount=Decimal("7.5"), charge_scheduled_date=date(2026, 11, 5)),
+            charge("boundary", is_failed=True, charge_amount=Decimal("1"), charge_scheduled_date=date(2026, 11, 2)),
+            charge("retry ahead", is_failed=True, charge_amount=Decimal("20"), charge_scheduled_date=date(2025, 6, 1),
+                   charge_retry_at=datetime(2026, 12, 3, tzinfo=timezone.utc)),
+            charge("stale", is_failed=True, charge_amount=Decimal("99"), charge_scheduled_date=date(2026, 11, 1)),
+            charge("retry passed", is_failed=True, charge_amount=Decimal("99"), charge_scheduled_date=date(2025, 6, 1),
+                   charge_retry_at=datetime(2026, 11, 30, tzinfo=timezone.utc)),
+        ]
+        scheduled = [charge(f"s{n:02}", is_failed=False, charge_status="queued", charge_currency_code="EUR",
+                            charge_amount=Decimal("5"), charge_scheduled_date=TODAY + timedelta(days=n // 2)) for n in range(52)]
+        scheduled += [
+            charge("last day", is_failed=False, charge_status="QUEUED", charge_amount=Decimal("3"), charge_scheduled_date=TODAY + timedelta(days=29)),
+            charge("too late", is_failed=False, charge_status="queued", charge_amount=Decimal("99"), charge_scheduled_date=TODAY + timedelta(days=30)),
+            charge("yesterday", is_failed=False, charge_status="queued", charge_amount=Decimal("99"), charge_scheduled_date=TODAY - timedelta(days=1)),
+            charge("paid", is_failed=False, charge_status="success", charge_amount=Decimal("99"), charge_scheduled_date=TODAY + timedelta(days=1)),
+        ]
+        self.insert("obt_subscription_charges", failed + scheduled)
+        rows = self.query("billing-queue")
+        listed = {state: [r for r in rows if r["billing_state"] == state] for state in ("Failed", "Scheduled")}
+        self.assertEqual([len(listed["Failed"]), len(listed["Scheduled"])], [50, 50])
+        self.assertEqual([r["billing_state"] for r in rows], ["Failed"] * 50 + ["Scheduled"] * 50)
+        self.assertEqual(listed["Failed"][0]["due"], date(2026, 11, 30))  # newest first
+        self.assertEqual({r["charge"][0] for r in listed["Failed"]}, {"f"})
+        self.assertEqual(listed["Scheduled"][0]["due"], TODAY)  # soonest first
+        self.assertEqual({r["charge"][0] for r in listed["Scheduled"]}, {"s"})
+
+        def totals(state):
+            first = listed[state][0]
+            amounts = dict(part.split(":") for part in first["state_amounts"].split(";"))
+            return first["state_charges"], {code: Decimal(amount) for code, amount in amounts.items()}
+        self.assertEqual(totals("Failed"), (53, {"CAD": Decimal("7.5"), "USD": Decimal("521")}))
+        self.assertEqual(totals("Scheduled"), (53, {"EUR": Decimal("260"), "USD": Decimal("3")}))
+
+    def test_days_of_cover_counts_sales_through_the_stock_sources(self):
+        def position(variant, source, units, eligible, **extra):
+            return dict(sm_product_variant_key=variant, source_system=source, inventory_quantity_available=units,
+                        inventory_location_type="warehouse" if source == "shopify" else "marketplace_virtual",
+                        is_inventory_default_total_eligible=eligible, is_inventory_quantity_eligible=True, **extra)
+        self.insert("obt_inventory_positions", [
+            position("v1", "shopify", 56, True, product_title="A", product_variant_title="Natural", sku="SKU-1"),
+            position("v1", "amazon", 99, False, product_title="A", product_variant_title="Natural"),
+            position("v2", "shopify", 10, True, product_title="B", product_variant_title=" ", sku="SKU-2"),
+            position("v3", "shopify", 5, True, product_title="C"),
+        ])
+
+        def sold(variant, source, units, day=date(2026, 11, 20), valid=True):
+            return dict(sm_product_variant_key=variant, source_system=source, order_line_quantity=Decimal(units),
+                        is_order_sm_valid=valid, order_processed_at_local_datetime=datetime.combine(day, datetime.min.time()))
+        self.insert("obt_order_lines", [
+            sold("v1", "shopify", 28), sold("v1", "amazon", 14), sold("v1", "tiktok_shop", 2),
+            sold("v1", "shopify", 50, day=TODAY), sold("v1", "shopify", 50, day=date(2026, 11, 2)),
+            sold("v1", "shopify", 50, valid=False), sold("v2", "amazon", 20),
+        ])
+        self.assertEqual([tuple(r.values()) for r in self.query("stock-cover")], [
+            ("A", "Natural", 56, 28, 16, 56.0),
+            ("B", "SKU-2", 10, 0, 20, None),  # sold only through a source that holds none of this stock
+            ("C", "v3", 5, 0, 0, None),
+        ])
+        self.insert("dim_subscriptions", [
+            dict(subscription_id=sid, platform="recharge", is_active=True, subscription_quantity=3,
+                 subscription_next_charge_scheduled_date=TODAY + timedelta(days=2), reporting_timezone="America/New_York")
+            for sid in ("s1", "s2", "s3")])
+        self.insert("obt_subscriptions", [
+            dict(subscription_id="s1", platform="recharge", sm_product_variant_key="v1", product_title="A", sku="SUB-1"),
+            dict(subscription_id="s2", platform="recharge", sm_product_variant_key="v4", product_title="D", sku="SUB-4"),
+        ])
+        # A variant reads as its stock title, then its SKU; an unmatched subscription has no variant.
+        self.assertEqual([(r["product"], r["variant"], r["available_units"]) for r in self.query("renewal-stock")], [
+            ("A", "Natural", 56), ("Unmatched subscription product", None, None), ("D", "SUB-4", None)])
+
+    def test_first_renewal_is_a_later_day(self):
+        def paid(subscriber, sequence, at):
+            return dict(charge_id=f"{subscriber}-{at:%m%d%H}", subscriber_id=subscriber, charge_sequence=sequence,
+                        is_settled_charge=True, charge_net_amount=Decimal("20"), charge_processed_at=at,
+                        charge_process_date=at.date(), reporting_timezone="UTC")
+        self.insert("obt_subscription_charges", [
+            paid("same day", "checkout", datetime(2026, 1, 10, 9, tzinfo=timezone.utc)),
+            paid("same day", "recurring", datetime(2026, 1, 10, 18, tzinfo=timezone.utc)),
+            paid("next day", "checkout", datetime(2026, 1, 10, 9, tzinfo=timezone.utc)),
+            paid("next day", "recurring", datetime(2026, 1, 11, 9, tzinfo=timezone.utc)),
+            paid("too late", "checkout", datetime(2026, 1, 10, 9, tzinfo=timezone.utc)),
+            paid("too late", "recurring", datetime(2026, 4, 11, 9, tzinfo=timezone.utc)),
+        ])
+        self.assertEqual(self.query("first-renewal"), [
+            {"signup_month": date(2026, 1, 1), "eligible_people": 3, "renewed_people": 1, "renewal_pct": 33.3}])
+
+    def test_remainder_buckets_keep_a_real_channel_of_the_same_name(self):
+        journeys = [("Other channels", 50)] + [(f"Channel {n:03}", 1) for n in range(104)]
+        self.insert("obt_purchase_journeys_with_mta_models", [
+            dict(purchase_local_datetime=datetime(2026, 11, 5), dimension_value={"marketing_channel": channel},
+                 first_touch_conversion_impact={"marketing_channel": credit},
+                 last_touch_conversion_impact={"marketing_channel": credit}) for channel, credit in journeys])
+        rows = self.query("model-comparison")
+        self.assertEqual(len(rows), 100)
+        self.assertEqual(rows[0], {"channel": "Other channels", "first_credit": 50, "last_credit": 50})
+        self.assertEqual(rows[-1], {"channel": "All other channels", "first_credit": 6, "last_credit": 6})
+        self.assertEqual(sum(r["first_credit"] for r in rows), 154)
+
+        orders = [f"o{n:02}" for n in range(97)]
+        self.insert("obt_orders", [dict(sm_order_key=key, is_order_sm_valid=True,
+                                        order_processed_at_local_datetime=datetime(2026, 11, 1, 0, 30)) for key in orders + ["far signal"]])
+        # The order's UTC time is within a day of its local date; a signal far outside that window is not read.
+        self.insert("fct_order_attribution_signals", [
+            *[dict(sm_order_key=key, sm_utm_final_source_priority=1, sm_marketing_channel=f"Channel {n:02}",
+                   order_processed_at=datetime(2026, 11, 1, 5, 30, tzinfo=timezone.utc)) for n, key in enumerate(orders)],
+            dict(sm_order_key="far signal", sm_utm_final_source_priority=1, sm_marketing_channel="Channel 00",
+                 order_processed_at=datetime(2026, 10, 20, tzinfo=timezone.utc)),
+        ])
+        rows = self.query("attribution")
+        self.assertEqual(rows[-1]["marketing_channel"], "All other channels")
+        self.assertEqual(rows[-1]["attributed_orders"], 2)
+        self.assertEqual(next(r["attributed_orders"] for r in rows if r["marketing_channel"] == "No signals"), 1)
+        self.assertEqual(sum(r["attributed_orders"] for r in rows), 98)
+
+    def test_known_run_rate_and_paid_settlements(self):
+        def subscription(mrr, active=True, dunning=False, bundle=False):
+            return dict(platform="recharge", subscription_currency_code="USD", subscription_mrr=mrr, is_active=active,
+                        is_dunning=dunning, is_bundle_component=bundle)
+        self.insert("dim_subscriptions", [subscription(20), subscription(None), subscription(5, active=False, dunning=True),
+                                          subscription(None, active=False, dunning=True), subscription(7, bundle=True)])
+        self.assertEqual(self.query("mrr-exposure"), [{
+            "currency": "USD", "monthly_run_rate": 20, "at_risk_mrr": 5, "unknown_mrr_subscriptions": 2,
+            "excluded_bundles": 1}])
+        self.insert("obt_subscription_charges", [
+            dict(charge_id=key, charge_sequence="recurring", is_settled_charge=True, charge_net_amount=Decimal(net),
+                 charge_currency_code="USD", charge_process_date=date(2026, 11, 3)) for key, net in [("paid", 30), ("free", 0), ("refunded", 0)]])
+        self.assertEqual(self.query("collections"), [
+            {"currency": "USD", "billing_type": "recurring", "settlements": 1, "collected": Decimal("30.00")}])
+
+
+if __name__ == "__main__":
+    unittest.main()

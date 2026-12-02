@@ -10,8 +10,12 @@ const range = { from: "2026-09-01", to: "2026-09-07" };
 const baseline = { from: "2026-08-25", to: "2026-08-31" };
 it("aggregates each store and period independently with exact money and fractional order measures", () => {
   const result = sampleStoreComparison([...SAMPLE_STORES], range, [baseline, null], "2026-10-01");
-  expect(result).toHaveLength(2);
+  expect(result).toHaveLength(SAMPLE_STORES.length);
   for (const row of result) {
+    if (row.sm_store_id === "sample-store-c") {
+      expect(row).toMatchObject({ revenue: null, orders: null, latest_date: null });
+      continue;
+    }
     for (const [prefix, period] of [
       ["", range],
       ["previous_", baseline],

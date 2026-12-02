@@ -51,10 +51,17 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
         },
       ]}
     >
-      {({ filters, dates, timeZone, currency, dataStatus }) => {
+      {({ filters, dates, timeZone, currency, dataStatus, missingSection }) => {
         const selected: PerformanceFilters = { ...filters, grain, channel };
         const scope = `${filters.storeId}|${filters.range.from}|${filters.range.to}|${channel}`;
         const applied = <MultiChannelFilter channels={[]} />;
+        const otherView = view === "business" ? "platforms" : "business";
+        const missing = missingSection?.(view, view === "business" ? "Business performance" : "Platform performance");
+        const otherMissing = missingSection?.(otherView, "");
+        // A relation that is not published would fail the channel union; one with no rows only adds none.
+        const channelSource = Promise.all([missing, otherMissing]).then(([mine, other]) =>
+          mine?.absent ? otherView : other?.absent ? view : "both",
+        );
         const platformData = view === "platforms" ? getPlatforms(selected) : null;
         platformData?.catch(() => undefined); // The roster and tables handle the same query's failure.
         const appliedPlatform = <PlatformFilter platform={platform} />;
@@ -111,7 +118,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                 <Suspense key={scope} fallback={<LoadingState variant="control" label="Loading sales channels" />}>
                   <DataRegion
                     timestamp={false}
-                    load={() => getPerformanceChannels(selected)}
+                    load={async () => getPerformanceChannels(selected, await channelSource)}
                     isEmpty={() => false}
                     emptyMessage="No sales channels."
                     errorContent={applied}
@@ -136,6 +143,8 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                     isEmpty={() => false}
                     emptyMessage="No platforms."
                     errorContent={appliedPlatform}
+                    // An unpublished platform table is explained below the controls, not in them.
+                    missing={missing?.then((unavailable) => unavailable && { ...unavailable, notice: appliedPlatform })}
                   >
                     {(records) => <PlatformFilter records={records} platform={platform} />}
                   </DataRegion>
@@ -151,6 +160,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                 <DataRegion
                   timestamp={timeZone}
                   load={() => getBusiness(selected)}
+                  missing={missing}
                   isEmpty={(rows) => !rows.some((row) => !row.is_total)}
                   emptyMessage="No business rows match this store, sales channel, and date range."
                   emptyAction={
@@ -182,6 +192,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                   <DataRegion
                     timestamp={timeZone}
                     load={() => platformData}
+                    missing={missing}
                     isEmpty={(rows) => !rows.some((row) => !row.is_total)}
                     emptyMessage="No platform rows match this store, sales channel, and date range."
                     emptyAction={
