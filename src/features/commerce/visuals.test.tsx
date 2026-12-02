@@ -3,6 +3,9 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { ChartCard } from "@/components/charts/chart-card";
 import { CommerceVisuals } from "./visuals";
 
+/** The selected period for sections whose rows are not dated. */
+const OCTOBER = { from: "2026-10-01", to: "2026-10-28" };
+
 // Inspect the actual series passed to the renderer without relying on measured SVG layout.
 vi.mock("@/components/charts/chart-card", () => ({ ChartCard: vi.fn(() => null) }));
 beforeEach(() => vi.mocked(ChartCard).mockClear());
@@ -14,7 +17,7 @@ it("keeps both models' credit when the chart has more channels than fit", () => 
     ...Array.from({ length: 21 }, (_, i) => ["Opening channel " + i, "1", "0"]),
   ];
   render(
-    <CommerceVisuals section="model-comparison" rows={rows}>
+    <CommerceVisuals section="model-comparison" rows={rows} range={OCTOBER}>
       {null}
     </CommerceVisuals>,
   );
@@ -34,7 +37,7 @@ it("charts the top attribution bars, every status, and the remaining channels in
     ["Conflicting primary channels", "2"],
   ];
   render(
-    <CommerceVisuals section="attribution" rows={rows}>
+    <CommerceVisuals section="attribution" rows={rows} range={OCTOBER}>
       {null}
     </CommerceVisuals>,
   );
@@ -53,8 +56,9 @@ it("charts the top attribution bars, every status, and the remaining channels in
 
 it("flags subscription totals over a missing day instead of reconciling them", () => {
   const days = ["2026-10-05", "2026-10-03", "2026-10-02"].map((day) => [day, "100", "1", "1", "0"]);
+  const range = { from: "2026-10-02", to: "2026-10-05" };
   const { getByText, rerender } = render(
-    <CommerceVisuals section="subscriptions" rows={days}>
+    <CommerceVisuals section="subscriptions" rows={days} range={range}>
       {null}
     </CommerceVisuals>,
   );
@@ -64,7 +68,7 @@ it("flags subscription totals over a missing day instead of reconciling them", (
     ),
   ).toBeVisible();
   rerender(
-    <CommerceVisuals section="subscriber-movement" rows={days.map((row) => [...row, "0"])}>
+    <CommerceVisuals section="subscriber-movement" rows={days.map((row) => [...row, "0"])} range={range}>
       {null}
     </CommerceVisuals>,
   );
@@ -73,9 +77,45 @@ it("flags subscription totals over a missing day instead of reconciling them", (
   );
 });
 
+it("counts the selected period's unpublished first and last days, and labels the totals incomplete", () => {
+  // Published without a gap from Oct 3 to Oct 4, for a period of Oct 1 to Oct 5.
+  const days = ["2026-10-04", "2026-10-03"].map((day) => [day, "100", "1", "1", "0"]);
+  const range = { from: "2026-10-01", to: "2026-10-05" };
+  const { getAllByText, getByText, queryByText, rerender } = render(
+    <CommerceVisuals section="subscriptions" rows={days} range={range}>
+      {null}
+    </CommerceVisuals>,
+  );
+  // Opening and closing name their own days, so they reconcile with the changes between them.
+  expect(getByText("3 days in this period have no published record, so these totals are incomplete.")).toBeVisible();
+  expect(queryByText(/does not add up/)).toBeNull();
+  expect(getAllByText("Incomplete period")).toHaveLength(3);
+  expect(queryByText("Selected period")).toBeNull();
+  rerender(
+    <CommerceVisuals section="subscriber-movement" rows={days.map((row) => [...row, "0"])} range={range}>
+      {null}
+    </CommerceVisuals>,
+  );
+  expect(vi.mocked(ChartCard).mock.calls.at(-1)?.[0].description).toContain(
+    "3 days in this period have no published record, so these totals are incomplete.",
+  );
+  // Every day of the period published: the totals are the period's.
+  rerender(
+    <CommerceVisuals section="subscriptions" rows={days} range={{ from: "2026-10-03", to: "2026-10-04" }}>
+      {null}
+    </CommerceVisuals>,
+  );
+  expect(queryByText(/no published record/)).toBeNull();
+  expect(getAllByText("Selected period")).toHaveLength(2);
+});
+
 it("says how current the open order count is", () => {
   const { getByText } = render(
-    <CommerceVisuals section="fulfillment-age" rows={[["Under 1 day", "2", "2", "2026-12-01 14:40:00+00"]]}>
+    <CommerceVisuals
+      section="fulfillment-age"
+      rows={[["Under 1 day", "2", "2", "2026-12-01 14:40:00+00"]]}
+      range={OCTOBER}
+    >
       {null}
     </CommerceVisuals>,
   );
