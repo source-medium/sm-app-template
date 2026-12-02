@@ -594,8 +594,9 @@ report usable. Remove a saved view with the button beside it in the sidebar.
 `FilterBar` owns the `report-filters` GET form. `SelectFilter` and the other
 feature inputs associate with it using `REPORT_FILTER_FORM_ID`, including when
 rendered outside it or streamed later. Do not add a separate filter form or
-hidden copies of those fields. Each control contributes its current value;
-navigation and downloads use applied URL values. Filter-option loaders use
+hidden copies of those fields. Before scripts load, a submission sends every
+control's current value; afterwards each control changes only its own keys,
+and navigation and downloads use applied URL values. Filter-option loaders use
 `DataRegion timestamp={false}` because their load time is not the report's
 query time.
 

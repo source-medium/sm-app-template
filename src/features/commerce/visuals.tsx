@@ -2,7 +2,7 @@ import { CohortMatrix } from "@/components/patterns/cohort-matrix";
 import { ChartCard } from "@/components/charts/chart-card";
 import { buildChartData } from "@/components/charts/chart-data";
 import { KpiCard } from "@/components/patterns/kpi-card";
-import { datesInRange, weekStart, type DateRange } from "@/lib/filters";
+import { addDays, datesInRange, weekStart, type DateRange } from "@/lib/filters";
 import { formatCount, formatDay, formatMonth, formatUtcObservation } from "@/lib/format";
 import { type CommerceModule } from "./modules";
 import { closedWithoutCloseTime, shopifyUpdatesThrough } from "./worklist";
@@ -49,18 +49,22 @@ function weeklyMovements(rows: string[][]) {
 }
 /**
  * Days of the selected period with no published record, wherever they fall, and how many of them
- * are gaps between the first and last published days. Totals over any missing day are incomplete;
- * a gap also stops opening plus the changes shown from reconciling to closing.
+ * are gaps between the first and last published days. A period still in progress (ending within
+ * two days of today) counts only through its latest published day, as the Metabase template ends
+ * it, so a day not yet published is not missing; a closed period counts through its end. Totals
+ * over any missing day are incomplete; a gap also stops opening plus the changes shown from
+ * reconciling to closing.
  */
-function missingDays(rows: string[][], range: DateRange) {
+function missingDays(rows: string[][], range: DateRange, today: string) {
   const days = rows
     .map((row) => row[0] ?? "")
     .filter((day) => /^\d{4}-\d{2}-\d{2}$/.test(day))
     .sort();
   const published = new Set(days);
-  const missing = datesInRange(range).filter((day) => !published.has(day));
   const first = days[0];
   const last = days.at(-1);
+  const through = last && last < range.to && range.to >= addDays(today, -2) ? last : range.to;
+  const missing = datesInRange({ from: range.from, to: through }).filter((day) => !published.has(day));
   return {
     missing: missing.length,
     gaps: first && last ? missing.filter((day) => day > first && day < last).length : 0,
@@ -182,19 +186,22 @@ export function CommerceVisuals({
   section,
   rows,
   range,
+  today,
   children,
 }: {
   section: CommerceModule;
   rows: string[][];
   /** The selected period, which dated sections must cover day by day for complete totals. */
   range: DateRange;
+  /** The store's calendar date, which says whether the period is still in progress. */
+  today: string;
   children: React.ReactNode;
 }) {
   const first = rows[0];
   if (!first) return null;
   switch (section) {
     case "subscriptions": {
-      const { missing, gaps } = missingDays(rows, range);
+      const { missing, gaps } = missingDays(rows, range, today);
       return (
         <>
           <Headlines
@@ -383,7 +390,7 @@ export function CommerceVisuals({
       const weekly = rows.length > 7;
       const weeks = weekly ? weeklyMovements(rows) : [];
       const partial = weeks.flatMap((week) => (week.partial ? [week.partial] : [])).join(", ");
-      const { missing } = missingDays(rows, range);
+      const { missing } = missingDays(rows, range, today);
       return (
         <Plot
           title="Subscriber movement"

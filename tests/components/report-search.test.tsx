@@ -91,11 +91,16 @@ it("checks only its own fields, so an invalid one waits and another control's dr
         <button type="submit" form={REPORT_FILTER_FORM_ID}>
           Apply month
         </button>
+        <button type="button">Clear month</button>
       </TypedFilters>
     </ReportNavigationProvider>,
   );
   fireEvent.click(screen.getByRole("button", { name: "Apply month" }));
   expect(screen.getByLabelText("Through completed month")).toBeInvalid();
+  expect(router.push).not.toHaveBeenCalled();
+  // A button that does not submit applies nothing.
+  fireEvent.change(screen.getByLabelText("Through completed month"), { target: { value: "2026-08" } });
+  fireEvent.click(screen.getByRole("button", { name: "Clear month" }));
   expect(router.push).not.toHaveBeenCalled();
   // The empty month is not the dates' business.
   fireEvent.change(screen.getByLabelText("From"), { target: { value: "2026-09-03" } });
