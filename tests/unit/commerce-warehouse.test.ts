@@ -1,7 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { assert, expect, it } from "vitest";
-import { goLive, rowsResponse } from "../helpers/live";
-import { getCommerceRows } from "@/features/commerce/queries";
+import { expect, it } from "vitest";
+import { commerceStatements } from "../helpers/commerce-statements";
 
 // Set SM_TEST_BIGQUERY_PROJECT to run the actual app SQL in GoogleSQL over inline rows.
 // No customer tables are read and no persistent tables are created.
@@ -9,8 +8,6 @@ const project = process.env.SM_TEST_BIGQUERY_PROJECT;
 it.skipIf(!project)(
   "reconciles commerce metrics against their source records in BigQuery",
   async () => {
-    const fake = await goLive({ submit: () => rowsResponse([], []) });
-    const filters = { storeId: "a", range: { from: "2020-01-01", to: "2020-01-31" } };
     const sections = [
       "inventory-totals",
       "inventory-locations",
@@ -23,26 +20,21 @@ it.skipIf(!project)(
       "support-history",
       "model-comparison",
     ] as const;
-    const statements = [];
-    for (const key of sections) {
-      await getCommerceRows(key, filters, "America/New_York", filters.range.to);
-      const submitted = fake.submitted().at(-1);
-      assert.isDefined(submitted);
-      const query = submitted.query.replace(/`[^\s`]+\.[^\s`]+\.(\w+)`/g, "$1");
-      statements.push(
-        `SELECT '${key}' AS section, TO_JSON_STRING(ARRAY(SELECT AS STRUCT * FROM (${query}))) AS result`,
-      );
-    }
+    const statements = Object.entries(await commerceStatements(sections)).map(([key, { query }]) => {
+      const inline = query.replace(/`[^\s`]+\.[^\s`]+\.(\w+)`/g, "$1");
+      return `SELECT '${key}' AS section, TO_JSON_STRING(ARRAY(SELECT AS STRUCT * FROM (${inline}))) AS result`;
+    });
     const source = `WITH
   obt_inventory_positions AS (
-    SELECT 'a' AS sm_store_id, *, variant AS product_title, variant AS sm_product_variant_key,
+    SELECT 'a' AS sm_store_id, *, variant AS product_title, variant AS sm_product_variant_key, variant AS sku,
+      CAST(NULL AS STRING) AS product_variant_title,
       inventory_location_type AS inventory_location_name, CURRENT_TIMESTAMP() AS inventory_snapshot_at
     FROM UNNEST([STRUCT('Shopify' AS source_system,'red' AS variant,'unknown' AS inventory_location_type,
       -2 AS inventory_quantity_available, FALSE AS is_inventory_default_total_eligible,TRUE AS is_inventory_quantity_eligible),
       ('Shopify','blue','unknown',0,FALSE,TRUE),('Shopify','gold','unknown',9,FALSE,TRUE),
       ('Amazon','red','marketplace_virtual',99,FALSE,FALSE)])
   ), obt_order_lines AS (
-    SELECT 'a' AS sm_store_id,'red' AS sm_product_variant_key,28 AS order_line_quantity,TRUE AS is_order_sm_valid,
+    SELECT 'a' AS sm_store_id,'red' AS sm_product_variant_key,'Shopify' AS source_system,28 AS order_line_quantity,TRUE AS is_order_sm_valid,
       DATETIME(DATE_SUB(CURRENT_DATE(@zone), INTERVAL 1 DAY)) AS order_processed_at_local_datetime
   ), dim_subscriptions AS (
     SELECT 'a' AS sm_store_id, id AS subscription_id, 'Recharge' AS platform, TRUE AS is_active, TRUE AS is_dunning,
@@ -50,7 +42,8 @@ it.skipIf(!project)(
       CURRENT_DATE(@zone) AS subscription_next_charge_scheduled_date, 'legacy-invalid' AS reporting_timezone
     FROM UNNEST([STRUCT(1 AS id,20 AS mrr),(2,NULL)])
   ), obt_subscriptions AS (
-    SELECT 'a' AS sm_store_id,'Recharge' AS platform,id AS subscription_id,'red' AS sm_product_variant_key,'Red' AS product_title
+    SELECT 'a' AS sm_store_id,'Recharge' AS platform,id AS subscription_id,'red' AS sm_product_variant_key,'Red' AS product_title,
+      'RED-1' AS sku
     FROM UNNEST([1,2]) id
   ), obt_subscription_charges AS (
     SELECT 'a' AS sm_store_id, subscriber AS subscriber_id, id AS charge_id, seq AS charge_sequence,
@@ -68,9 +61,13 @@ it.skipIf(!project)(
       (13,'legacy-invalid',CURRENT_DATE(@zone))])
   ), obt_customer_support_tickets AS (
     SELECT 'a' AS sm_store_id, 'Gorgias' AS source_system,'Team' AS ticket_assignee_team_name,'email' AS ticket_communication_channel,
-      5 AS ticket_csat_score, DATETIME('2020-01-02') AS ticket_closed_at_local_datetime,
+      CAST(minutes AS STRING) AS sm_ticket_key, FALSE AS is_ticket_spam, FALSE AS is_ticket_one_touch,
+      5 AS ticket_csat_score, DATETIME('2020-01-02') AS ticket_closed_at_local_datetime, DATETIME('2020-01-01') AS ticket_created_at_local_datetime,
       TIMESTAMP('2020-01-01') AS ticket_created_at,TIMESTAMP_ADD(TIMESTAMP('2020-01-01'),INTERVAL minutes MINUTE) AS ticket_closed_at, status AS ticket_status
     FROM UNNEST([STRUCT(48 AS minutes,'closed' AS status),(-60,'closed'),(900,'open')])
+  ), obt_customer_support_ticket_messages AS (
+    SELECT 'a' AS sm_store_id, key AS sm_ticket_key, TRUE AS is_message_from_agent, TRUE AS is_message_public
+    FROM UNNEST(['48', '-60']) key
   ), rpt_support_backlog_daily AS (
     SELECT 'a' AS sm_store_id, source_system, DATE(day) AS snapshot_date,TIMESTAMP(day) AS observed_at,open_count
     FROM UNNEST([STRUCT('Gorgias' AS source_system,'2020-01-01' AS day,2 AS open_count),('Richpanel','2020-01-01',80),('Gorgias','2020-01-02',2)])
@@ -111,20 +108,25 @@ it.skipIf(!project)(
     ]);
     expect(data["inventory-locations"]).toMatchObject([{ available_units: 7 }]);
     expect(data["stock-cover"][0]).toMatchObject({
-      variant_key: "red",
+      variant: "red",
       available_units: -2,
       cover_days: 0,
       sold_units: 28,
+      other_source_units: 0,
     });
     expect(data["renewal-stock"]).toMatchObject([{ due_units: 6, available_units: -2, short_units: 8 }]);
-    expect(data["mrr-exposure"]).toMatchObject([{ monthly_run_rate: null, at_risk_mrr: null }]);
+    // Totals add the known run rate; the unknown count names the subscription without one.
+    expect(data["mrr-exposure"]).toMatchObject([
+      { monthly_run_rate: 20, at_risk_mrr: 20, unknown_mrr_subscriptions: 1 },
+    ]);
     // Feb 1 at 06:15 UTC is still Jan 31 in the charge's Los Angeles reporting calendar.
     expect(data["first-renewal"]).toMatchObject([
       { signup_month: "2020-01-01", eligible_people: 2, renewed_people: 1, renewal_pct: 50 },
     ]);
     // The two valid zones always straddle a date boundary. The legacy label uses the selected store's zone.
     expect(data["billing-queue"].map((row: { charge: number }) => row.charge).sort()).toEqual([11, 12, 13]);
-    expect(data["service-quality"]).toMatchObject([{ closed_count: 3, resolution_hours: 0.8 }]);
+    // The open ticket with a close time is not closed; the median needs a valid interval and an agent reply.
+    expect(data["service-quality"]).toMatchObject([{ closed_count: 2, agent_handled: 1, resolution_hours: 0.8 }]);
     expect(data["support-history"]).toMatchObject([
       { open_count: null, observed_desks: 1, period_desks: 2 },
       { open_count: 82, observed_desks: 2, period_desks: 2 },
@@ -132,6 +134,7 @@ it.skipIf(!project)(
     const channels = data["model-comparison"] as { channel: string; first_credit: number; last_credit: number }[];
     expect(channels).toHaveLength(100);
     expect(channels[0]).toMatchObject({ channel: "0", first_credit: 0, last_credit: 105 });
+    expect(channels.at(-1)?.channel).toBe("All other channels");
     expect(channels.reduce((sum, row) => sum + row.first_credit, 0)).toBe(105);
     expect(channels.reduce((sum, row) => sum + row.last_credit, 0)).toBe(105);
   },

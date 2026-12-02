@@ -1,10 +1,11 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId } from "react";
 import { ChevronDown, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useHydrated } from "@/hooks/use-hydrated";
+import { useReportNavigation } from "./report-navigation";
 
 /**
  * Every report's own filters, folded behind one button that says what is
@@ -25,7 +26,7 @@ export function ReportControls({
   children: React.ReactNode;
 }) {
   const id = useId();
-  const [open, setOpen] = useState(false);
+  const { filtersOpen: open, setFiltersOpen: setOpen } = useReportNavigation();
   const hydrated = useHydrated();
   const shown = open || keepOpen;
   const applied = summary.filter(Boolean).join(" · ");

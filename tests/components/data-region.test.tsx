@@ -140,7 +140,94 @@ describe("DataRegion", () => {
     expect(screen.queryByText(/Loaded at|Sample loaded at/)).not.toBeInTheDocument();
   });
 
-  it("rethrows anything else to the route's error boundary", async () => {
+  it("keeps the section heading above an empty or failed load", async () => {
+    const empty = await DataRegion({
+      load: async () => [] as string[],
+      isEmpty: (rows) => rows.length === 0,
+      emptyMessage: "No rows for this store.",
+      timestamp: "UTC",
+      heading: "Upcoming charges",
+      children: () => <p>Loaded</p>,
+    });
+    const { unmount } = render(empty);
+    expect(screen.getByRole("heading", { name: "Upcoming charges" })).toBeInTheDocument();
+    expect(screen.getByText("No rows for this store.")).toBeInTheDocument();
+    unmount();
+    const failed = await DataRegion({
+      load: async (): Promise<string[]> => {
+        throw new WarehouseError("deadline_exceeded");
+      },
+      isEmpty: () => false,
+      emptyMessage: "",
+      timestamp: "UTC",
+      heading: "Upcoming charges",
+      children: () => <p>Loaded</p>,
+    });
+    render(failed);
+    expect(screen.getByRole("heading", { name: "Upcoming charges" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("The query took too long");
+  });
+
+  it("renders loaded rows even when the dictionary reported the source missing", async () => {
+    const element = await DataRegion({
+      load: async () => ["a", "b"],
+      isEmpty: (rows) => rows.length === 0,
+      emptyMessage: "No rows for this store.",
+      timestamp: "UTC",
+      heading: "Open tickets",
+      missing: Promise.resolve({ notice: <p>Support ticket data is missing</p>, absent: false }),
+      children: (rows) => <p>{rows.join(",")}</p>,
+    });
+    render(element);
+    expect(screen.getByText("a,b")).toBeInTheDocument();
+    expect(screen.queryByText("Support ticket data is missing")).not.toBeInTheDocument();
+  });
+
+  it("shows the missing-data notice for an empty result readiness confirms", async () => {
+    const element = await DataRegion({
+      load: async () => [] as string[],
+      isEmpty: (rows) => rows.length === 0,
+      emptyMessage: "No rows for this store.",
+      timestamp: "UTC",
+      missing: Promise.resolve({ notice: <p>Support ticket data is missing</p>, absent: false }),
+      children: () => <p>Loaded</p>,
+    });
+    render(element);
+    expect(screen.getByText("Support ticket data is missing")).toBeInTheDocument();
+    expect(screen.queryByText("No rows for this store.")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Loaded at/)).not.toBeInTheDocument();
+  });
+
+  it("explains a failed load with the notice only when the source is absent", async () => {
+    const fail = async (): Promise<string[]> => {
+      throw new WarehouseError("not_found");
+    };
+    const absent = await DataRegion({
+      load: fail,
+      isEmpty: () => false,
+      emptyMessage: "",
+      timestamp: "UTC",
+      missing: Promise.resolve({ notice: <p>Customer journey data is missing</p>, absent: true }),
+      children: () => null,
+    });
+    const { unmount } = render(absent);
+    expect(screen.getByText("Customer journey data is missing")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    unmount();
+    const observedOnly = await DataRegion({
+      load: fail,
+      isEmpty: () => false,
+      emptyMessage: "",
+      timestamp: "UTC",
+      missing: Promise.resolve({ notice: <p>Customer journey data is missing</p>, absent: false }),
+      children: () => null,
+    });
+    render(observedOnly);
+    expect(screen.getByRole("alert")).toHaveTextContent("Table or dataset not found");
+    expect(screen.queryByText("Customer journey data is missing")).not.toBeInTheDocument();
+  });
+
+  it("rethrows anything else to the nearest error boundary", async () => {
     await expect(
       DataRegion({
         load: async () => {

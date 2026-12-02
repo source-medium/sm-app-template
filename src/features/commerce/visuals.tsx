@@ -5,6 +5,7 @@ import { KpiCard } from "@/components/patterns/kpi-card";
 import { weekStart } from "@/lib/filters";
 import { formatCount, formatDay, formatMonth, formatUtcObservation } from "@/lib/format";
 import { type CommerceModule } from "./modules";
+import { closedWithoutCloseTime, shopifyUpdatesThrough } from "./worklist";
 
 function count(cell: string | undefined) {
   return cell && /^-?\d+(?:\.0+)?$/.test(cell) ? BigInt(cell.replace(/\.0+$/, "")) : null;
@@ -46,6 +47,35 @@ function weeklyMovements(rows: string[][]) {
     };
   });
 }
+/**
+ * Days missing between the first and last observed day. Totals over a gap are incomplete, so
+ * opening plus the changes shown does not reconcile to closing.
+ */
+function missingDays(rows: string[][]) {
+  const first = rows.at(-1)?.[0];
+  const last = rows[0]?.[0];
+  if (!first || !last || !/^\d{4}-\d{2}-\d{2}$/.test(first) || !/^\d{4}-\d{2}-\d{2}$/.test(last)) return 0;
+  return (Date.parse(last) - Date.parse(first)) / 86_400_000 + 1 - new Set(rows.map((row) => row[0])).size;
+}
+function missingDaysNote(missing: number) {
+  return missing === 1
+    ? "1 day in this period has no published record, so these totals are incomplete."
+    : missing + " days in this period have no published record, so these totals are incomplete.";
+}
+/**
+ * A chart's first nine rows, then one "All other channels" row adding up the rest, so the chart
+ * keeps every total. Pinned rows (attribution statuses) always keep their own bar.
+ */
+function topWithRemainder(rows: string[][], columns: number[], pinned: (row: string[]) => boolean = () => false) {
+  if (rows.length <= 10) return rows;
+  let room = 9 - rows.filter(pinned).length;
+  const shown = rows.filter((row) => pinned(row) || room-- > 0);
+  const rest = rows.filter((row) => !shown.includes(row));
+  const remainder = ["All other channels"];
+  for (const column of columns) remainder[column] = total(rest, column)?.toString() ?? "Unknown";
+  return [...shown, remainder];
+}
+const attributionStatuses = ["No signals", "No primary channel", "Conflicting primary channels"];
 function openingBalance(row: string[] | undefined) {
   if (!row) return null;
   const [active, starts, cancelled, passive] = row.slice(1).map(count);
@@ -151,7 +181,8 @@ export function CommerceVisuals({
   const first = rows[0];
   if (!first) return null;
   switch (section) {
-    case "subscriptions":
+    case "subscriptions": {
+      const missing = missingDays(rows);
       return (
         <>
           <Headlines
@@ -162,11 +193,16 @@ export function CommerceVisuals({
                 rows.at(-1)?.[0] ? "Start of " + formatDay(rows.at(-1)?.[0] ?? "") : undefined,
               ],
               ["Closing active subscriptions", count(first[1]), first[0] ? "As of " + formatDay(first[0]) : undefined],
-              ["Starts", total(rows, 2), "Selected period"],
-              ["Active cancellations", total(rows, 3), "Selected period"],
-              ["Passive endings", total(rows, 4), "Includes expirations"],
+              ["Starts", total(rows, 2), missing ? "Incomplete period" : "Selected period"],
+              ["Active cancellations", total(rows, 3), missing ? "Incomplete period" : "Selected period"],
+              ["Passive endings", total(rows, 4), missing ? "Incomplete period" : "Includes expirations"],
             ]}
           />
+          {missing > 0 && (
+            <p className="text-sm font-medium">
+              {missingDaysNote(missing)} Opening plus these changes does not add up to the closing balance.
+            </p>
+          )}
           <div className="grid gap-4 xl:grid-cols-2">
             <Plot
               title="Active subscription trend"
@@ -190,6 +226,7 @@ export function CommerceVisuals({
           </div>
         </>
       );
+    }
     case "inventory-totals":
       return (
         <div className="space-y-2">
@@ -223,7 +260,7 @@ export function CommerceVisuals({
         <>
           <Plot
             title="Incoming tickets by day"
-            description={formatCount(total(rows, 1)) + " tickets created during the selected period."}
+            description={formatCount(total(rows, 1)) + " tickets created during the selected period, excluding spam."}
             axis="Creation date"
             rows={rows}
             dated
@@ -238,7 +275,9 @@ export function CommerceVisuals({
         <>
           <Headlines
             items={[
-              [section === "fulfillment-age" ? "Currently open orders" : "Currently open tickets", count(first[2])],
+              section === "fulfillment-age"
+                ? ["Currently open orders", count(first[2]), shopifyUpdatesThrough(first[3])]
+                : ["Currently open tickets", count(first[2])],
             ]}
           />
           <Plot
@@ -302,8 +341,8 @@ export function CommerceVisuals({
           }
           definition={
             fulfillment
-              ? "Shopify marked these non-test, uncancelled orders unfulfilled or partially fulfilled. The current worklist also checks line eligibility."
-              : "The total counts open tickets across the observed Gorgias and Richpanel help desks."
+              ? "The same open orders as the current worklist: unfulfilled or partially fulfilled with units left to fulfill, excluding orders Shopify has archived."
+              : "The total counts open tickets, excluding spam, across the observed Gorgias and Richpanel help desks."
           }
           dated
           bar
@@ -322,8 +361,8 @@ export function CommerceVisuals({
           axis="Order creation week"
           rows={rows}
           series={[
-            { column: 3, label: "Order to first fulfillment", color: "1", hours: true },
-            { column: 5, label: "In transit to delivered", color: "2", hours: true },
+            { column: 3, label: "Hours to first shipment", color: "1", hours: true },
+            { column: 5, label: "Transit hours, first shipment", color: "2", hours: true },
           ]}
         />
       );
@@ -331,6 +370,7 @@ export function CommerceVisuals({
       const weekly = rows.length > 7;
       const weeks = weekly ? weeklyMovements(rows) : [];
       const partial = weeks.flatMap((week) => (week.partial ? [week.partial] : [])).join(", ");
+      const missing = missingDays(rows);
       return (
         <Plot
           title="Subscriber movement"
@@ -339,11 +379,12 @@ export function CommerceVisuals({
           axis={weekly ? "First observed day of week" : "Date"}
           axisLabels={weekly ? weeks.map((week) => week.tick) : undefined}
           description={
-            weekly
+            (weekly
               ? "Counts are people. Bars start on the first observed day of each week. " +
                 (partial ? "Partial weeks: " + partial + ". " : "") +
                 "The table shows daily counts."
-              : "People starting, returning or ending their last active subscription."
+              : "People starting, returning or ending their last active subscription.") +
+            (missing ? " " + missingDaysNote(missing) : "")
           }
           dated={!weekly}
           rows={weekly ? weeks.map((week) => week.row) : rows}
@@ -357,16 +398,6 @@ export function CommerceVisuals({
       );
     }
     case "model-comparison": {
-      let chartRows = rows;
-      if (rows.length > 10) {
-        // A channel can already have the rollup's label in the warehouse.
-        const named = rows.filter(([channel]) => channel !== "Other channels").slice(0, 9);
-        const remainder = rows.filter((row) => !named.includes(row));
-        chartRows = [
-          ...named,
-          ["Other channels", ...[1, 2].map((column) => total(remainder, column)?.toString() ?? "Unknown")],
-        ];
-      }
       return (
         <Plot
           tableView={children}
@@ -374,8 +405,8 @@ export function CommerceVisuals({
           axis="Channel"
           horizontal
           bar
-          description="Channels ranked by combined first-touch and last-touch credit. Other channels includes the remaining credit."
-          rows={chartRows}
+          description="Channels ranked by combined first-touch and last-touch credit. All other channels includes the remaining credit."
+          rows={topWithRemainder(rows, [1, 2])}
           series={[
             { column: 1, label: "First touch", color: "1" },
             { column: 2, label: "Last touch", color: "2" },
@@ -387,7 +418,12 @@ export function CommerceVisuals({
       return (
         <Plot
           title="Tickets closed by day"
-          description={formatCount(total(rows, 1)) + " tickets closed during the selected period."}
+          description={[
+            formatCount(total(rows, 1)) + " tickets closed during the selected period, excluding spam.",
+            closedWithoutCloseTime(first[2]),
+          ]
+            .filter(Boolean)
+            .join(" ")}
           axis="Close date"
           dated
           bar
@@ -404,9 +440,7 @@ export function CommerceVisuals({
               [
                 "Assigned to one channel",
                 total(
-                  rows.filter(
-                    (r) => !["No signals", "No primary channel", "Conflicting primary channels"].includes(r[0] ?? ""),
-                  ),
+                  rows.filter((r) => !attributionStatuses.includes(r[0] ?? "")),
                   1,
                 ),
               ],
@@ -430,13 +464,16 @@ export function CommerceVisuals({
             tableView={children}
             title="Orders by channel or attribution status"
             axis="Channel or attribution status"
-            description="Blue bars show assigned channels. The other bars show why an order could not be assigned to one channel."
+            description={
+              "Blue bars show assigned channels. The other bars show why an order could not be assigned to one channel." +
+              (rows.length > 10 ? " All other channels adds up the remaining channels." : "")
+            }
             barColors={{
               "No signals": "var(--warning)",
               "No primary channel": "var(--warning)",
               "Conflicting primary channels": "var(--warning)",
             }}
-            rows={rows.slice(0, 10)}
+            rows={topWithRemainder(rows, [1], (row) => attributionStatuses.includes(row[0] ?? ""))}
             horizontal
             bar
             series={[{ column: 1, label: "Orders", color: "1" }]}

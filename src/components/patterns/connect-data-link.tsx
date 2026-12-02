@@ -1,16 +1,11 @@
 import { ArrowUpRight } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 
-/** The store connector action shared by missing reports and their template cards. */
-export function ConnectDataLink({
-  href,
-  dataNeeded = "Store data",
-  compact = false,
-}: {
-  href: string;
-  dataNeeded?: string;
-  compact?: boolean;
-}) {
+/**
+ * The store's data sources page, shared by missing reports and the template
+ * gallery. A merchant connects sources, not report data, so the label names one.
+ */
+export function ConnectDataLink({ href, compact = false }: { href: string; compact?: boolean }) {
   return (
     <a
       href={href}
@@ -21,7 +16,7 @@ export function ConnectDataLink({
           : buttonVariants()
       }
     >
-      Connect {dataNeeded.toLowerCase()} <ArrowUpRight aria-hidden="true" className="size-4" />
+      Connect a data source <ArrowUpRight aria-hidden="true" className="size-4" />
     </a>
   );
 }

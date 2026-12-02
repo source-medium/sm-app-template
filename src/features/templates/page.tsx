@@ -61,16 +61,21 @@ export default async function TemplatesPage({ searchParams }: { searchParams: Pr
 
 async function PresetList({ storeId }: { storeId: string }) {
   const access = await requireViewer({ storeId });
-  const [availability, metadata, storeCount] = await Promise.all([
+  const stores = loadStores();
+  const [availability, metadata, storeCount, storeName] = await Promise.all([
     loadModuleAvailability(storeId),
     getPresetSources(storeId),
     // A fixed-store deployment has one store; otherwise the request's cached list, or unknown.
     access.storeId !== null
       ? 1
-      : loadStores().then(
-          (stores) => stores.length,
+      : stores.then(
+          (list) => list.length,
           () => null,
         ),
+    stores.then(
+      (list) => list.find((store) => store.id === storeId)?.label ?? storeId,
+      () => storeId,
+    ),
   ]);
   const sourcesHref = storeSourcesHref(storeId, access);
   const presets = offeredPresets(PRESETS, { routes: appConfig.nav.map((item) => item.href), storeCount });
@@ -79,15 +84,51 @@ async function PresetList({ storeId }: { storeId: string }) {
       (item.requirement || item.sections) &&
       (item.scope !== "all-stores" || (storeCount !== 1 && access.storeId === null)),
   );
-  function connectionLabel(route: string, target: string, reportLabel?: string) {
-    if (target === route || availability.missing[route]) return reportLabel;
-    return availability.missingSources?.[target] ?? reportLabel;
-  }
   const operations = new Map(
     presets.filter((preset) => preset.group === "Operations").map((preset) => [preset.route, preset]),
   );
+  const questions = presets
+    .filter((preset) => !operations.has(preset.route))
+    .map((preset) => {
+      const key = preset.params.view ? preset.route + "#" + preset.params.view : preset.route;
+      const missing = availability.missing[key] ?? availability.missing[preset.route];
+      const readiness: Readiness = missing
+        ? { state: "unavailable", reason: missing }
+        : availability.unknown.includes(key)
+          ? { state: "unknown", reason: "Source coverage is unconfirmed." }
+          : presetReadiness(preset, metadata);
+      return { preset, readiness };
+    });
+  /** A report card's question opens its section when the template names one. */
+  const reportTarget = (href: `/${string}`) => {
+    const hash = operations.get(href)?.hash;
+    return hash ? href + "#" + hash : href;
+  };
+  // One store connection fills every card that needs data, so the action appears once, above them.
+  const needsData =
+    reports.filter((item) => availability.missing[item.href] ?? availability.missing[reportTarget(item.href)]).length +
+    questions.filter(({ readiness }) => readiness.state === "unavailable").length;
   return (
     <div className="flex flex-col gap-8">
+      {needsData > 0 && sourcesHref && (
+        <section
+          aria-label="Store data sources"
+          className="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card p-4 sm:p-5"
+        >
+          <div className="min-w-0">
+            <p className="font-medium">
+              {needsData === 1 ? "One template needs" : needsData + " templates need"} data {storeName} has not
+              published yet
+            </p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {access.mode === "sample"
+                ? "Choose your store in the SourceMedium workspace to connect a source."
+                : `Connect a source, or check which sources supply data for ${storeName}.`}
+            </p>
+          </div>
+          <ConnectDataLink href={sourcesHref} />
+        </section>
+      )}
       {["Operations templates", "Needs data", "Reports"].map((group) => {
         const items = reports.filter(
           (item) =>
@@ -105,9 +146,8 @@ async function PresetList({ storeId }: { storeId: string }) {
             <ul className={group === "Reports" ? cardGridStyles + " max-sm:grid-cols-2" : cardGridStyles}>
               {items.map((item) => {
                 const preset = operations.get(item.href);
-                const target = preset?.hash ? item.href + "#" + preset.hash : item.href;
-                const missingKey = availability.missing[item.href] ? item.href : target;
-                const reason = availability.missing[missingKey];
+                const target = reportTarget(item.href);
+                const reason = availability.missing[item.href] ?? availability.missing[target];
                 const partial = Object.keys(item.sections ?? {}).some(
                   (key) => availability.missing[item.href + "#" + key],
                 );
@@ -144,16 +184,7 @@ async function PresetList({ storeId }: { storeId: string }) {
                           </>
                         )}
                         {reason ? (
-                          <>
-                            <p className="text-sm text-muted-foreground">{reason}</p>
-                            {sourcesHref && (
-                              <ConnectDataLink
-                                href={sourcesHref}
-                                dataNeeded={connectionLabel(item.href, missingKey, item.dataNeeded)}
-                                compact
-                              />
-                            )}
-                          </>
+                          <p className="text-sm text-muted-foreground">{reason}</p>
                         ) : (
                           (preset || partial || unconfirmed) && (
                             <p
@@ -177,21 +208,14 @@ async function PresetList({ storeId }: { storeId: string }) {
         );
       })}
       {PRESET_GROUPS.map((group) => {
-        const items = presets.filter((preset) => preset.group === group && !operations.has(preset.route));
+        const items = questions.filter(({ preset }) => preset.group === group);
         if (!items.length) return null;
         const heading = `templates-${group.toLowerCase()}`;
         return (
           <section key={group} aria-labelledby={heading} className="flex flex-col gap-3">
             <SectionHeader id={heading} title={group} />
             <ul aria-label={`${group} templates`} className={cardGridStyles}>
-              {items.map((preset) => {
-                const key = preset.params.view ? preset.route + "#" + preset.params.view : preset.route;
-                const missing = availability.missing[key] ?? availability.missing[preset.route];
-                const readiness = missing
-                  ? { state: "unavailable" as const, reason: missing }
-                  : availability.unknown.includes(key)
-                    ? { state: "unknown" as const, reason: "Source coverage is unconfirmed." }
-                    : presetReadiness(preset, metadata);
+              {items.map(({ preset, readiness }) => {
                 return (
                   <li key={preset.id} className="min-w-0">
                     <Card className="h-full py-0" data-preset={preset.id} data-readiness={readiness.state}>
@@ -221,17 +245,6 @@ async function PresetList({ storeId }: { storeId: string }) {
                             <span className="text-muted-foreground">: {readiness.reason}</span>
                           )}
                         </p>
-                        {readiness.state === "unavailable" && sourcesHref && (
-                          <ConnectDataLink
-                            href={sourcesHref}
-                            dataNeeded={connectionLabel(
-                              preset.route,
-                              key,
-                              appConfig.nav.find((item) => item.href === preset.route)?.dataNeeded,
-                            )}
-                            compact
-                          />
-                        )}
                       </CardContent>
                     </Card>
                   </li>

@@ -36,3 +36,30 @@ it("ties stock totals and location bars to the position list", () => {
     sampleCommerceRows("inventory-locations", filters, today).reduce((n, r) => n + Number(r[1]), 0),
   );
 });
+it("keeps the sample queues, billing totals and close-time gaps consistent across sections", () => {
+  const bands = sampleCommerceRows("fulfillment-age", filters, today);
+  const queue = sampleCommerceRows("fulfillment", filters, today);
+  // A few orders stay open for weeks, as in a real queue.
+  expect(bands.some(([band]) => ["7–30 days", "30–90 days", "90+ days"].includes(band ?? ""))).toBe(true);
+  expect(bands.reduce((n, row) => n + Number(row[1]), 0)).toBe(Number(bands[0]?.[2]));
+  expect(new Set([...bands.map((row) => row[3]), ...queue.map((row) => row[5])])).toEqual(
+    new Set([today + " 07:45:00 UTC"]),
+  );
+  const history = sampleCommerceRows("fulfillment-history", { ...filters, range: { from: today, to: today } }, today);
+  expect(history[0]?.[1]).toBe(bands[0]?.[2]);
+
+  const billing = sampleCommerceRows("billing-queue", filters, today);
+  for (const state of ["Failed", "Scheduled"]) {
+    const rows = billing.filter((row) => row[0] === state);
+    expect(rows.length).toBeLessThanOrEqual(50);
+    expect(Number(rows[0]?.[7])).toBeGreaterThanOrEqual(rows.length);
+    if (rows.length === Number(rows[0]?.[7]))
+      expect(rows[0]?.[8]).toBe("USD:" + rows.reduce((n, row) => n + Number(row[4]), 0));
+  }
+  expect(billing.filter((row) => row[0] === "Scheduled")).toHaveLength(50);
+
+  const closed = sampleCommerceRows("closed-tickets", filters, today);
+  const quality = sampleCommerceRows("service-quality", filters, today);
+  expect(new Set([...closed.map((row) => row[2]), ...quality.map((row) => row[10])]).size).toBe(1);
+  expect(quality.every((row) => row.length === 11)).toBe(true);
+});
