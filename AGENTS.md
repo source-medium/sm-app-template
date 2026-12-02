@@ -19,7 +19,7 @@ Keep only UI components the app uses; add more when a view needs them.
 - `pnpm app:setup plan|status|credentials`: owner setup intent, current readiness and exact private-entry destination (docs/setup.md).
 - `pnpm reconcile <reference.json> <export.csv>`: compare a reviewed reference with a scoped live CSV (docs/reconciliation.md).
 - `pnpm dev`: checks configuration, then serves on http://127.0.0.1:3000.
-- `pnpm check`: format, lint, types, auth and store-scope coverage, skill copies, all tests. Under a minute.
+- `pnpm check`: format, lint, types, auth and store-scope coverage, skill copies, all tests, and the commerce SQL run offline on DuckDB fixtures (`tests/test_commerce_sql.py`, needs `uv`). Under a minute.
 - `pnpm schema <relation>`: a relation's columns and types (never rows).
 - `pnpm skills:sync`: run after editing anything in `.agents/skills`.
 - `pnpm template:update`: bring in the template's newer changes as one commit, keeping yours; on conflicts it commits nothing and prints how to finish (docs/managed.md#update-from-the-template).
@@ -83,7 +83,8 @@ docs/                         Guides (index below)
    presents in its `metrics` so Explore your data can link to it.
 4. Wrap each data region in `<Suspense key={…the filters it reads…} fallback={<LoadingState …/>}>`
    and `<DataRegion timestamp={timeZone}>` (from the `ReportPage` context), so it
-   has loading, empty, error, and incompatible-schema states. A bounded aggregate view may opt into `maxDays={appConfig.summaryMaxDays}`; pass the same maximum to its `csvExport`. Keep detail views at the shorter default. A view with no date
+   has loading, empty, error, and incompatible-schema states. In a report of
+   several sections, wrap each in `<SectionBoundary heading>` so one failure stays in its section. A bounded aggregate view may opt into `maxDays={appConfig.summaryMaxDays}`; pass the same maximum to its `csvExport`. Keep detail views at the shorter default. A view with no date
    range (current state, such as inventory) passes `dates={false}` to `ReportPage`.
 5. Add tests beside the view: `fixture-contract.test.ts` (sample shape and
    totals), `live-contract.test.ts` (the SQL, the `store_id` and other parameters,

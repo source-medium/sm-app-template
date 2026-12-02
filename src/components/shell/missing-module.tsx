@@ -56,7 +56,7 @@ export function MissingModule({
                 </p>
               </div>
             </div>
-            <ConnectDataLink href={sourcesHref} dataNeeded={dataNeeded ?? report?.dataNeeded} />
+            <ConnectDataLink href={sourcesHref} />
           </div>
         )}
       </section>

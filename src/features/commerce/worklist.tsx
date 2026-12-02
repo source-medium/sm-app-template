@@ -1,6 +1,7 @@
 import { Disclosure } from "@/components/ui/disclosure";
 import { DataTable, type DataTableColumn, type DataTableRow } from "@/components/patterns/data-table";
 import {
+  EMPTY_VALUE,
   formatCount,
   formatDate,
   formatLabel,
@@ -19,43 +20,43 @@ const descriptions: Partial<Record<CommerceModule, string>> = {
   "cancel-reasons":
     "Includes subscriptions started and cancelled on the same day. The movement balance excludes these same-day cancellations. Reasons are grouped by product variant and billing cadence. Unrecorded reasons stay visible. Save rates require cancellation-flow entries and outcomes.",
   "mrr-exposure":
-    "Current monthly run rate by currency, excluding identified bundle components. The excluded count shows where bundle pricing needs reconciliation. A total is unknown when any included subscription has unknown monthly revenue. Dunning shows payment recovery exposure when all active providers in the currency report a dunning signal.",
+    "Current monthly run rate by currency, excluding identified bundle components. Totals add the subscriptions with a known monthly run rate, and the unknown count shows active or dunning subscriptions without one. The excluded count shows where bundle pricing needs reconciliation. Dunning shows payment recovery exposure when all active providers in the currency report a dunning signal.",
   collections:
-    "Settled Recharge charges net of refunds, by processing date and currency. Checkout and recurring charges are listed separately.",
+    "Settled Recharge charges net of refunds, by processing date and currency. Paid charges count settled charges with a positive amount after refunds; the collected total includes every settled charge. Checkout and recurring charges are listed separately.",
   "billing-queue":
-    "Recharge charges scheduled in the next 30 days and current failed charges. Examine the error and next retry. Scheduled amounts may change before collection.",
+    "Failed Recharge charges from the last 30 days or with a retry still ahead, newest first, and charges scheduled in the next 30 days, soonest first. Each status lists up to 50 charges, and its totals count every charge in that status. Examine the error and next retry. Scheduled amounts may change before collection.",
   "first-renewal":
-    "A paid charge is a settled Recharge charge with a positive amount after refunds. A later paid recurring charge within 90 days of the first paid charge counts once. Only completed observation windows are shown. Subscribers without a stable ID are excluded.",
+    "A paid charge is a settled Recharge charge with a positive amount after refunds. A paid recurring charge on a later day than the first paid charge, within 90 days, counts once. Only completed observation windows are shown. Subscribers without a stable ID are excluded.",
   "cohort-value":
     "Settled Recharge revenue per original Recharge subscriber over their first 90 calendar days, by charge currency. Includes subscribers with no collected revenue in that currency. Only mature signup cohorts with linked charge coverage appear.",
   "stock-cover":
-    "Eligible stock across the store divided by average daily gross units ordered over the last 28 completed days. Oversold variants have zero days of cover. Unmatched positions are excluded.",
+    "Eligible stock across the store divided by average daily gross units ordered through the sources that hold that stock over the last 28 completed days. Units sold through other sources, such as a marketplace that ships its own stock, show separately and do not shorten cover. Oversold variants have zero days of cover. Unmatched positions are excluded.",
   "renewal-stock":
     "Next scheduled renewal per active subscription over the next 30 days. Compares matched variants across the store. Unmatched or unavailable stock is unknown. Orders, skips and replenishments can change this estimate.",
   "service-quality":
-    "Tickets closed during the selected period. Median elapsed resolution hours and average recorded CSAT by team and channel. Responses show the denominator for the score.",
+    "Tickets closed during the selected period, excluding spam. The median covers agent-handled tickets: closed after creation, with at least one public agent message. One-touch and CSAT response rates are shares of every closed ticket. Responses show the denominator for the average CSAT.",
   "closed-tickets":
-    "Most recent closure of each ticket, grouped by its local close date. Compare with tickets opened during the same period.",
+    "Most recent closure of each closed ticket, grouped by its local close date, excluding spam. Compare with tickets opened during the same period.",
   "first-reply":
-    "Tickets initiated by customers during the selected period. Responses use the first public agent message sent after ticket creation. Coverage shows which tickets have an observed reply.",
+    "Tickets initiated by customers during the selected period, excluding spam. Responses use the first public agent message sent after ticket creation. Coverage shows which tickets have an observed reply.",
   "model-comparison":
     "Warehouse purchase-journey credit by marketing channel within the configured lookback (default 120 days). Date selection uses purchase date. Each model assigns its own eligible credit.",
-  "fulfillment-history": "Latest recorded UTC observation on each day.",
-  "support-history": "Latest recorded UTC observation on each day.",
+  "fulfillment-history": "Open orders as of the latest Shopify update in each day's snapshot.",
+  "support-history": "Open tickets as of each help desk's latest update in each day's snapshot.",
   "shipping-speed":
     "Orders created in the selected period. First shipment measures order creation to the first observed successful fulfillment. Transit measures that shipment’s observed dispatch to delivery. Counts show timing coverage.",
   "fulfillment-age": "Every open record is included in the counts. The worklist below shows the oldest 100.",
-  "service-age": "Every open record is included in the counts. The worklist below shows the oldest 100.",
+  "service-age": "Every open ticket except spam is included in the counts. The worklist below shows the oldest 100.",
   fulfillment: "Up to 100 outstanding Shopify orders, oldest first. Age runs from order creation.",
-  "customer-service": "Shows up to 100 tickets. Age runs from ticket creation.",
+  "customer-service": "Shows up to 100 open tickets, excluding spam. Age runs from ticket creation.",
   inventory: "Up to 100 eligible stock positions by source and location, lowest available quantity first.",
   "subscription-list": "Up to 100 subscriptions created in the selected period, newest first.",
   attribution: "Every valid order counts once, including orders with missing or conflicting evidence.",
 };
 
 const moneyColumns = new Set([
-  "Active monthly run rate",
-  "Monthly run rate in payment recovery",
+  "Known monthly run rate",
+  "Known run rate in payment recovery",
   "Collected net of refunds",
   "Charge amount",
   "90-day net revenue per subscriber",
@@ -66,20 +67,25 @@ const quantityColumns = new Set([
   "Available units",
   "Eligible orders",
   "Units sold in 28 days",
+  "Units sold through other sources",
   "Days of cover",
   "Potential shortfall",
   "Units due",
   "Cohort size",
   "Subscriptions ended",
   "Excluded bundle components",
-  "Settled charges",
+  "Subscriptions with unknown run rate",
+  "Paid charges",
   "Paid renewal within 90 days",
   "Eligible subscribers",
   "Renewal (%)",
   "Closed tickets",
-  "Median resolution (hours)",
+  "Agent-handled tickets",
+  "Median resolution, agent-handled tickets (hours)",
+  "One-touch (%)",
   "Average CSAT",
   "CSAT responses",
+  "CSAT response rate (%)",
   "Tickets opened",
   "Observed replies",
   "Median first reply (hours)",
@@ -88,14 +94,61 @@ const quantityColumns = new Set([
   "Help desks in period",
   "First-touch orders",
   "Last-touch orders",
-  "Observed fulfillments",
-  "Median fulfillment (hours)",
-  "Observed transit times",
-  "Median transit (hours)",
+  "Observed first shipments",
+  "Median hours to first shipment",
+  "Observed first-shipment deliveries",
+  "Median transit hours, first shipment",
 ]);
+// Rounded to one decimal in SQL, so they print one.
+const oneDecimalColumns = new Set(["Days of cover", "Renewal (%)", "One-touch (%)", "CSAT response rate (%)"]);
 const categoryColumns = new Set(["Billing type", "Billing status", "Channel", "Status"]);
+// One value for the whole section, shown once above the table rather than in every row.
+const summaryColumns = new Set([
+  "Charges in status",
+  "Amount due in status",
+  "Closed without close time",
+  "Shopify updates through (UTC)",
+]);
+
+/** "Includes Shopify updates through …" for a current-state count, from the store's latest synced order. */
+export function shopifyUpdatesThrough(raw: string | undefined) {
+  return raw && raw !== "Unknown" ? "Includes Shopify updates through " + formatUtcObservation(raw) + "." : undefined;
+}
+
+/** Closed tickets that cannot be dated by their close time, so no closed-ticket count includes them. */
+export function closedWithoutCloseTime(raw: string | undefined) {
+  const count = raw && /^\d+$/.test(raw) ? BigInt(raw) : 0n;
+  if (count === 0n) return undefined;
+  return count === 1n
+    ? "1 closed ticket created in this period has no close time and is not counted."
+    : formatCount(count) + " closed tickets created in this period have no close time and are not counted.";
+}
+
+// Per status: every charge counted before the 50-row limit, and its amount due per currency.
+function billingTotals(rows: string[][]) {
+  return ["Failed", "Scheduled"].flatMap((state) => {
+    const listed = rows.filter((row) => row[0] === state);
+    const [first] = listed;
+    if (!first) return [];
+    const charges = /^\d+$/.test(first[7] ?? "") ? BigInt(first[7] ?? 0) : null;
+    const amounts = (first[8] ?? "Unknown") === "Unknown" ? [] : (first[8] ?? "").split(";");
+    const parts = [
+      state === "Failed"
+        ? formatCount(charges) + (charges === 1n ? " failed charge" : " failed charges")
+        : formatCount(charges) + (charges === 1n ? " charge" : " charges") + " scheduled in the next 30 days",
+      ...amounts.map((part) => {
+        const [code = "", amount = ""] = part.split(":");
+        return formatMoney(amount, /^[A-Z]{3}$/.test(code) ? code : null);
+      }),
+    ];
+    if (charges !== null && BigInt(listed.length) < charges)
+      parts.push((state === "Failed" ? "showing newest " : "showing soonest ") + formatCount(listed.length));
+    return [parts.join(" · ")];
+  });
+}
 export function CommerceWorklist({ section, rows }: { section: CommerceModule; rows: string[][] }) {
   const { heading, headers } = modules[section];
+  const labels: readonly string[] = headers;
   const [summary, ...method] = (descriptions[section] ?? "").split(/(?<=\.) /);
   const columns: DataTableColumn[] = headers.map((header) => ({
     key: header,
@@ -111,11 +164,19 @@ export function CommerceWorklist({ section, rows }: { section: CommerceModule; r
     headers.forEach((header, i) => {
       let raw = row[i] ?? "Unknown";
       if (section === "stock-cover" && header === "Days of cover" && raw === "Unknown" && row[3] === "0")
-        raw = "No recent sales";
+        raw = row[4] && row[4] !== "0" ? "Sold only through other sources" : "No recent sales";
+      // A scheduled charge has not failed, so it has no failure reason or retry.
+      if (
+        section === "billing-queue" &&
+        row[0] === "Scheduled" &&
+        raw === "Unknown" &&
+        /^(Failure|Next retry)/.test(header)
+      )
+        raw = EMPTY_VALUE;
       if (section === "renewal-stock" && raw === "Unknown") {
         if (header === "Variant") raw = "Unmatched variant";
         if (header === "Available units" || header === "Potential shortfall")
-          raw = row[1] === "Unknown" ? "Unknown · variant unmatched" : "Unknown · no stock observation";
+          raw = row[1] === "Unknown" ? "Unknown · variant unmatched" : "Unknown · no eligible stock position";
       }
       const numeric = columns[i]?.align === "right";
       const value = /^-?\d+$/.test(raw) ? BigInt(raw) : null;
@@ -127,8 +188,7 @@ export function CommerceWorklist({ section, rows }: { section: CommerceModule; r
         display = formatMoney(raw, /^[A-Z]{3}$/.test(currency) ? currency : null);
       } else if (numeric && decimal) {
         display = value === null ? formatMeasure(raw) : formatCount(value);
-        if (header === "Days of cover") display = Number(raw).toFixed(1);
-        if (header === "Renewal (%)") display = formatPercent(Number(raw) / 100);
+        if (oneDecimalColumns.has(header)) display = Number(raw).toFixed(1);
       } else if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
         display = header.toLowerCase().includes("month") ? formatMonth(raw) : formatDate(raw);
       } else if (header.endsWith("(UTC)")) {
@@ -167,8 +227,8 @@ export function CommerceWorklist({ section, rows }: { section: CommerceModule; r
     "stock-cover": ["Product", "Variant", "Days of cover", "Available units"],
     "renewal-stock": ["Product", "Variant", "Potential shortfall", "Units due", "Available units"],
     "first-renewal": ["First payment month", "Renewal (%)"],
-    "service-quality": ["Team", "Median resolution (hours)", "Average CSAT"],
-    "shipping-speed": ["Order creation week", "Median fulfillment (hours)", "Median transit (hours)"],
+    "service-quality": ["Team", "Median resolution, agent-handled tickets (hours)", "Average CSAT"],
+    "shipping-speed": ["Order creation week", "Median hours to first shipment", "Median transit hours, first shipment"],
   };
   const priority = leadingColumns[section] ?? [];
   const ordered = [
@@ -184,8 +244,16 @@ export function CommerceWorklist({ section, rows }: { section: CommerceModule; r
     rows.every((row) => row[snapshotIndex] === rows[0]?.[snapshotIndex])
       ? rows[0][snapshotIndex]
       : undefined;
+  const notes =
+    section === "billing-queue"
+      ? billingTotals(rows)
+      : [
+          shopifyUpdatesThrough(rows[0]?.[labels.indexOf("Shopify updates through (UTC)")]),
+          closedWithoutCloseTime(rows[0]?.[labels.indexOf("Closed without close time")]),
+        ].filter((note) => note !== undefined);
   const visibleColumns = ordered.filter(
     (column) =>
+      !summaryColumns.has(column.key) &&
       !(sameSnapshot && column.key === "Snapshot (UTC)") &&
       !(
         section === "customer-service" &&
@@ -198,6 +266,11 @@ export function CommerceWorklist({ section, rows }: { section: CommerceModule; r
       <div>
         <h2 className="text-lg font-semibold">{heading}</h2>
         <p className="mt-1 text-sm text-muted-foreground">{summary}</p>
+        {notes.map((note) => (
+          <p key={note} className="mt-1 text-sm font-medium">
+            {note}
+          </p>
+        ))}
       </div>
       <DataTable
         caption={heading}

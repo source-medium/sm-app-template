@@ -96,3 +96,14 @@ export function withStores(
 
 export const isStoreList = (call: FakeCall) =>
   (call.body as { labels?: Record<string, string> }).labels?.sm_query === "store_roster";
+
+/** The data dictionary's lookup of the experimental models' dataset (catalog.server.ts experimentalDataset). */
+export const isExperimentalLookup = (call: FakeCall) =>
+  (call.body as { labels?: Record<string, string> }).labels?.sm_query === "experimental_dataset";
+
+/** The lookup's answer: the dictionary documents the experimental models in each of `datasets`. */
+export const documentedIn = (...datasets: string[]) =>
+  rowsResponse(
+    [{ name: "dataset_name", type: "STRING" }],
+    datasets.map((dataset_name) => ({ dataset_name })),
+  );

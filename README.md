@@ -123,7 +123,7 @@ and let it guide you through connecting your warehouse and hosting the app.
 
 ## Reports
 
-Open **Templates** and switch stores to see how reports respond to data availability. Sample Store A has all feeds. Sample Store B lacks subscriptions and fulfillment. Sample Store C has no published report data, so every store report appears under **Needs data** with a link to connect its source. **All stores** checks coverage across the workspace.
+Open **Templates** and switch stores to see how reports respond to data availability. Sample Store A has all feeds. Sample Store B lacks subscriptions and fulfillment. Sample Store C has no published report data, so every store report appears under **Needs data**, with one link to connect a data source. **All stores** checks coverage across the workspace.
 
 Store selection travels between reports, and report filters live in shareable
 URLs. Period comparisons, CSV exports where available, chart-to-table views,

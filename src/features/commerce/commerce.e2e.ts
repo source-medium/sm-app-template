@@ -17,18 +17,16 @@ test("subscription availability follows the selected store and survives reload",
   await expect(page.getByRole("heading", { name: "Subscription data is missing" })).toBeVisible();
   await page.reload();
   await expect(needs.getByRole("link", { name: "Subscriptions" })).toBeVisible();
-  const sources = page.getByRole("link", { name: "Connect subscription data", exact: true });
+  const sources = page.getByRole("link", { name: "Connect a data source", exact: true });
   const workspace = "https://urchin.sourcemedium.com/app";
   await expect(sources).toHaveAttribute("href", workspace);
   await page.goto("/templates?store=sample-store-b");
-  await expect(page.getByRole("link", { name: "Connect subscription data", exact: true })).toHaveAttribute(
-    "href",
-    workspace,
-  );
+  await expect(sources).toHaveCount(1);
+  await expect(sources).toHaveAttribute("href", workspace);
 });
 
-test("missing fulfillment offers the store connector from the report and template card", async ({ page }) => {
-  const connect = page.getByRole("link", { name: "Connect fulfillment data", exact: true });
+test("missing fulfillment offers the store connector from the report and the gallery", async ({ page }) => {
+  const connect = page.getByRole("link", { name: "Connect a data source", exact: true });
   const workspace = "https://urchin.sourcemedium.com/app";
   await page.goto("/fulfillment?store=sample-store-b");
   await expect(connect).toBeVisible();
@@ -54,23 +52,20 @@ test("every store report opens its missing state from the gallery and is grouped
   await expect(
     page.getByRole("region", { name: "Reports", exact: true }).getByRole("link", { name: "All stores" }),
   ).toBeVisible();
+  // One missing store connection: one action for the whole gallery, none repeated on the cards.
+  const action = page.getByRole("link", { name: "Connect a data source", exact: true });
+  await expect(action).toHaveCount(1);
+  await expect(action).toHaveAttribute("href", "https://urchin.sourcemedium.com/app");
+  await expect(needs.getByRole("link", { name: /^Connect / })).toHaveCount(0);
   for (const report of reports) {
     await test.step(report.label, async () => {
       const card = needs
         .getByRole("listitem")
         .filter({ has: page.getByRole("link", { name: report.label, exact: true }) });
-      const action = "Connect " + report.dataNeeded?.toLowerCase();
-      await expect(card.getByRole("link", { name: action })).toHaveAttribute(
-        "href",
-        "https://urchin.sourcemedium.com/app",
-      );
       await expect(sidebar.getByRole("link", { name: report.label, exact: true })).toBeVisible();
       await card.getByRole("link", { name: report.label, exact: true }).click();
       await expect(page.getByRole("heading", { name: report.dataNeeded + " is missing" })).toBeVisible();
-      await expect(page.getByRole("link", { name: action })).toHaveAttribute(
-        "href",
-        "https://urchin.sourcemedium.com/app",
-      );
+      await expect(action).toHaveAttribute("href", "https://urchin.sourcemedium.com/app");
       await page.goto(gallery);
     });
   }
@@ -86,6 +81,22 @@ test("all five commerce modules show charts for the populated store", async ({ p
   ]) {
     await page.goto("/" + route + "?store=sample-store-a");
     await expect(page.getByRole("img", { name: chart + " chart" })).toBeVisible();
+  }
+});
+
+test("current queues sit apart from the sections the dates filter", async ({ page }) => {
+  for (const [route, current, period] of [
+    ["fulfillment", "fulfillment", "shipping-speed"],
+    ["customer-service", "customer-service", "ticket-arrivals"],
+  ]) {
+    await page.goto("/" + route + "?store=sample-store-a");
+    const now = page.getByRole("heading", { name: "Right now", exact: true });
+    const selected = page.getByRole("heading", { name: "Selected period", exact: true });
+    await expect(page.getByText("The selected dates do not filter these sections.")).toBeVisible();
+    const top = async (locator: ReturnType<typeof page.locator>) => (await locator.boundingBox())?.y ?? NaN;
+    expect(await top(now)).toBeLessThan(await top(page.locator("#" + current)));
+    expect(await top(page.locator("#" + current))).toBeLessThan(await top(selected));
+    expect(await top(selected)).toBeLessThan(await top(page.locator("#" + period)));
   }
 });
 
@@ -112,7 +123,7 @@ test("research views show mixed coverage, completed cohorts and the full attribu
   await page.goto("/inventory?store=sample-store-b");
   await expect(page.getByRole("table", { name: "Which variants will run out first?" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Upcoming renewals against available stock" })).toBeVisible();
-  await expect(page.locator("#renewal-stock").getByRole("link", { name: "Connect subscription data" })).toHaveAttribute(
+  await expect(page.locator("#renewal-stock").getByRole("link", { name: "Connect a data source" })).toHaveAttribute(
     "href",
     "https://urchin.sourcemedium.com/app",
   );

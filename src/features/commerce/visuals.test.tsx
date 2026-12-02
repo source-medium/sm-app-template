@@ -1,10 +1,11 @@
 import { render } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { ChartCard } from "@/components/charts/chart-card";
 import { CommerceVisuals } from "./visuals";
 
 // Inspect the actual series passed to the renderer without relying on measured SVG layout.
 vi.mock("@/components/charts/chart-card", () => ({ ChartCard: vi.fn(() => null) }));
+beforeEach(() => vi.mocked(ChartCard).mockClear());
 
 it("keeps both models' credit when the chart has more channels than fit", () => {
   const rows = [
@@ -20,6 +21,63 @@ it("keeps both models' credit when the chart has more channels than fit", () => 
   const plotted = vi.mocked(ChartCard).mock.calls[0]?.[0].data ?? [];
   expect(plotted).toHaveLength(10);
   expect(new Set(plotted.map((row) => row.label)).size).toBe(10);
-  expect(plotted.at(-1)).toMatchObject({ label: "Other channels", v1: 13, v2: 12 });
+  // A real channel named "Other channels" keeps its own bar; the rollup has its own name.
+  expect(plotted[0]).toMatchObject({ label: "Other channels", v1: 0, v2: 12 });
+  expect(plotted.at(-1)).toMatchObject({ label: "All other channels", v1: 14, v2: 0 });
   expect(["v1", "v2"].map((key) => plotted.reduce((sum, row) => sum + Number(row[key]), 0))).toEqual([21, 21]);
+});
+
+it("charts the top attribution bars, every status, and the remaining channels in one bar", () => {
+  const rows = [
+    ...Array.from({ length: 12 }, (_, i) => ["Channel " + i, String(100 - i)]),
+    ["No signals", "5"],
+    ["Conflicting primary channels", "2"],
+  ];
+  render(
+    <CommerceVisuals section="attribution" rows={rows}>
+      {null}
+    </CommerceVisuals>,
+  );
+  const plotted = vi.mocked(ChartCard).mock.calls[0]?.[0].data ?? [];
+  expect(plotted.map((row) => row.label)).toEqual([
+    ...Array.from({ length: 7 }, (_, i) => "Channel " + i),
+    "No signals",
+    "Conflicting primary channels",
+    "All other channels",
+  ]);
+  expect(plotted.at(-1)).toMatchObject({ v1: 93 + 92 + 91 + 90 + 89 });
+  expect(plotted.reduce((sum, row) => sum + Number(row.v1), 0)).toBe(
+    rows.reduce((sum, row) => sum + Number(row[1]), 0),
+  );
+});
+
+it("flags subscription totals over a missing day instead of reconciling them", () => {
+  const days = ["2026-10-05", "2026-10-03", "2026-10-02"].map((day) => [day, "100", "1", "1", "0"]);
+  const { getByText, rerender } = render(
+    <CommerceVisuals section="subscriptions" rows={days}>
+      {null}
+    </CommerceVisuals>,
+  );
+  expect(
+    getByText(
+      "1 day in this period has no published record, so these totals are incomplete. Opening plus these changes does not add up to the closing balance.",
+    ),
+  ).toBeVisible();
+  rerender(
+    <CommerceVisuals section="subscriber-movement" rows={days.map((row) => [...row, "0"])}>
+      {null}
+    </CommerceVisuals>,
+  );
+  expect(vi.mocked(ChartCard).mock.calls.at(-1)?.[0].description).toContain(
+    "1 day in this period has no published record, so these totals are incomplete.",
+  );
+});
+
+it("says how current the open order count is", () => {
+  const { getByText } = render(
+    <CommerceVisuals section="fulfillment-age" rows={[["Under 1 day", "2", "2", "2026-12-01 14:40:00+00"]]}>
+      {null}
+    </CommerceVisuals>,
+  );
+  expect(getByText("Includes Shopify updates through Dec 1, 2026, 2:40 PM UTC.")).toBeVisible();
 });

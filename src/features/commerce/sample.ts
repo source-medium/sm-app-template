@@ -14,7 +14,21 @@ const PRODUCTS = [
   "Field Backpack",
   "Packing Cubes",
 ];
+const VARIANTS = ["Natural", "Olive", "Sand", "Standard", "Large", "Charcoal", "30 L", "Set of 4"];
 const LOCATIONS = ["Brooklyn", "Austin", "Portland", "Chicago"];
+// The latest Shopify order update in each daily build, shared by the queue, its age bands and the daily backlog.
+const SYNCED_AT = " 07:45:00 UTC";
+const AGE_BANDS = [
+  ["Under 1 day", 24],
+  ["1–2 days", 48],
+  ["2–3 days", 72],
+  ["3–7 days", 168],
+  ["7–30 days", 720],
+  ["30–90 days", 2160],
+  ["90+ days", Infinity],
+] as const;
+// A few records stay open for weeks, so the older age bands carry the long tail a real queue has.
+const QUEUE_DAYS = [0, 1, 2, 3, 4, 5, 9, 23, 46, 120];
 
 function inventoryPositions(store: string, today: string) {
   const random = seededRandom(`inventory|${store}|${today}`);
@@ -53,32 +67,32 @@ function arrivals(store: string, date: string) {
 
 function sampleQueue(module: "customer-service" | "fulfillment", storeId: string, today: string): string[][] {
   if (module === "fulfillment")
-    return Array.from({ length: 6 }, (_, n) => addDays(today, -n))
-      .flatMap((date, n) =>
-        sampleOrderRowsForDay(storeId, date).flatMap((order) => {
-          if (order.source_system !== "shopify" || order.order_cancelled_at || !order.order_name) return [];
-          const random = seededRandom("shipping|" + order.order_key);
-          if (random() > Math.exp(-n / 1.6)) return [];
-          const quantity = Number(order.order_cart_quantity);
-          const remaining = randomInt(random, 1, quantity);
-          return [
-            [
-              order.order_name,
-              order.order_product_titles_csv ?? "Unknown",
-              remaining < quantity ? "Partially fulfilled" : "Unfulfilled",
-              String(remaining),
-              String(n * 24 + randomInt(random, 0, 12)),
-            ],
-          ];
-        }),
-      )
-      .sort((a, b) => Number(b[4]) - Number(a[4]));
-  return Array.from({ length: 5 }, (_, n) => addDays(today, -n))
+    return QUEUE_DAYS.flatMap((n) =>
+      sampleOrderRowsForDay(storeId, addDays(today, -n)).flatMap((order) => {
+        if (order.source_system !== "shopify" || order.order_cancelled_at || !order.order_name) return [];
+        const random = seededRandom("shipping|" + order.order_key);
+        if (random() > (n <= 5 ? Math.exp(-n / 1.6) : 0.06)) return [];
+        const quantity = Number(order.order_cart_quantity);
+        const remaining = randomInt(random, 1, quantity);
+        return [
+          [
+            order.order_name,
+            order.order_product_titles_csv ?? "Unknown",
+            remaining < quantity ? "Partially fulfilled" : "Unfulfilled",
+            String(remaining),
+            String(n * 24 + randomInt(random, 0, 12)),
+            today + SYNCED_AT,
+          ],
+        ];
+      }),
+    ).sort((a, b) => Number(b[4]) - Number(a[4]));
+  return QUEUE_DAYS.map((n) => addDays(today, -n))
     .flatMap((date, n) => {
       const random = seededRandom("queue|" + storeId + date);
+      const days = QUEUE_DAYS[n] ?? 0;
       return Array.from({ length: arrivals(storeId, date) }, (_, i) => {
-        const age = n * 24 + randomInt(random, 0, 12);
-        return random() < Math.exp(-age / 26)
+        const age = days * 24 + randomInt(random, 0, 12);
+        return random() < (days <= 4 ? Math.exp(-age / 26) : 0.03)
           ? [
               `T-${date.replaceAll("-", "")}-${i + 1}`,
               "open",
@@ -92,6 +106,11 @@ function sampleQueue(module: "customer-service" | "fulfillment", storeId: string
     .sort((a, b) => Number(b[2]) - Number(a[2]));
 }
 
+// Closed tickets created in the period that their help desk never stamped with a close time.
+function closedWithoutCloseTime(storeId: string, days: string[]) {
+  return String(Math.floor(days.reduce((sum, day) => sum + arrivals(storeId, day), 0) * 0.02));
+}
+
 export function sampleCommerceRows(module: CommerceModule, filters: ReportFilters, today: string): string[][] {
   const { storeId, range } = filters;
   if (!sampleHasSource(storeId, modules[module].table)) return [];
@@ -103,21 +122,22 @@ export function sampleCommerceRows(module: CommerceModule, filters: ReportFilter
     case "fulfillment-age": {
       const shipping = module === "fulfillment-age";
       const queue = sampleQueue(shipping ? "fulfillment" : "customer-service", storeId, today);
-      const bands = ["Under 1 day", "1–2 days", "2–3 days", "3+ days"];
-      return bands.map((band, i) => [
-        band,
-        String(queue.filter((r) => Math.min(3, Math.floor(Number(r[shipping ? 4 : 2]) / 24)) === i).length),
-        String(queue.length),
-      ]);
+      const band = (hours: number) => AGE_BANDS.find(([, below]) => hours < below)?.[0];
+      return AGE_BANDS.flatMap(([label]) => {
+        const open = queue.filter((r) => band(Number(r[shipping ? 4 : 2])) === label).length;
+        return open ? [[label, String(open), String(queue.length), ...(shipping ? [today + SYNCED_AT] : [])]] : [];
+      });
     }
     case "fulfillment-history":
     case "support-history":
       return days.map((day) => {
         const queue = sampleQueue(module === "fulfillment-history" ? "fulfillment" : "customer-service", storeId, day);
-        return [day, String(queue.length), day + " 08:00:00 UTC", ...(module === "support-history" ? ["1", "1"] : [])];
+        return [day, String(queue.length), day + SYNCED_AT, ...(module === "support-history" ? ["1", "1"] : [])];
       });
-    case "closed-tickets":
-      return days.map((date) => [date, String(arrivals(storeId, addDays(date, -1)))]);
+    case "closed-tickets": {
+      const gaps = closedWithoutCloseTime(storeId, days);
+      return days.map((date) => [date, String(arrivals(storeId, addDays(date, -1))), gaps]);
+    }
     case "subscriber-movement":
       return days.map((date) => {
         const d = subscriptions(date);
@@ -136,26 +156,27 @@ export function sampleCommerceRows(module: CommerceModule, filters: ReportFilter
       const sales = new Map<string, number>();
       for (let i = 1; i <= 28; i++)
         for (const order of sampleOrderRowsForDay(storeId, addDays(today, -i))) {
-          if (order.is_order_sm_valid === "true" && order.order_product_titles_csv)
-            sales.set(
-              order.order_product_titles_csv,
-              (sales.get(order.order_product_titles_csv) ?? 0) + Number(order.order_cart_quantity),
-            );
+          if (order.is_order_sm_valid === "true" && order.order_product_titles_csv) {
+            // The sample's stock is Shopify's. Amazon ships its own, so its sales show beside cover.
+            const key = order.source_system + "|" + order.order_product_titles_csv;
+            sales.set(key, (sales.get(key) ?? 0) + Number(order.order_cart_quantity));
+          }
         }
       return PRODUCTS.map((product, i) => {
         const units = stock.filter((r) => r[1] === product).reduce((sum, r) => sum + Number(r[4]), 0);
-        const sold = sales.get(product) ?? 0;
+        const sold = sales.get("shopify|" + product) ?? 0;
         return [
           product,
-          "Variant-" + (1001 + i),
+          VARIANTS[i] ?? "SM-" + (1001 + i),
           String(units),
           String(sold),
-          sold ? ((Math.max(0, units) * 28) / sold).toFixed(1) : "No recent sales",
+          String(sales.get("amazon|" + product) ?? 0),
+          sold ? ((Math.max(0, units) * 28) / sold).toFixed(1) : "Unknown",
         ];
       }).sort(
         (a, b) =>
-          (Number.isFinite(Number(a[4])) ? Number(a[4]) : Infinity) -
-          (Number.isFinite(Number(b[4])) ? Number(b[4]) : Infinity),
+          (Number.isFinite(Number(a[5])) ? Number(a[5]) : Infinity) -
+          (Number.isFinite(Number(b[5])) ? Number(b[5]) : Infinity),
       );
     }
     case "renewal-stock": {
@@ -192,12 +213,12 @@ export function sampleCommerceRows(module: CommerceModule, filters: ReportFilter
       const price = Math.floor(activeEnds * 0.27);
       return activeEnds
         ? [
-            ["Too much product", "Everyday Tote", "Canvas", "1 month", String(surplus)],
-            ["Price", "Linen Set", "Natural", "2 months", String(price)],
+            ["Too much product", "Everyday Tote", "SM-1001", "1 month", String(surplus)],
+            ["Price", "Linen Set", "SM-1003", "2 months", String(price)],
             [
               "Reason unknown",
               "Travel Pouch",
-              "Standard",
+              "SM-1004",
               "1 month",
               String(activeEnds - surplus - price + 2 * days.length),
             ],
@@ -205,7 +226,7 @@ export function sampleCommerceRows(module: CommerceModule, filters: ReportFilter
         : [];
     }
     case "mrr-exposure":
-      return [["USD", String(subscriptions(today).active * 30), String(12 * 30), "2"]];
+      return [["USD", String(subscriptions(today).active * 30), String(12 * 30), "3", "2"]];
     case "collections": {
       if (!days.length) return [];
       const first = days.reduce((n, d) => n + subscriptions(d).starts, 0);
@@ -215,11 +236,35 @@ export function sampleCommerceRows(module: CommerceModule, filters: ReportFilter
         ["USD", "recurring", String(recurring), String(recurring * 30)],
       ];
     }
-    case "billing-queue":
+    case "billing-queue": {
+      const failures = ["Card declined", "Insufficient funds", "Expired card"];
+      const failed = Array.from({ length: 7 }, (_, i) => [
+        "Failed",
+        "CH-" + (3027 - i),
+        addDays(today, -1 - i * 4),
+        "USD",
+        String([48, 35, 70][i % 3]),
+        failures[i % 3] ?? "Unknown",
+        i < 3 ? addDays(today, 1 + i) + " 10:00 UTC" : "Unknown",
+      ]);
+      const scheduled = Array.from({ length: 30 }, (_, d) => addDays(today, d)).flatMap((due) =>
+        Array.from({ length: randomInt(seededRandom("billing|" + storeId + due), 3, 9) }, (_, i) => [
+          "Scheduled",
+          "CH-" + due.replaceAll("-", "") + "-" + (i + 1),
+          due,
+          "USD",
+          String([35, 48, 70][i % 3]),
+          "Unknown",
+          "Unknown",
+        ]),
+      );
+      // Totals count every charge in a status before each list stops at 50.
+      const totals = (list: string[][]) => [String(list.length), "USD:" + list.reduce((n, r) => n + Number(r[4]), 0)];
       return [
-        ["Failed", "CH-302", addDays(today, -1), "USD", "48", "Card declined", addDays(today, 1) + " 10:00 UTC"],
-        ["Scheduled", "CH-310", addDays(today, 2), "USD", "35", "—", "—"],
+        ...failed.map((row) => [...row, ...totals(failed)]),
+        ...scheduled.slice(0, 50).map((row) => [...row, ...totals(scheduled)]),
       ];
+    }
     case "first-renewal":
       return Array.from({ length: 8 }, (_, i) => {
         const eligible = 120 + i * 4,
@@ -236,19 +281,27 @@ export function sampleCommerceRows(module: CommerceModule, filters: ReportFilter
     case "service-quality": {
       if (!days.length) return [];
       const closed = days.reduce((sum, d) => sum + arrivals(storeId, addDays(d, -1)), 0),
-        email = Math.floor(closed * 0.65);
+        gaps = closedWithoutCloseTime(storeId, days);
       return [
-        ["Gorgias", "Care", "email", String(email), "12.3", "4.6", String(Math.floor(email * 0.24))],
-        [
+        ["Care", "email", Math.floor(closed * 0.65), 0.78, "12.3", 0.41, "4.6", 0.24],
+        ["Returns", "chat", closed - Math.floor(closed * 0.65), 0.92, "2.1", 0.63, "4.3", 0.3],
+      ].map(([team, channel, n, handled, median, oneTouch, csat, responded]) => {
+        const count = Number(n);
+        const responses = Math.floor(count * Number(responded));
+        return [
           "Gorgias",
-          "Returns",
-          "chat",
-          String(closed - email),
-          "2.1",
-          "4.3",
-          String(Math.floor((closed - email) * 0.3)),
-        ],
-      ];
+          String(team),
+          String(channel),
+          String(count),
+          String(Math.floor(count * Number(handled))),
+          String(median),
+          ((100 * Math.round(count * Number(oneTouch))) / count || 0).toFixed(1),
+          String(csat),
+          String(responses),
+          ((100 * responses) / count || 0).toFixed(1),
+          gaps,
+        ];
+      });
     }
     case "first-reply": {
       if (!days.length) return [];

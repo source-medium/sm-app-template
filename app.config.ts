@@ -23,6 +23,8 @@ import {
 
 type SourceRequirement = {
   relation: string;
+  /** The SourceMedium dataset role publishing `relation` when it is not the transformed dataset. */
+  dataset?: "experimental";
   fields?: readonly string[];
   emptyReason?: string;
   waitsForObservation?: boolean;
@@ -247,6 +249,7 @@ export const appConfig = {
           relation: "obt_subscriptions",
           fields: [
             "variant_id",
+            "sku",
             "subscription_cancelled_date",
             "cancellation_reason",
             "product_title",
@@ -371,13 +374,14 @@ export const appConfig = {
         },
         "stock-cover": {
           relation: "obt_inventory_positions",
-          fields: ["sm_product_variant_key", "product_title", ...inventoryFields],
+          fields: ["sm_product_variant_key", "product_title", "product_variant_title", "sku", ...inventoryFields],
           emptyReason: "This section needs matched stock positions and store sales for this store.",
           alsoRequires: [
             {
               relation: "obt_order_lines",
               fields: [
                 "sm_product_variant_key",
+                "source_system",
                 "order_line_quantity",
                 "is_order_sm_valid",
                 "order_processed_at_local_datetime",
@@ -399,11 +403,11 @@ export const appConfig = {
           alsoRequires: [
             {
               relation: "obt_subscriptions",
-              fields: ["subscription_id", "platform", "sm_product_variant_key", "product_title"],
+              fields: ["subscription_id", "platform", "sm_product_variant_key", "product_title", "sku"],
             },
             {
               relation: "obt_inventory_positions",
-              fields: ["sm_product_variant_key", ...inventoryFields],
+              fields: ["sm_product_variant_key", "product_variant_title", "sku", ...inventoryFields],
             },
           ],
         },
@@ -424,7 +428,9 @@ export const appConfig = {
         "service-quality": {
           relation: "obt_customer_support_tickets",
           fields: [
+            "sm_ticket_key",
             "ticket_closed_at_local_datetime",
+            "ticket_created_at_local_datetime",
             "source_system",
             "ticket_assignee_team_name",
             "ticket_communication_channel",
@@ -432,12 +438,27 @@ export const appConfig = {
             "ticket_closed_at",
             "ticket_status",
             "ticket_csat_score",
+            "is_ticket_spam",
+            "is_ticket_one_touch",
           ],
-          emptyReason: "This section needs ticket closures and survey fields for this store.",
+          emptyReason: "This section needs ticket closures, agent messages and survey fields for this store.",
+          alsoRequires: [
+            {
+              relation: "obt_customer_support_ticket_messages",
+              fields: ["sm_ticket_key", "is_message_from_agent", "is_message_public"],
+            },
+          ],
         },
         "closed-tickets": {
           relation: "obt_customer_support_tickets",
-          fields: ["ticket_closed_at_local_datetime", "sm_ticket_key"],
+          fields: [
+            "ticket_closed_at_local_datetime",
+            "ticket_created_at_local_datetime",
+            "sm_ticket_key",
+            "ticket_status",
+            "ticket_closed_at",
+            "is_ticket_spam",
+          ],
           emptyReason: "This section needs ticket close dates for this store.",
         },
         "first-reply": {
@@ -446,6 +467,7 @@ export const appConfig = {
             "sm_ticket_key",
             "ticket_created_at",
             "is_ticket_from_agent",
+            "is_ticket_spam",
             "ticket_created_at_local_datetime",
             "ticket_communication_channel",
           ],
@@ -459,7 +481,7 @@ export const appConfig = {
         },
         "service-age": {
           relation: "obt_customer_support_tickets",
-          fields: ["ticket_status", "ticket_created_at"],
+          fields: ["ticket_status", "ticket_created_at", "is_ticket_spam"],
           emptyReason: "This section needs open support tickets for this store.",
         },
         "customer-service": {
@@ -472,11 +494,12 @@ export const appConfig = {
             "ticket_created_at",
             "ticket_priority",
             "ticket_assignee_full_name",
+            "is_ticket_spam",
           ],
         },
         "ticket-arrivals": {
           relation: "obt_customer_support_tickets",
-          fields: ["ticket_created_at_local_datetime", "sm_ticket_key"],
+          fields: ["ticket_created_at_local_datetime", "sm_ticket_key", "is_ticket_spam"],
           emptyReason: "The ticket arrivals chart needs support tickets with creation dates.",
         },
       },
@@ -491,7 +514,7 @@ export const appConfig = {
       sections: {
         attribution: {
           relation: "fct_order_attribution_signals",
-          fields: ["sm_order_key", "sm_utm_final_source_priority", "sm_marketing_channel"],
+          fields: ["sm_order_key", "order_processed_at", "sm_utm_final_source_priority", "sm_marketing_channel"],
           alsoRequires: [
             {
               relation: "obt_orders",
@@ -503,6 +526,7 @@ export const appConfig = {
 
         "model-comparison": {
           relation: "obt_purchase_journeys_with_mta_models",
+          dataset: "experimental",
           fields: [
             "purchase_local_datetime",
             "dimension_value",
@@ -529,6 +553,7 @@ export const appConfig = {
             "order_product_titles_csv",
             "order_fulfillment_status",
             "fulfillable_quantity",
+            "orders_synced_at",
           ],
           emptyReason:
             "This store has no published Shopify fulfillment records yet. Fulfillment status and outstanding units come from its Shopify orders.",
@@ -547,7 +572,7 @@ export const appConfig = {
         },
         "fulfillment-age": {
           relation: "rpt_shopify_order_fulfillment",
-          fields: ["order_fulfillment_status", "fulfillable_quantity", "order_created_at"],
+          fields: ["order_fulfillment_status", "fulfillable_quantity", "order_created_at", "orders_synced_at"],
           emptyReason: "This section needs published Shopify fulfillment records for this store.",
         },
       },
