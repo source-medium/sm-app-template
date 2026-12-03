@@ -331,3 +331,5 @@ See [release evidence and remaining checks](docs/maintainers/release-readiness.m
 For a resumable local, preview and production setup, start with [the setup guide](docs/setup.md). `pnpm app:setup plan` records sign-in and live intent; `pnpm app:setup status` checks current progress. [Reconcile a reference period](docs/reconciliation.md) before treating an adapted dashboard as numerically verified.
 
 Daily backlog history starts on the first observed UTC day. Fulfillment history uses native Shopify header statuses for uncancelled, non-test orders. The current worklist also checks line eligibility. Support history uses observed open Gorgias and Richpanel tickets. A missing observation stays blank.
+
+The fulfillment, customer service and inventory worklists filter and search every open record on the server, then list the first 100 matches. An order opens in the Shopify admin (`order_admin_url`) and a ticket in its help desk (`ticket_url`). A SKU opens its stock at every location. Commerce reports group their sections by what they cover: right now, the selected period, or signup cohorts. Only the selected-period group follows the date picker.
