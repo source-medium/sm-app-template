@@ -101,11 +101,49 @@ const serverOnlyImport = {
   },
 };
 
+/** Input types the report form never takes typed text from. */
+const UNTYPED_INPUTS = new Set(["hidden", "checkbox", "radio"]);
+
+function attribute(element, name) {
+  return element.attributes.find((item) => item.type === "JSXAttribute" && item.name.name === name);
+}
+
+/**
+ * Enter in a field of the report form submits it, and its submission applies only the dates, so a
+ * typed field outside TypedFilters would drop what was typed. TypedFilters applies its own fields.
+ */
+const typedReportField = {
+  meta: {
+    type: "problem",
+    messages: {
+      wrap: "A typed field in the report form needs TypedFilters, or Enter applies only the dates and drops what was typed; wrap the field and its submit button in <TypedFilters> from @/components/patterns/typed-filters.",
+    },
+    schema: [],
+  },
+  create(context) {
+    return {
+      JSXOpeningElement(node) {
+        if (node.name.type !== "JSXIdentifier" || !["input", "Input"].includes(node.name.name)) return;
+        const form = attribute(node, "form");
+        if (form?.value?.type !== "JSXExpressionContainer" || form.value.expression.name !== "REPORT_FILTER_FORM_ID")
+          return;
+        const type = attribute(node, "type")?.value;
+        if (type?.type === "Literal" && UNTYPED_INPUTS.has(type.value)) return;
+        for (let parent = node.parent?.parent; parent; parent = parent.parent) {
+          if (parent.type === "JSXElement" && parent.openingElement.name.name === "TypedFilters") return;
+        }
+        context.report({ node, messageId: "wrap" });
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: "sm-app-template" },
   rules: {
     "no-client-locale-format": noClientLocaleFormat,
     "no-process-env": noProcessEnv,
     "server-only-import": serverOnlyImport,
+    "typed-report-field": typedReportField,
   },
 };

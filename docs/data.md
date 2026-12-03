@@ -551,12 +551,15 @@ URLs without credentials or plain same-origin sample asset paths are accepted.
 
 ## Applying report filters
 
-Every control belongs to one GET form. A choice (store, comparison, and every
-`SelectFilter`) submits the form as soon as it changes, so drafts in the other
-fields travel with it and an invalid date range still blocks with its message.
-Typed inputs (dates, search) are drafts until **Apply** (or **Search**) submits
-them. Unedited dates that roll (a `range` preset or the default) submit as that
-preset, not as dates. JS-driven selects stay non-interactive until their handlers are attached,
+Every control belongs to one GET form, which a submission before scripts load
+sends whole. Once scripts run, each control changes only its own URL keys over
+the applied report, so a draft in another field neither travels with it nor
+blocks it: a choice (store, comparison, and every `SelectFilter`) as soon as it
+changes; typed fields (a search, a month, minimums) inside `TypedFilters` with
+their own button or Enter; channel checkboxes with **Apply channels**; and the
+dates with **Apply**, which checks only the dates and shows its message for an
+invalid range. Unedited dates that roll (a `range` preset or the default) apply
+as that preset, not as dates. JS-driven selects stay non-interactive until their handlers are attached,
 while retaining their values in form submissions. Early changes cannot be lost during loading. Reports and their filters require
 JavaScript. Date preset links
 use the already applied filters. Invalid or overlong date URLs show a correction
@@ -570,9 +573,9 @@ are plain links, so they work before scripts load; the date line waits for them.
 
 Every report with its own filters uses `ReportControls`: a **Filters** button,
 styled like the date button, that names the applied scope (one `summary` entry per
-filter), above an expandable panel. Collapsed fields stay mounted and
-continue to submit with the report form. Pass `keepOpen` when the report cannot
-load until a filter is corrected. Channel checkboxes are drafts until submission;
+filter), above an expandable panel. Collapsed fields stay mounted, so drafts
+keep their place and a submission before scripts load sends them. Pass `keepOpen` when the report cannot
+load until a filter is corrected. Channel checkboxes are drafts until **Apply channels**;
 the quick selector and scope summary keep showing the applied channels, with a
 notice for unapplied changes.
 
@@ -591,8 +594,9 @@ report usable. Remove a saved view with the button beside it in the sidebar.
 `FilterBar` owns the `report-filters` GET form. `SelectFilter` and the other
 feature inputs associate with it using `REPORT_FILTER_FORM_ID`, including when
 rendered outside it or streamed later. Do not add a separate filter form or
-hidden copies of those fields. Each control contributes its current value;
-navigation and downloads use applied URL values. Filter-option loaders use
+hidden copies of those fields. Before scripts load, a submission sends every
+control's current value; afterwards each control changes only its own keys,
+and navigation and downloads use applied URL values. Filter-option loaders use
 `DataRegion timestamp={false}` because their load time is not the report's
 query time.
 

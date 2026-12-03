@@ -60,6 +60,10 @@ export default tseslint.config(
     rules: { "template/server-only-import": "error" },
   },
   {
+    files: ["src/**/*.tsx"],
+    rules: { "template/typed-report-field": "error" },
+  },
+  {
     files: ["**/*.{js,mjs}"],
     ...tseslint.configs.disableTypeChecked,
   },

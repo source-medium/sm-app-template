@@ -471,6 +471,22 @@ describe("lint rules", () => {
     valid: ['import "server-only";\nexport const x = 1;'],
     invalid: [{ code: "export const secret = 1;", errors: [{ messageId: "missing" }] }],
   });
+  tester.run("typed-report-field", template.rules["typed-report-field"], {
+    valid: [
+      "<TypedFilters><div><Input name='q' form={REPORT_FILTER_FORM_ID} /></div><Button type='submit' /></TypedFilters>",
+      "<input type='hidden' name='entity' value={entity} form={REPORT_FILTER_FORM_ID} />",
+      "<input type='checkbox' name='all' form={REPORT_FILTER_FORM_ID} />",
+      "<Input name='q' form='another-form' />",
+      "<Input name='q' />",
+    ],
+    invalid: [
+      { code: "<Input name='min_spend' form={REPORT_FILTER_FORM_ID} />", errors: [{ messageId: "wrap" }] },
+      {
+        code: "<div><input type='month' name='as_of' form={REPORT_FILTER_FORM_ID} /></div>",
+        errors: [{ messageId: "wrap" }],
+      },
+    ],
+  });
 
   it("each message names the fix", () => {
     for (const rule of Object.values(template.rules)) {
@@ -492,6 +508,7 @@ describe("lint rules", () => {
     expect((await rulesFor("src/lib/config/env.server.ts"))["template/no-process-env"]).toBeUndefined();
     expect((await rulesFor("src/lib/data/anything.server.ts"))["template/server-only-import"]).toEqual([2]);
     expect((await rulesFor("src/lib/data/anything.server.tsx"))["template/server-only-import"]).toEqual([2]);
+    expect((await rulesFor("src/features/orders/page.tsx"))["template/typed-report-field"]).toEqual([2]);
   });
 });
 
