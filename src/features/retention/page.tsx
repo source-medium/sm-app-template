@@ -7,6 +7,7 @@ import { DataRegion } from "@/components/patterns/data-region";
 import { EmptyState, ErrorState, LoadingState } from "@/components/patterns/data-states";
 import { CohortMatrix } from "@/components/patterns/cohort-matrix";
 import { SelectFilter } from "@/components/patterns/select-filter";
+import { TypedFilters } from "@/components/patterns/typed-filters";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatMonth } from "@/lib/format";
@@ -69,7 +70,7 @@ export default async function RetentionPage({ searchParams }: { searchParams: Pr
               keepOpen={Boolean(options.asOfIssue) || needsSegment}
               summary={[channelName(channel), `Through ${formatMonth(`${options.asOf}-01`)}`, metricLabel]}
             >
-              <div
+              <TypedFilters
                 role="group"
                 aria-label="Cohort observation window"
                 className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-end"
@@ -92,7 +93,7 @@ export default async function RetentionPage({ searchParams }: { searchParams: Pr
                 <Button type="submit" form={REPORT_FILTER_FORM_ID} variant="secondary">
                   Apply month
                 </Button>
-              </div>
+              </TypedFilters>
               <RetentionChannelFilter storeId={filters.storeId} asOf={options.asOf} channel={channel} />
               <AcquisitionDimensionFilter dimension={options.dimension} />
               {/* Segment options are scoped to the month, so an unusable month runs no options query either. */}

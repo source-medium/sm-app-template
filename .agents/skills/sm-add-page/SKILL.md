@@ -18,9 +18,9 @@ Follow "Add a page" in `AGENTS.md`, and `docs/removing-the-example.md` when dele
    pick one in browser checks with `chooseMeasure` from e2e/helpers.ts.
 4. Data work per the `sm-data` skill. Every SQL string that reads
    `warehouse.table(...)` keeps `sm_store_id = @store_id`; `pnpm check` fails without it.
-5. Reuse `SelectFilter` for choices; it applies on change. Other report inputs use
-   `form={REPORT_FILTER_FORM_ID}` from `lib/filters` and wait for Apply. See
-   `docs/data.md#applying-report-filters`.
+5. Reuse `SelectFilter` for choices; it applies on change. Typed inputs use
+   `form={REPORT_FILTER_FORM_ID}` from `lib/filters` inside `TypedFilters` with their
+   own submit button, which applies only them. See `docs/data.md#applying-report-filters`.
 6. Pass the feature's parsed, shareable filters as `ReportPage agentFilters`; never raw
    `searchParams`, searches, or row IDs. Shared patterns expose prompt targets automatically.
    See `docs/prompts.md` for custom targets and named omissions.

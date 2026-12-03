@@ -5,10 +5,11 @@ import { useId } from "react";
 import { Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { TypedFilters } from "./typed-filters";
 
 /**
- * A list's search as a field of the report form (`q`): the term lives in the
- * URL like every other filter, and Search applies it with the form.
+ * A list's search (`q`): the term lives in the URL like every other filter, and
+ * Search or Enter applies only the term, over the report as applied.
  */
 export function ReportSearch({
   label,
@@ -24,7 +25,7 @@ export function ReportSearch({
   const id = useId();
   return (
     // The label sits beside the field from a tablet up, so the search is one row level with the section's title.
-    <div role="search" className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
+    <TypedFilters role="search" className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
       <label htmlFor={id} className="text-sm font-medium">
         {label}
       </label>
@@ -44,6 +45,6 @@ export function ReportSearch({
           Search
         </Button>
       </div>
-    </div>
+    </TypedFilters>
   );
 }

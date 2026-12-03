@@ -47,7 +47,6 @@ const SOURCE_NAMES: Record<string, string> = {
   obt_inventory_positions: "inventory priorities",
   rpt_shopify_order_fulfillment: "fulfillment queue",
   obt_customer_support_tickets: "support queue",
-  fct_order_attribution_signals: "attribution mix",
 };
 
 const creativeAssets = {
@@ -227,7 +226,14 @@ export const PRESETS: readonly Preset[] = [
     params: { range: "last-28-days" },
     hash: "attribution",
     opens: "Published primary channels ranked by orders during the last 28 days",
-    requires: ["fct_order_attribution_signals"],
+    // Valid orders without signals count as "No signals", so the order rows are what it needs.
+    requires: [GEOGRAPHY_RELATION],
+    enhances: [
+      {
+        relation: "fct_order_attribution_signals",
+        limitation: "Orders without published attribution signals show as No signals.",
+      },
+    ],
   },
 ];
 
