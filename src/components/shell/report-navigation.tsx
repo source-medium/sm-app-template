@@ -3,10 +3,11 @@
 /**
  * How a report's controls change its URL. A control changes only its own keys
  * (`navigate`) over the applied report, so a draft in another field (typed
- * dates, unapplied channel checkboxes) never travels with it and never blocks
- * it. Links and form submissions built from the applied URL go through `go`,
- * which keeps any choice still on its way. Everything shares one transition, so
- * the report says it is updating whichever control started the change.
+ * dates, a search term, unapplied channel checkboxes) never travels with it and
+ * never blocks it; the dates' Apply is such a control too. Links built from the
+ * applied URL go through `go`, which keeps any choice still on its way.
+ * Everything shares one transition, so the report says it is updating whichever
+ * control started the change.
  *
  * Next.js writes the URL when the new page commits and drops a navigation a
  * newer one replaced, so the URL, Share and downloads always describe the data
@@ -66,8 +67,8 @@ export function changedParams(next: URLSearchParams, base: URLSearchParams): Rec
 /**
  * The report as applied: the URL, then the report form's hidden fields, which
  * name what the page applied without the URL naming it (the store it chose, the
- * measure a chart shows), as an explicit Apply submits them. A hidden field
- * that carries a draft for Apply says so with `data-draft` and is left out.
+ * measure a chart shows). A hidden field that follows a draft (the channel
+ * checkboxes) says so with `data-draft` and is left out.
  */
 function appliedParams(url: URLSearchParams): URLSearchParams {
   const applied = new URLSearchParams(url);

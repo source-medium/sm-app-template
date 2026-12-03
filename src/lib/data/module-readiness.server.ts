@@ -137,7 +137,7 @@ export const loadModuleAvailability = cache(async (storeId: string): Promise<Mod
       const covered = report.portfolio
         ? SAMPLE_STORES.some((store) => sampleHasSource(store.id, tableName(report.relation)))
         : sampleHasSource(storeId, tableName(report.relation));
-      if (!covered) markMissing(report, emptyReason(report));
+      if (!covered && !report.mayBeEmpty) markMissing(report, emptyReason(report));
     }
     return availability();
   }
@@ -245,6 +245,9 @@ export const loadModuleAvailability = cache(async (storeId: string): Promise<Mod
           ? `Required fields missing from ${report.relation}: ${missingFields.join(", ")}.`
           : `${report.subject} is not published for this store yet.`,
       );
+    } else if (report.mayBeEmpty) {
+      // Published with its fields is all it needs: its rows decide nothing, so neither evidence nor a row check applies.
+      if (!fields) unknown.push(report.href);
     } else if (report.portfolio && fields && evidence?.hasData !== true) {
       // The selected store can prove a portfolio is populated. An empty store cannot prove the whole roster is empty.
       try {

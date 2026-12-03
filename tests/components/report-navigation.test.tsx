@@ -86,7 +86,7 @@ it("opens another view without carrying this report's choices", async () => {
   expect(router.push).toHaveBeenLastCalledWith("/products?store=a", { scroll: false });
 });
 
-it("keeps what the report applied without the URL naming it, and leaves drafts for Apply", async () => {
+it("keeps what the report applied without the URL naming it, and leaves drafts behind", async () => {
   router.search = "from=2026-09-01";
   render(
     <ReportNavigationProvider>

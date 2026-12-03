@@ -5,6 +5,7 @@ import { MetricDefinition } from "@/components/patterns/metric-definition";
 import { Check, Plus } from "lucide-react";
 import { LinkPending } from "@/components/shell/pending";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   CREATIVE_FORMATS,
@@ -28,6 +29,7 @@ import { DataRegion } from "@/components/patterns/data-region";
 import { LoadingState } from "@/components/patterns/data-states";
 import { ChannelRosterFilter } from "@/components/patterns/channel-filter";
 import { SelectFilter } from "@/components/patterns/select-filter";
+import { TypedFilters } from "@/components/patterns/typed-filters";
 import { AdNameFilter } from "@/components/patterns/ad-name-filter";
 import { AdNameMatchesRegion } from "@/components/patterns/ad-name-matches";
 import { serializeAdNameFilters } from "@/lib/ad-name-filters";
@@ -215,34 +217,39 @@ export default async function CreativesPage({ searchParams }: { searchParams: Pr
               <div className="flex w-full flex-col gap-3">
                 <AdNameFilter pathname={PATHNAME} params={applied} rules={names.rules} error={names.error} />
                 <div className="flex flex-wrap items-end gap-4">
-                  <div className="flex min-w-0 flex-col gap-1.5">
-                    <label htmlFor="creative-min-spend" className="text-xs font-medium text-muted-foreground">
-                      Minimum spend
-                    </label>
-                    <Input
-                      id="creative-min-spend"
-                      name="min_spend"
-                      inputMode="decimal"
-                      defaultValue={minimumSpend ?? ""}
-                      form={REPORT_FILTER_FORM_ID}
-                      placeholder="No minimum"
-                      className="sm:w-40"
-                    />
-                  </div>
-                  <div className="flex min-w-0 flex-col gap-1.5">
-                    <label htmlFor="creative-min-conversions" className="text-xs font-medium text-muted-foreground">
-                      Minimum conversions
-                    </label>
-                    <Input
-                      id="creative-min-conversions"
-                      name="min_conversions"
-                      inputMode="decimal"
-                      defaultValue={minimumConversions ?? ""}
-                      form={REPORT_FILTER_FORM_ID}
-                      placeholder="No minimum"
-                      className="sm:w-40"
-                    />
-                  </div>
+                  <TypedFilters className="contents">
+                    <div className="flex min-w-0 flex-col gap-1.5">
+                      <label htmlFor="creative-min-spend" className="text-xs font-medium text-muted-foreground">
+                        Minimum spend
+                      </label>
+                      <Input
+                        id="creative-min-spend"
+                        name="min_spend"
+                        inputMode="decimal"
+                        defaultValue={minimumSpend ?? ""}
+                        form={REPORT_FILTER_FORM_ID}
+                        placeholder="No minimum"
+                        className="sm:w-40"
+                      />
+                    </div>
+                    <div className="flex min-w-0 flex-col gap-1.5">
+                      <label htmlFor="creative-min-conversions" className="text-xs font-medium text-muted-foreground">
+                        Minimum conversions
+                      </label>
+                      <Input
+                        id="creative-min-conversions"
+                        name="min_conversions"
+                        inputMode="decimal"
+                        defaultValue={minimumConversions ?? ""}
+                        form={REPORT_FILTER_FORM_ID}
+                        placeholder="No minimum"
+                        className="sm:w-40"
+                      />
+                    </div>
+                    <Button type="submit" form={REPORT_FILTER_FORM_ID} variant="secondary">
+                      Apply minimums
+                    </Button>
+                  </TypedFilters>
                   {!names.error && !thresholdError && (
                     <>
                       <SelectFilter
