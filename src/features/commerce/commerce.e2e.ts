@@ -184,3 +184,49 @@ test("a partial week and the stock quantity stay readable on a phone", async ({ 
   await expect(units).toBeVisible();
   expect(await units.evaluate((cell) => cell.getBoundingClientRect().right <= innerWidth)).toBe(true);
 });
+
+test("worklist filters narrow the whole open queue and clear back to it", async ({ page }) => {
+  await page.goto("/customer-service?store=sample-store-a");
+  const section = page.locator("#customer-service");
+  const queue = section.getByRole("table", { name: "Current open tickets, oldest first" });
+  await expect(queue).toBeVisible();
+  await section.getByRole("combobox", { name: "Team" }).selectOption("__none__");
+  await expect(page).toHaveURL(/team=__none__/);
+  await expect(section.getByText(/^\d+ matching open tickets?\.$/)).toBeVisible();
+  for (const team of await queue.locator('tbody td[data-mobile-label="Team"]').allTextContents())
+    expect(team).toBe("Unassigned");
+  await section.getByRole("searchbox", { name: "Find a ticket" }).fill("no such subject");
+  await section.getByRole("button", { name: "Search" }).click();
+  await expect(section.getByText("No open tickets match these filters.")).toBeVisible();
+  // The filters stay in reach on an empty result.
+  await expect(section.getByRole("combobox", { name: "Team" })).toBeVisible();
+  await section.getByRole("link", { name: "Clear filters" }).click();
+  await expect(page).not.toHaveURL(/team=|q=/);
+  await expect(queue).toBeVisible();
+});
+
+test("a SKU opens its stock at every location", async ({ page }) => {
+  await page.goto("/inventory?store=sample-store-a");
+  const section = page.locator("#inventory");
+  const sku = section.getByRole("link", { name: /^SM-\d+$/ }).first();
+  const name = await sku.innerText();
+  await sku.click();
+  await expect(section.getByText("Stock for SKU " + name + " at every location.")).toBeVisible();
+  const skus = await section.locator('tbody td[data-mobile-label="SKU"]').allTextContents();
+  expect(skus.length).toBeGreaterThan(1);
+  expect(new Set(skus)).toEqual(new Set([name]));
+  await section.getByRole("link", { name: "Show all SKUs" }).click();
+  await expect(page).not.toHaveURL(/sku=/);
+});
+
+test("subscription sections are grouped by what they cover", async ({ page }) => {
+  await page.goto("/subscriptions?store=sample-store-a");
+  const top = async (selector: string) => (await page.locator(selector).boundingBox())?.y ?? NaN;
+  const heading = (name: string) => page.getByRole("heading", { name, exact: true });
+  const position = async (name: string) => (await heading(name).boundingBox())?.y ?? NaN;
+  expect(await position("Right now")).toBeLessThan(await top("#mrr-exposure"));
+  expect(await top("#billing-queue")).toBeLessThan(await position("Selected period"));
+  expect(await position("Selected period")).toBeLessThan(await top("#subscriptions"));
+  expect(await top("#subscription-list")).toBeLessThan(await position("Signup cohorts"));
+  expect(await position("Signup cohorts")).toBeLessThan(await top("#subscriber-cohorts"));
+});

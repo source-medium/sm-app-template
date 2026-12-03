@@ -370,6 +370,9 @@ export const appConfig = {
             "inventory_location_name",
             "inventory_snapshot_at",
             "sm_inventory_position_key",
+            "inventory_quantity_on_hand",
+            "inventory_quantity_committed",
+            "inventory_quantity_incoming",
           ],
         },
         "inventory-locations": {
@@ -498,11 +501,16 @@ export const appConfig = {
           relation: "obt_customer_support_tickets",
           fields: [
             "sm_ticket_key",
+            "ticket_id",
+            "ticket_subject",
             "ticket_status",
             "ticket_created_at",
             "ticket_priority",
+            "ticket_assignee_team_name",
+            "ticket_communication_channel",
             "ticket_assignee_full_name",
             "is_ticket_spam",
+            "ticket_url",
           ],
         },
         "ticket-arrivals": {
@@ -564,6 +572,7 @@ export const appConfig = {
             "order_fulfillment_status",
             "fulfillable_quantity",
             "orders_synced_at",
+            "order_admin_url",
           ],
           emptyReason:
             "This store has no published Shopify fulfillment records yet. Fulfillment status and outstanding units come from its Shopify orders.",
