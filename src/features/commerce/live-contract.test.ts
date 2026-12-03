@@ -2,7 +2,8 @@ import { assert, expect, it } from "vitest";
 import { appConfig } from "@/app.config";
 import { documentedIn, goLive, isExperimentalLookup, rowsResponse } from "../../../tests/helpers/live";
 import { modules, type CommerceModule } from "./modules";
-import { getCommerceRows } from "./queries";
+import { getCommerceRows, getWorklistOptions } from "./queries";
+import { NO_VALUE, NO_WORKLIST_FILTERS } from "./worklist-filters";
 
 /** Where the fake data dictionary documents the experimental models: a name no transformed dataset predicts. */
 const EXPERIMENTAL = "journeys_lane_b";
@@ -59,5 +60,30 @@ it("reports the experimental section as not published when the dictionary docume
       getCommerceRows("model-comparison", filters, "America/New_York", filters.range.to),
     ).rejects.toMatchObject({ kind: "not_found", title: "First-touch and last-touch attribution is not published" });
     expect(fake.submitted().map((query) => query.labels.sm_query)).toEqual(["experimental_dataset"]);
+  }
+});
+
+it("binds worklist filters as parameters and scopes the roster reads to the store", async () => {
+  const fake = await goLive({ submit: () => rowsResponse([], []) });
+  const filters = { storeId: "shop & branch", range: { from: "2026-10-01", to: "2026-10-28" } };
+  const typed = "'; DROP TABLE x; --";
+  await getCommerceRows("customer-service", filters, "America/New_York", filters.range.to, {
+    ...NO_WORKLIST_FILTERS,
+    team: typed,
+    channel: NO_VALUE,
+    search: typed,
+  });
+  const [worklist] = fake.submitted();
+  assert.isDefined(worklist);
+  expect(worklist.query).not.toContain(typed);
+  expect(worklist.query).toContain("NULLIF(TRIM(ticket_communication_channel), '') IS NULL");
+  expect(worklist.queryParameters.map((param) => param.name).sort()).toEqual(["search", "store_id", "team"]);
+  for (const list of ["customer-service", "inventory"] as const)
+    await getWorklistOptions(list, filters, filters.range.to);
+  const rosters = fake.submitted().slice(1);
+  expect(rosters).toHaveLength(2);
+  for (const query of rosters) {
+    expect(query.query).toContain("sm_store_id = @store_id");
+    expect(query.queryParameters.map((param) => param.name)).toEqual(["store_id"]);
   }
 });

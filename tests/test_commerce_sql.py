@@ -44,7 +44,7 @@ STATEMENTS = emit_statements()
 # Every column the sections read, per relation; tests insert only the columns a case needs.
 TABLES = {
     "sm_transformed_v2.obt_customer_support_tickets": """sm_store_id VARCHAR, sm_ticket_key VARCHAR,
-        source_system VARCHAR, ticket_status VARCHAR, is_ticket_spam BOOLEAN, is_ticket_one_touch BOOLEAN,
+        ticket_id VARCHAR, ticket_subject VARCHAR, ticket_url VARCHAR, source_system VARCHAR, ticket_status VARCHAR, is_ticket_spam BOOLEAN, is_ticket_one_touch BOOLEAN,
         is_ticket_from_agent BOOLEAN, ticket_created_at TIMESTAMPTZ, ticket_closed_at TIMESTAMPTZ,
         ticket_created_at_local_datetime TIMESTAMP, ticket_closed_at_local_datetime TIMESTAMP,
         ticket_assignee_team_name VARCHAR, ticket_assignee_full_name VARCHAR, ticket_priority VARCHAR,
@@ -58,7 +58,8 @@ TABLES = {
     "sm_transformed_v2.rpt_shopify_order_fulfillment": """sm_store_id VARCHAR, order_id VARCHAR,
         order_name VARCHAR, order_product_titles_csv VARCHAR, order_fulfillment_status VARCHAR,
         fulfillable_quantity BIGINT, order_created_at TIMESTAMPTZ, orders_synced_at TIMESTAMPTZ,
-        first_fulfilled_at TIMESTAMPTZ, first_in_transit_at TIMESTAMPTZ, first_delivered_at TIMESTAMPTZ""",
+        first_fulfilled_at TIMESTAMPTZ, first_in_transit_at TIMESTAMPTZ, first_delivered_at TIMESTAMPTZ,
+        order_admin_url VARCHAR""",
     "sm_transformed_v2.obt_subscription_charges": """sm_store_id VARCHAR, charge_id VARCHAR,
         subscriber_id VARCHAR, charge_sequence VARCHAR, charge_status VARCHAR, is_failed BOOLEAN,
         is_settled_charge BOOLEAN, charge_amount DECIMAL(18,2), charge_net_amount DECIMAL(18,2),
@@ -83,7 +84,8 @@ TABLES = {
     "sm_transformed_v2.obt_inventory_positions": """sm_store_id VARCHAR, sm_inventory_position_key VARCHAR,
         sm_product_variant_key VARCHAR, source_system VARCHAR, sku VARCHAR, product_title VARCHAR,
         product_variant_title VARCHAR, inventory_location_name VARCHAR, inventory_location_type VARCHAR,
-        inventory_quantity_available BIGINT, is_inventory_default_total_eligible BOOLEAN,
+        inventory_quantity_available BIGINT, inventory_quantity_on_hand BIGINT, inventory_quantity_committed BIGINT,
+        inventory_quantity_incoming BIGINT, is_inventory_default_total_eligible BOOLEAN,
         is_inventory_quantity_eligible BOOLEAN, inventory_snapshot_at TIMESTAMPTZ""",
     "sm_transformed_v2.obt_order_lines": """sm_store_id VARCHAR, sm_product_variant_key VARCHAR,
         source_system VARCHAR, order_line_quantity DECIMAL(18,2), is_order_sm_valid BOOLEAN,
@@ -99,6 +101,9 @@ TABLES = {
         last_touch_conversion_impact STRUCT(marketing_channel BIGINT)""",
 }
 SECONDS = {"SECOND": 1, "MINUTE": 60, "HOUR": 3600}
+# Values for the worklist filters a filtered statement binds, unless a test names its own.
+FILTER_DEFAULTS = dict(status="none", age_from=0, age_below=0, search="none", priority="none", team="none",
+                       channel="none", location="none", sku="none")
 
 
 def duckdb_sql(key, params):
@@ -112,8 +117,9 @@ def duckdb_sql(key, params):
             return node
         if isinstance(node, exp.Parameter):
             value = params[node.name]
-            return exp.cast(exp.Literal.string(value.isoformat()), "DATE") if isinstance(value, date) \
-                else exp.Literal.string(value)
+            if isinstance(value, date):
+                return exp.cast(exp.Literal.string(value.isoformat()), "DATE")
+            return exp.Literal.number(value) if isinstance(value, int) else exp.Literal.string(value)
         if isinstance(node, exp.CurrentTimestamp):
             return exp.cast(exp.Literal.string(NOW.isoformat()), "TIMESTAMPTZ")
         return node
@@ -165,7 +171,7 @@ class CommerceSql(unittest.TestCase):
                             list(row.values()))
 
     def query(self, key, **params):
-        values = {"store_id": "a", "zone": "America/New_York", **PERIOD, **params}
+        values = {"store_id": "a", "zone": "America/New_York", **PERIOD, **FILTER_DEFAULTS, **params}
         result = self.db.execute(duckdb_sql(key, values))
         return [dict(zip([column[0] for column in result.description], row)) for row in result.fetchall()]
 
@@ -190,12 +196,12 @@ class CommerceSql(unittest.TestCase):
                  ticket_closed_at=datetime(2026, 11, 10, 15, tzinfo=timezone.utc),
                  ticket_closed_at_local_datetime=datetime(2026, 11, 10, 10)),
         ]
-        self.insert("obt_customer_support_tickets", tickets)
+        self.insert("obt_customer_support_tickets", [dict(ticket, ticket_id=ticket["sm_ticket_key"]) for ticket in tickets])
         self.insert("obt_customer_support_ticket_messages", [dict(sm_ticket_key="closed spam", is_message_from_agent=True,
                     is_message_public=True, message_sent_at=datetime(2026, 11, 10, 14, 30, tzinfo=timezone.utc))])
         self.assertEqual([(r["age_band"], r["queue_records"], r["backlog_total"]) for r in self.query("service-age")],
                          [("1–2 days", 1, 2), ("7–30 days", 1, 2)])
-        self.assertEqual([r["sm_ticket_key"] for r in self.query("customer-service")], ["open unflagged", "open"])
+        self.assertEqual([r["ticket_id"] for r in self.query("customer-service")], ["open unflagged", "open"])
         self.assertEqual([(r["day"], r["tickets_received"]) for r in self.query("ticket-arrivals")], [(date(2026, 11, 10), 1)])
         self.assertEqual([(r["channel"], r["opened_count"]) for r in self.query("first-reply")], [("Unknown", 1)])
         self.assertEqual(self.query("closed-tickets"), [])
@@ -260,6 +266,10 @@ class CommerceSql(unittest.TestCase):
         self.assertEqual({(b["backlog_total"], b["synced_utc"]) for b in bands}, {(8, "2026-12-01 14:40:00+00")})
         queue = self.query("fulfillment")
         self.assertEqual([r["order_reference"] for r in queue], ["#3000", "#1000", "#200", "#100", "#50", "#30", "#1", "#-2"])
+        self.assertEqual({r["matching_records"] for r in queue}, {8})
+        # The worklist's age filter uses the chart's bands, so a band's count is the list it filters to.
+        self.assertEqual([r["order_reference"] for r in self.query("fulfillment|oldest-band", age_from=2160)], ["#3000"])
+        self.assertEqual([r["order_reference"] for r in self.query("fulfillment|age-unknown")], ["#-2"])
         self.assertEqual({r["synced_utc"] for r in queue}, {"2026-12-01 14:40:00+00"})
 
     def test_billing_queue_lists_each_state_with_totals_before_its_limit(self):
@@ -396,6 +406,69 @@ class CommerceSql(unittest.TestCase):
                  charge_currency_code="USD", charge_process_date=date(2026, 11, 3)) for key, net in [("paid", 30), ("free", 0), ("refunded", 0)]])
         self.assertEqual(self.query("collections"), [
             {"currency": "USD", "billing_type": "recurring", "settlements": 1, "collected": Decimal("30.00")}])
+
+    def test_worklist_filters_reach_every_open_record(self):
+        # 150 open orders: the filters narrow all of them on the server, not the 100 the list shows.
+        # Order #10nn is nn hours old, so the oldest is #1149; every third one is partially fulfilled.
+        self.insert("rpt_shopify_order_fulfillment", [
+            dict(order_id=str(1000 + n), order_name=f"#{1000 + n}", fulfillable_quantity=1,
+                 order_fulfillment_status="partial" if n % 3 == 0 else "unfulfilled",
+                 order_created_at=NOW - timedelta(hours=n, minutes=30), orders_synced_at=NOW,
+                 order_admin_url=f"https://admin.shopify.com/store/demo/orders/{1000 + n}") for n in range(150)])
+        everything = self.query("fulfillment")
+        self.assertEqual((len(everything), everything[0]["matching_records"]), (100, 150))
+        self.assertEqual(everything[0]["order_admin_url"], "https://admin.shopify.com/store/demo/orders/1149")
+        # Partial and 24 to 48 hours old: #1024, #1027 … #1045. A name search keeps those starting #104.
+        band = dict(status="partial", age_from=24, age_below=48)
+        self.assertEqual({r["matching_records"] for r in self.query("fulfillment|filtered", **band, search="10")}, {8})
+        matched = self.query("fulfillment|filtered", **band, search="104")
+        self.assertEqual([(r["order_reference"], r["matching_records"]) for r in matched], [("#1045", 2), ("#1042", 2)])
+        self.assertEqual([r["order_reference"] for r in self.query("fulfillment|filtered", **band, search="1042")],
+                         ["#1042"])
+
+    def test_ticket_filters_match_missing_values_and_search_subjects(self):
+        base = dict(ticket_status="open", is_ticket_spam=False, ticket_communication_channel="email",
+                    ticket_priority="high", ticket_created_at=NOW - timedelta(hours=5))
+        self.insert("obt_customer_support_tickets", [
+            dict(base, sm_ticket_key="a", ticket_id="11", ticket_subject="Refund for order", ticket_assignee_team_name=None,
+                 ticket_url="https://acme.gorgias.com/app/ticket/11"),
+            dict(base, sm_ticket_key="b", ticket_id="12", ticket_subject="Refund please", ticket_assignee_team_name="  "),
+            dict(base, sm_ticket_key="c", ticket_id="13", ticket_subject="Refund", ticket_assignee_team_name="Returns"),
+            dict(base, sm_ticket_key="d", ticket_id="14", ticket_subject="Where is it?", ticket_assignee_team_name=None),
+            dict(base, sm_ticket_key="e", ticket_id="15", ticket_subject="Refund", ticket_assignee_team_name=None,
+                 ticket_priority="normal"),
+            dict(base, sm_ticket_key="f", ticket_id="16", ticket_subject="Refund", ticket_assignee_team_name=None,
+                 is_ticket_spam=True),
+        ])
+        queue = self.query("customer-service")
+        self.assertEqual([(r["ticket_id"], r["team"]) for r in queue][:3], [("11", None), ("12", None), ("13", "Returns")])
+        self.assertEqual(queue[0]["ticket_url"], "https://acme.gorgias.com/app/ticket/11")
+        matched = self.query("customer-service|filtered", priority="high", channel="email", search="refund")
+        self.assertEqual([(r["ticket_id"], r["subject"], r["matching_records"]) for r in matched],
+                         [("11", "Refund for order", 2), ("12", "Refund please", 2)])
+        options = {(r["roster"], r["option_value"]): r["records"] for r in self.query("customer-service|options")}
+        self.assertEqual(options[("team", None)], 4)
+        self.assertEqual(options[("team", "Returns")], 1)
+        self.assertEqual(options[("priority", "high")], 4)
+
+    def test_inventory_drilldown_lists_one_sku_everywhere(self):
+        position = dict(source_system="shopify", inventory_location_type="warehouse", is_inventory_default_total_eligible=True,
+                        is_inventory_quantity_eligible=True, product_title="Everyday Tote")
+        self.insert("obt_inventory_positions", [
+            dict(position, sm_inventory_position_key="1", sku="SKU-1", inventory_location_name=None,
+                 inventory_quantity_available=3, inventory_quantity_on_hand=5, inventory_quantity_committed=2),
+            dict(position, sm_inventory_position_key="2", sku="SKU-1", inventory_location_name="Austin",
+                 inventory_quantity_available=0),
+            dict(position, sm_inventory_position_key="3", sku="SKU-2", inventory_location_name=None,
+                 inventory_quantity_available=1),
+        ])
+        rows = self.query("inventory")
+        self.assertEqual([(r["sku"], r["matching_records"]) for r in rows], [("SKU-1", 3), ("SKU-2", 3), ("SKU-1", 3)])
+        matched = self.query("inventory|filtered", sku="SKU-1", search="tote")
+        self.assertEqual([(r["inventory_quantity_available"], r["inventory_quantity_on_hand"],
+                           r["inventory_quantity_committed"]) for r in matched], [(3, 5, 2)])
+        options = {(r["roster"], r["option_value"]): r["records"] for r in self.query("inventory|options")}
+        self.assertEqual(options, {("location", None): 2, ("location", "Austin"): 1})
 
 
 if __name__ == "__main__":

@@ -19,7 +19,7 @@ import {
   type CellContext,
   type SortingState,
 } from "@tanstack/react-table";
-import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ExternalLink } from "lucide-react";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -43,6 +43,8 @@ export type DataTableCell = {
   tone?: ChangeTone;
   sort?: string | number | bigint | null;
   href?: string;
+  /** `href` is a page in another system, such as a help desk: it opens in a new tab. */
+  external?: boolean;
   leading?: React.ReactNode;
   /** An independent action below the cell value, outside its primary link. */
   secondary?: React.ReactNode;
@@ -64,18 +66,29 @@ function DataCell({ row, column }: CellContext<DataTableRow, unknown>) {
   ) : (
     cell.display
   );
-  const primary = cell.href ? (
-    <Link
-      prefetch={false}
-      href={cell.href}
-      scroll={false}
-      className={cn("font-medium text-primary underline-offset-4 hover:underline", cell.leading && "block")}
-    >
-      {content}
-    </Link>
-  ) : (
-    content
-  );
+  const primary =
+    cell.external && cell.href ? (
+      <a
+        href={cell.href}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex items-center gap-1 font-medium text-primary underline-offset-4 hover:underline"
+      >
+        {content}
+        <ExternalLink aria-hidden className="size-3.5 shrink-0" />
+      </a>
+    ) : cell.href ? (
+      <Link
+        prefetch={false}
+        href={cell.href}
+        scroll={false}
+        className={cn("font-medium text-primary underline-offset-4 hover:underline", cell.leading && "block")}
+      >
+        {content}
+      </Link>
+    ) : (
+      content
+    );
   return cell.secondary ? (
     <div className="flex flex-col items-start gap-1">
       {primary}

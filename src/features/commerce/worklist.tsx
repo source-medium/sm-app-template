@@ -45,11 +45,15 @@ const descriptions: Partial<Record<CommerceModule, string>> = {
   "support-history": "Open tickets as of each help desk's latest update in each day's snapshot.",
   "shipping-speed":
     "Orders created in the selected period. First shipment measures order creation to the first observed successful fulfillment. Transit measures that shipment’s observed dispatch to delivery. Counts show timing coverage.",
-  "fulfillment-age": "Every open record is included in the counts. The worklist below shows the oldest 100.",
-  "service-age": "Every open ticket except spam is included in the counts. The worklist below shows the oldest 100.",
-  fulfillment: "Up to 100 outstanding Shopify orders, oldest first. Age runs from order creation.",
-  "customer-service": "Shows up to 100 open tickets, excluding spam. Age runs from ticket creation.",
-  inventory: "Up to 100 eligible stock positions by source and location, lowest available quantity first.",
+  "fulfillment-age": "Every open record is included in the counts. Filter the worklist below to find any of them.",
+  "service-age":
+    "Every open ticket except spam is included in the counts. Filter the worklist below to find any of them.",
+  fulfillment:
+    "Outstanding Shopify orders, oldest first, 100 at a time. Age runs from order creation. Filters and search apply to every open order, not only the 100 shown.",
+  "customer-service":
+    "Open tickets except spam, oldest first, 100 at a time. Age runs from ticket creation. Filters and search apply to every open ticket, not only the 100 shown.",
+  inventory:
+    "Eligible stock positions by source and location, lowest available quantity first, 100 at a time. Select a SKU to see its stock at every location. On hand, committed and incoming are blank where the source does not report them.",
   "subscription-list": "Up to 100 subscriptions created in the selected period, newest first.",
   attribution: "Every valid order counts once, including orders with missing or conflicting evidence.",
 };
@@ -71,6 +75,9 @@ const quantityColumns = new Set([
   "Days of cover",
   "Potential shortfall",
   "Units due",
+  "On hand",
+  "Committed",
+  "Incoming",
   "Cohort size",
   "Subscriptions ended",
   "Excluded bundle components",
@@ -101,14 +108,43 @@ const quantityColumns = new Set([
 ]);
 // Rounded to one decimal in SQL, so they print one.
 const oneDecimalColumns = new Set(["Days of cover", "Renewal (%)", "One-touch (%)", "CSAT response rate (%)"]);
-const categoryColumns = new Set(["Billing type", "Billing status", "Channel", "Status"]);
+const categoryColumns = new Set(["Billing type", "Billing status", "Channel", "Status", "Priority"]);
+// Quantities a source may not report: blank rather than unknown.
+const reportedColumns = new Set(["On hand", "Committed", "Incoming"]);
 // One value for the whole section, shown once above the table rather than in every row.
 const summaryColumns = new Set([
   "Charges in status",
   "Amount due in status",
   "Closed without close time",
   "Shopify updates through (UTC)",
+  "Matching records",
 ]);
+/** A record's page in its source system, linked from the column that names the record. */
+const recordLinks: Partial<Record<CommerceModule, { column: string; opens: string }>> = {
+  fulfillment: { column: "Shopify admin link", opens: "Order" },
+  "customer-service": { column: "Help desk link", opens: "Ticket" },
+};
+const matchingNouns: Partial<Record<CommerceModule, [one: string, many: string, first: string]>> = {
+  fulfillment: ["open order", "open orders", "oldest"],
+  "customer-service": ["open ticket", "open tickets", "oldest"],
+  inventory: ["stock position", "stock positions", "lowest"],
+};
+/** Only a web page opens from a link; any other value stays text. */
+const webPage = (raw: string | undefined) => (raw && /^https:\/\/\S+$/.test(raw) ? raw : undefined);
+
+/** How many records match the worklist's filters, and how many of them the page lists. */
+export function matchingRecords(section: CommerceModule, rows: string[][], filtered: boolean) {
+  const nouns = matchingNouns[section];
+  const index = (modules[section].headers as readonly string[]).indexOf("Matching records");
+  const raw = rows[0]?.[index];
+  if (!nouns || !raw || !/^\d+$/.test(raw)) return undefined;
+  const [one, many, first] = nouns;
+  const total = BigInt(raw);
+  const noun = total === 1n ? one : many;
+  if (BigInt(rows.length) < total)
+    return `Showing the ${first} ${formatCount(rows.length)} of ${formatCount(total)} ${filtered ? "matching " : ""}${noun}.`;
+  return filtered ? `${formatCount(total)} matching ${noun}.` : undefined;
+}
 
 /** "Includes Shopify updates through …" for a current-state count, from the store's latest synced order. */
 export function shopifyUpdatesThrough(raw: string | undefined) {
@@ -146,10 +182,31 @@ function billingTotals(rows: string[][]) {
     return [parts.join(" · ")];
   });
 }
-export function CommerceWorklist({ section, rows }: { section: CommerceModule; rows: string[][] }) {
+/** A section's one-sentence summary, the first sentence of its description. */
+export function worklistSummary(section: CommerceModule) {
+  return (descriptions[section] ?? "").split(/(?<=\.) /)[0] ?? "";
+}
+
+export function CommerceWorklist({
+  section,
+  rows,
+  filtered = false,
+  skuHref,
+  header = true,
+}: {
+  section: CommerceModule;
+  rows: string[][];
+  /** The worklist's own filters narrowed these rows. */
+  filtered?: boolean;
+  /** The inventory drilldown: the report showing one SKU's stock at every location. */
+  skuHref?: (sku: string) => string;
+  /** False when the page shows the heading and summary above the worklist's filters. */
+  header?: boolean;
+}) {
   const { heading, headers } = modules[section];
   const labels: readonly string[] = headers;
   const [summary, ...method] = (descriptions[section] ?? "").split(/(?<=\.) /);
+  const link = recordLinks[section];
   const columns: DataTableColumn[] = headers.map((header) => ({
     key: header,
     header,
@@ -194,10 +251,21 @@ export function CommerceWorklist({ section, rows }: { section: CommerceModule; r
       } else if (header.endsWith("(UTC)")) {
         display = formatUtcObservation(raw);
       } else if (categoryColumns.has(header)) display = formatLabel(raw);
+      if (reportedColumns.has(header) && raw === "Unknown") display = EMPTY_VALUE;
+      if ((header === "Team" || header === "Assignee") && section === "customer-service" && raw === "Unknown")
+        display = "Unassigned";
+      const href =
+        link?.opens === header
+          ? webPage(row[labels.indexOf(link.column)])
+          : header === "SKU" && skuHref && raw !== "Unknown"
+            ? skuHref(raw)
+            : undefined;
       cells[header] = {
         display,
         sort: numeric ? (value ?? (decimal ? Number(raw) : null)) : raw,
         tone: header === "Available units" && value !== null && value <= 0n ? "bad" : undefined,
+        href,
+        external: href !== undefined && link?.opens === header,
       };
     });
     if (section === "attribution") {
@@ -222,7 +290,7 @@ export function CommerceWorklist({ section, rows }: { section: CommerceModule; r
   const leadingColumns: Partial<Record<CommerceModule, string[]>> = {
     inventory: ["Product", "Location", "Available units", "SKU"],
     fulfillment: ["Order", "Waiting time"],
-    "customer-service": ["Ticket", "Waiting time"],
+    "customer-service": ["Ticket", "Subject", "Waiting time"],
     "cohort-value": ["Signup month", "90-day net revenue per subscriber", "Currency"],
     "stock-cover": ["Product", "Variant", "Days of cover", "Available units"],
     "renewal-stock": ["Product", "Variant", "Potential shortfall", "Units due", "Available units"],
@@ -248,24 +316,31 @@ export function CommerceWorklist({ section, rows }: { section: CommerceModule; r
     section === "billing-queue"
       ? billingTotals(rows)
       : [
+          matchingRecords(section, rows, filtered),
           shopifyUpdatesThrough(rows[0]?.[labels.indexOf("Shopify updates through (UTC)")]),
           closedWithoutCloseTime(rows[0]?.[labels.indexOf("Closed without close time")]),
         ].filter((note) => note !== undefined);
+  const status = labels.indexOf("Status");
   const visibleColumns = ordered.filter(
     (column) =>
       !summaryColumns.has(column.key) &&
+      column.key !== link?.column &&
       !(sameSnapshot && column.key === "Snapshot (UTC)") &&
       !(
         section === "customer-service" &&
         column.key === "Status" &&
-        rows.every((row) => row[1]?.toLowerCase() === "open")
+        rows.every((row) => row[status]?.toLowerCase() === "open")
       ),
   );
   return (
     <div className="min-w-0 space-y-3">
       <div>
-        <h2 className="text-lg font-semibold">{heading}</h2>
-        <p className="mt-1 text-sm text-muted-foreground">{summary}</p>
+        {header && (
+          <>
+            <h2 className="text-lg font-semibold">{heading}</h2>
+            <p className="mt-1 text-sm text-muted-foreground">{summary}</p>
+          </>
+        )}
         {notes.map((note) => (
           <p key={note} className="mt-1 text-sm font-medium">
             {note}

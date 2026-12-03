@@ -18,6 +18,7 @@ export const modules = {
     heading: "Subscriber retention by signup month",
     table: "rpt_subscription_signup_cohort_retention",
     date: "",
+    scope: "cohorts",
     headers: [
       "Signup month",
       "Cohort size",
@@ -77,6 +78,7 @@ export const modules = {
     heading: "First paid renewal within 90 days",
     table: "obt_subscription_charges",
     date: "",
+    scope: "cohorts",
     headers: ["First payment month", "Eligible subscribers", "Paid renewal within 90 days", "Renewal (%)"],
   },
   "cohort-value": {
@@ -84,6 +86,7 @@ export const modules = {
     heading: "Collected value per acquired subscriber",
     table: "obt_subscription_charges",
     date: "",
+    scope: "cohorts",
     headers: ["Signup month", "Currency", "Cohort size", "90-day net revenue per subscriber"],
   },
   "stock-cover": {
@@ -230,6 +233,8 @@ export const modules = {
       "Units fulfillable",
       "Waiting time",
       "Shopify updates through (UTC)",
+      "Matching records",
+      "Shopify admin link",
     ],
   },
   "inventory-locations": {
@@ -251,14 +256,35 @@ export const modules = {
     heading: "Lowest available stock by item and location",
     table: "obt_inventory_positions",
     date: "",
-    headers: ["SKU", "Product", "Location", "Snapshot (UTC)", "Available units"],
+    headers: [
+      "SKU",
+      "Product",
+      "Location",
+      "Snapshot (UTC)",
+      "Available units",
+      "On hand",
+      "Committed",
+      "Incoming",
+      "Matching records",
+    ],
   },
   "customer-service": {
     title: "Customer service",
     heading: "Current open tickets, oldest first",
     table: "obt_customer_support_tickets",
     date: "",
-    headers: ["Ticket", "Status", "Waiting time", "Priority", "Assignee"],
+    headers: [
+      "Ticket",
+      "Subject",
+      "Status",
+      "Waiting time",
+      "Priority",
+      "Team",
+      "Channel",
+      "Assignee",
+      "Matching records",
+      "Help desk link",
+    ],
   },
   attribution: {
     title: "Attribution",
@@ -269,6 +295,17 @@ export const modules = {
   },
 } as const;
 export type CommerceModule = keyof typeof modules;
+
+/**
+ * What a section's records cover: the selected dates (a module with a `date`), the current
+ * state, or completed signup cohorts. Neither of the last two follows the date picker.
+ */
+export type SectionScope = "period" | "current" | "cohorts";
+export function sectionScope(key: CommerceModule): SectionScope {
+  const section = modules[key];
+  if (section.date) return "period";
+  return "scope" in section ? section.scope : "current";
+}
 
 /** Whole hours since creation, displayed consistently in the queue and its headline. */
 export function waitingTime(hours: bigint | null): string {

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { cache, Suspense } from "react";
 import { AnchoredReportBody } from "@/components/patterns/anchored-report-body";
 import { ReportPage } from "@/components/shell/report-page";
@@ -5,10 +6,20 @@ import { LoadingState } from "@/components/patterns/data-states";
 import { DataRegion } from "@/components/patterns/data-region";
 import { SectionBoundary } from "@/components/patterns/section-boundary";
 import { SectionHeader } from "@/components/patterns/section-header";
-import { CommerceWorklist } from "./worklist";
-import type { ReportFilters, SearchParams } from "@/lib/filters";
-import { modules, type CommerceModule } from "./modules";
+import { CommerceWorklist, worklistSummary } from "./worklist";
+import { withParams, type ReportFilters, type SearchParams } from "@/lib/filters";
+import { modules, sectionScope, type CommerceModule, type SectionScope } from "./modules";
 import { getCommerceRows } from "./queries";
+import { WorklistControls } from "./worklist-controls";
+import {
+  clearWorklistFilters,
+  hasWorklistFilters,
+  isWorklist,
+  NO_WORKLIST_FILTERS,
+  parseWorklistFilters,
+  WORKLIST_PARAMS,
+  type WorklistFilters,
+} from "./worklist-filters";
 
 import { CommerceVisuals } from "./visuals";
 const sections = {
@@ -24,7 +35,7 @@ const sections = {
     "cohort-value",
     "subscription-list",
   ],
-  inventory: ["inventory-totals", "inventory", "inventory-locations", "stock-cover", "renewal-stock"],
+  inventory: ["inventory-totals", "inventory-locations", "inventory", "stock-cover", "renewal-stock"],
   "customer-service": [
     "service-age",
     "customer-service",
@@ -38,41 +49,74 @@ const sections = {
   attribution: ["attribution", "model-comparison"],
 } as const satisfies Record<string, readonly CommerceModule[]>;
 /**
- * Reports that lead with live work. Their sections without a `date` (modules.ts) read the
- * current state, which the date range does not filter, so they come first, under their own heading.
+ * Sections grouped by what their records cover (modules.ts sectionScope): the current state
+ * first, then the selected dates, then completed signup cohorts. A report whose sections
+ * share one scope shows no group headings.
  */
-const currentFirst: ReadonlySet<keyof typeof sections> = new Set(["fulfillment", "customer-service"]);
-/** One read per section and request, shared by the section and the report's whole-module empty check. */
+const scopeGroups: readonly { scope: SectionScope; title: string; caption: (module: string) => string }[] = [
+  {
+    scope: "current",
+    title: "Right now",
+    caption: (module) =>
+      (module === "subscriptions" ? "Current run rate and billing." : "The current queue.") +
+      " The selected dates do not filter these sections.",
+  },
+  { scope: "period", title: "Selected period", caption: () => "These sections follow the selected dates." },
+  {
+    scope: "cohorts",
+    title: "Signup cohorts",
+    caption: () => "Signup months old enough to measure. They change as cohorts mature, whatever dates are selected.",
+  },
+];
+/** One read per section, request and worklist filters, shared by the section and the report's whole-module empty check. */
 const sectionRows = cache(
-  (key: CommerceModule, storeId: string, from: string, to: string, timeZone: string, today: string) =>
-    getCommerceRows(key, { storeId, range: { from, to } }, timeZone, today),
+  (key: CommerceModule, storeId: string, from: string, to: string, timeZone: string, today: string, worklist: string) =>
+    getCommerceRows(key, { storeId, range: { from, to } }, timeZone, today, JSON.parse(worklist) as WorklistFilters),
 );
 /** A section's relation as `warehouse.table()` and the dictionary take it, naming any dataset it declares. */
 const relationOf = (key: CommerceModule) => {
   const section = modules[key];
   return "dataset" in section ? section.dataset + "." + section.table : section.table;
 };
-const rowsFor = (key: CommerceModule, { storeId, range }: ReportFilters, timeZone: string, today: string) =>
-  sectionRows(key, storeId, range.from, range.to, timeZone, today);
+const rowsFor = (
+  key: CommerceModule,
+  { storeId, range }: ReportFilters,
+  timeZone: string,
+  today: string,
+  worklist: WorklistFilters = NO_WORKLIST_FILTERS,
+) => sectionRows(key, storeId, range.from, range.to, timeZone, today, JSON.stringify(worklist));
 const descriptions = {
-  subscriptions: "Track active subscriptions, new starts and cancellations across the selected dates.",
+  subscriptions:
+    "Watch the current run rate and billing, the selected period's subscription activity, and how signup cohorts retain.",
   inventory: "Find the locations carrying stock and the items that have run out.",
   "customer-service": "Triage the current open queue, then compare ticket arrivals across the selected dates.",
   attribution: "Measure attribution coverage across all valid orders and compare published channel credit.",
   fulfillment:
     "Triage the current Shopify backlog, then review daily observations and shipping times for the selected dates.",
 };
+const emptyWhenFiltered = {
+  fulfillment: "No open orders match these filters.",
+  "customer-service": "No open tickets match these filters.",
+  inventory: "No eligible stock positions match these filters.",
+};
 export function CommercePage({ module, params }: { module: keyof typeof sections; params: SearchParams }) {
   const report = modules[module];
   const panels: readonly CommerceModule[] = sections[module];
+  const pathname = `/${module}`;
+  // The report's own worklist, if it has one, reads its filters from the URL; no other section does.
+  const worklist = isWorklist(module) ? module : null;
+  const applied = worklist ? parseWorklistFilters(worklist, params) : NO_WORKLIST_FILTERS;
+  const filtered = hasWorklistFilters(applied);
+  const worklistOf = (key: CommerceModule) => (key === worklist ? applied : NO_WORKLIST_FILTERS);
   const anchors =
     module === "subscriptions"
       ? {
-          subscriptions: "Balances",
-          "subscriber-cohorts": "Retention",
-          "cancel-reasons": "Cancellations",
           "mrr-exposure": "Revenue",
+          "billing-queue": "Billing",
+          subscriptions: "Balances",
+          "cancel-reasons": "Cancellations",
           collections: "Collections",
+          "subscriber-cohorts": "Retention",
         }
       : module === "inventory"
         ? { inventory: "Stock by item", "stock-cover": "Days of cover", "renewal-stock": "Renewal stock" }
@@ -81,36 +125,39 @@ export function CommercePage({ module, params }: { module: keyof typeof sections
     <ReportPage
       title={report.title}
       description={descriptions[module]}
-      pathname={`/${module}`}
+      pathname={pathname}
       params={params}
+      agentFilters={
+        worklist
+          ? Object.fromEntries(
+              Object.entries(WORKLIST_PARAMS[worklist])
+                .filter(([field]) => field !== "search")
+                .map(([field, key]) => [key, applied[field as keyof WorklistFilters]]),
+            )
+          : undefined
+      }
+      agentOmissions={applied.search ? ["Search text"] : undefined}
       dates={panels.some((key) => Boolean(modules[key].date))}
       sources={panels
         .filter((key, i) => panels.findIndex((k) => relationOf(k) === relationOf(key)) === i)
         .map((key) => ({ relation: relationOf(key), scope: modules[key].heading }))}
       confirmEmpty={({ filters, timeZone, today }) =>
-        Promise.all(panels.map((key) => rowsFor(key, filters, timeZone, today))).then(
+        Promise.all(panels.map((key) => rowsFor(key, filters, timeZone, today, worklistOf(key)))).then(
           (results) => results.every((rows) => !rows.length),
           () => false,
         )
       }
     >
-      {({ filters, timeZone, today, missingSection }) => {
+      {({ filters, params: linkParams, timeZone, today, missingSection }) => {
         // Start every section's read now, beside the availability check the body waits on.
-        for (const key of panels) rowsFor(key, filters, timeZone, today).catch(() => undefined);
-        const groups: { title?: string; caption?: string; keys: readonly CommerceModule[] }[] = currentFirst.has(module)
-          ? [
-              {
-                title: "Right now",
-                caption: "The current queue. The selected dates do not filter these sections.",
-                keys: panels.filter((key) => !modules[key].date),
-              },
-              {
-                title: "Selected period",
-                caption: "These sections follow the selected dates.",
-                keys: panels.filter((key) => modules[key].date),
-              },
-            ]
-          : [{ keys: panels }];
+        for (const key of panels) rowsFor(key, filters, timeZone, today, worklistOf(key)).catch(() => undefined);
+        const scoped = scopeGroups
+          .map((group) => ({ ...group, keys: panels.filter((key) => sectionScope(key) === group.scope) }))
+          .filter((group) => group.keys.length > 0);
+        const groups: { title?: string; caption?: string; keys: readonly CommerceModule[] }[] =
+          scoped.length > 1
+            ? scoped.map(({ title, caption, keys }) => ({ title, caption: caption(module), keys }))
+            : [{ keys: panels }];
         const last = groups.at(-1)?.keys.at(-1);
         return (
           <AnchoredReportBody>
@@ -139,6 +186,11 @@ export function CommercePage({ module, params }: { module: keyof typeof sections
                 ),
                 ...keys.map((key) => {
                   const section = modules[key];
+                  const list = key === worklist ? worklist : null;
+                  const sku = list === "inventory" ? applied.sku : null;
+                  const clearHref = list
+                    ? withParams(pathname, linkParams, clearWorklistFilters(list)) + "#" + key
+                    : undefined;
                   return (
                     <section
                       id={key}
@@ -146,7 +198,7 @@ export function CommercePage({ module, params }: { module: keyof typeof sections
                       className={
                         key === "ticket-arrivals" || key === "closed-tickets"
                           ? "min-w-0 xl:col-span-6"
-                          : key === "inventory"
+                          : key === "inventory-totals"
                             ? "min-w-0 xl:col-span-8"
                             : key === "inventory-locations"
                               ? "min-w-0 xl:col-span-4"
@@ -154,57 +206,93 @@ export function CommercePage({ module, params }: { module: keyof typeof sections
                       }
                     >
                       <SectionBoundary heading={section.heading}>
+                        {/* A worklist's filters sit in its header, outside the list's region, so an empty result can be refined. */}
+                        {list && (
+                          <div className="mb-3 space-y-3">
+                            <SectionHeader title={section.heading} description={worklistSummary(key)} />
+                            <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                              <WorklistControls worklist={list} filters={filters} today={today} applied={applied} />
+                            </div>
+                            {sku && (
+                              <p className="text-sm">
+                                Stock for SKU <span className="font-medium">{sku}</span> at every location.{" "}
+                                <Link
+                                  prefetch={false}
+                                  className="underline"
+                                  href={withParams(pathname, linkParams, { sku: null }) + "#" + key}
+                                >
+                                  Show all SKUs
+                                </Link>
+                              </p>
+                            )}
+                          </div>
+                        )}
                         <Suspense
-                          key={JSON.stringify(filters)}
+                          key={JSON.stringify([filters, worklistOf(key)])}
                           fallback={<LoadingState variant="table" label="Loading report" />}
                         >
                           <DataRegion
-                            load={() => rowsFor(key, filters, timeZone, today)}
+                            load={() => rowsFor(key, filters, timeZone, today, worklistOf(key))}
                             missing={missingSection?.(key, section.heading)}
-                            heading={section.heading}
+                            heading={list ? undefined : section.heading}
                             isEmpty={(rows) => !rows.length}
+                            emptyAction={
+                              filtered && clearHref ? { href: clearHref, label: "Clear filters" } : undefined
+                            }
                             emptyMessage={
-                              {
-                                "subscriber-movement": "No qualifying records for this view.",
-                                "subscriber-cohorts": "No completed cohort months are available.",
-                                "cancel-reasons": "No qualifying records for this view.",
-                                "mrr-exposure": "No current subscription balances with a reported currency.",
-                                collections: "No qualifying records for this view.",
-                                "billing-queue":
-                                  "No failed charges from the last 30 days or with a retry ahead, and no charges scheduled in the next 30 days.",
-                                "first-renewal": "No subscribers with a completed 90-day observation window.",
-                                "cohort-value": "No qualifying records for this view.",
-                                "stock-cover": "No matched variants with eligible stock.",
-                                "renewal-stock":
-                                  "No eligible subscriptions with a scheduled quantity in the next 30 days.",
-                                "service-quality": "No qualifying records for this view.",
-                                "closed-tickets": "No qualifying records for this view.",
-                                "first-reply": "No customer-initiated tickets in this period.",
-                                "model-comparison": "No qualifying records for this view.",
-                                "fulfillment-history":
-                                  "No daily observations were recorded for these dates. History starts with the first recorded snapshot.",
-                                "support-history":
-                                  "No daily observations were recorded for these dates. History starts with the first recorded snapshot.",
-                                "shipping-speed": "No qualifying records for this view.",
-                                "fulfillment-age": "No Shopify orders are awaiting fulfillment.",
-                                "service-age": "The open ticket queue is clear.",
-                                fulfillment: "No Shopify orders are awaiting fulfillment.",
-                                "customer-service": "The open ticket queue is clear.",
-                                "ticket-arrivals": "No tickets were created during these dates.",
-                                subscriptions: "No subscription balances were published for these dates.",
-                                "subscription-list": "No subscriptions were created during these dates.",
-                                inventory: "No eligible stock positions were returned.",
-                                "inventory-locations": "No locations have eligible stock positions.",
-                                "inventory-totals": "No eligible stock positions were returned.",
-                                attribution: "No eligible orders were found for these dates.",
-                              }[key]
+                              list && filtered
+                                ? emptyWhenFiltered[list]
+                                : {
+                                    "subscriber-movement": "No qualifying records for this view.",
+                                    "subscriber-cohorts": "No completed cohort months are available.",
+                                    "cancel-reasons": "No qualifying records for this view.",
+                                    "mrr-exposure": "No current subscription balances with a reported currency.",
+                                    collections: "No qualifying records for this view.",
+                                    "billing-queue":
+                                      "No failed charges from the last 30 days or with a retry ahead, and no charges scheduled in the next 30 days.",
+                                    "first-renewal": "No subscribers with a completed 90-day observation window.",
+                                    "cohort-value": "No qualifying records for this view.",
+                                    "stock-cover": "No matched variants with eligible stock.",
+                                    "renewal-stock":
+                                      "No eligible subscriptions with a scheduled quantity in the next 30 days.",
+                                    "service-quality": "No qualifying records for this view.",
+                                    "closed-tickets": "No qualifying records for this view.",
+                                    "first-reply": "No customer-initiated tickets in this period.",
+                                    "model-comparison": "No qualifying records for this view.",
+                                    "fulfillment-history":
+                                      "No daily observations were recorded for these dates. History starts with the first recorded snapshot.",
+                                    "support-history":
+                                      "No daily observations were recorded for these dates. History starts with the first recorded snapshot.",
+                                    "shipping-speed": "No qualifying records for this view.",
+                                    "fulfillment-age": "No Shopify orders are awaiting fulfillment.",
+                                    "service-age": "The open ticket queue is clear.",
+                                    fulfillment: "No Shopify orders are awaiting fulfillment.",
+                                    "customer-service": "The open ticket queue is clear.",
+                                    "ticket-arrivals": "No tickets were created during these dates.",
+                                    subscriptions: "No subscription balances were published for these dates.",
+                                    "subscription-list": "No subscriptions were created during these dates.",
+                                    inventory: "No eligible stock positions were returned.",
+                                    "inventory-locations": "No locations have eligible stock positions.",
+                                    "inventory-totals": "No eligible stock positions were returned.",
+                                    attribution: "No eligible orders were found for these dates.",
+                                  }[key]
                             }
                             timestamp={timeZone}
                             showSampleTimestamp={key === last}
                           >
                             {(rows) => (
                               <CommerceVisuals section={key} rows={rows} range={filters.range} today={today}>
-                                <CommerceWorklist section={key} rows={rows} />
+                                <CommerceWorklist
+                                  section={key}
+                                  rows={rows}
+                                  header={!list}
+                                  filtered={list !== null && filtered}
+                                  skuHref={
+                                    list === "inventory"
+                                      ? (value) => withParams(pathname, linkParams, { sku: value }) + "#" + key
+                                      : undefined
+                                  }
+                                />
                               </CommerceVisuals>
                             )}
                           </DataRegion>
