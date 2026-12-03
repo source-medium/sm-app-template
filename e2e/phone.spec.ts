@@ -64,15 +64,16 @@ for (const route of ["overview", "performance"]) {
     await toggle.tap();
     await expect(channel).toBeHidden();
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
-    // A date submission still includes the mounted channel draft, even with the panel closed.
+    // Apply sends only the dates: the unapplied channel draft does not travel with them, and the
+    // channel list reloads for the new dates with the applied choice.
     await page.getByRole("button", { name: /^Change dates/ }).tap();
     await page.getByLabel("From", { exact: true }).fill("2026-09-02");
     await page.getByRole("button", { name: "Apply", exact: true }).tap();
     await expect(page).toHaveURL(
-      (url) => url.searchParams.get("sales_channel") === "amazon" && url.searchParams.get("from") === "2026-09-02",
+      (url) => url.searchParams.get("from") === "2026-09-02" && !url.searchParams.has("sales_channel"),
     );
     await toggle.tap();
-    await expect(channel).toHaveValue("amazon");
+    await expect(channel).toHaveValue("");
     await expect(page.getByRole("status")).toHaveCount(0);
     await choose(page, "Sales channel", "online_dtc");
     await expect(page).toHaveURL(/sales_channel=online_dtc/);

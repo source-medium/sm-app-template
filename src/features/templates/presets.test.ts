@@ -146,6 +146,15 @@ describe("readiness", () => {
     });
   });
 
+  it("opens the attribution mix with valid orders and no signals, saying how those orders show", () => {
+    const item = preset("attribution-mix");
+    expect(presetReadiness(item, all({ fct_order_attribution_signals: { hasData: false } }))).toEqual({
+      state: "limited",
+      reason: "Orders without published attribution signals show as No signals.",
+    });
+    expect(presetReadiness(item, all({ obt_orders: { hasData: false } }))).toMatchObject({ state: "unavailable" });
+  });
+
   it("says availability is unknown rather than guessing", () => {
     const item = preset("cohort-health");
     const cohorts = "rpt_cohort_ltv_by_first_valid_purchase_attribute_no_product_filters";

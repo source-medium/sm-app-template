@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
  * A choice applies as soon as it changes, and changes only its own URL key
  * (plus any `clear` keys it invalidates): drafts in other fields, such as typed
  * dates, neither travel with it nor block it. The select stays a field of the
- * report form, so an explicit Apply elsewhere keeps this choice. Like reports
+ * report form, so a submission before scripts load keeps this choice. Like reports
  * themselves, auto-applying filters require JavaScript. `inline` sets the label
  * beside the select, for a section header's actions.
  */

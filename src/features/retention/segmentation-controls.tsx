@@ -2,6 +2,7 @@
 
 import { NativeSelect } from "@/components/ui/native-select";
 import { SelectFilter } from "@/components/patterns/select-filter";
+import { TypedFilters } from "@/components/patterns/typed-filters";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useReportNavigation } from "@/components/shell/report-navigation";
@@ -63,24 +64,26 @@ export function AcquisitionSegmentFilter({
           value={segment ?? ""}
           options={[{ value: "", label: "Choose a segment" }, ...available.map((value) => ({ value, label: value }))]}
         />
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <label htmlFor="segment-search" className="text-xs font-medium text-muted-foreground">
-            Find a segment
-          </label>
-          <Input
-            id="segment-search"
-            type="search"
-            form={REPORT_FILTER_FORM_ID}
-            name="segment_search"
-            defaultValue={search}
-            key={search}
-            maxLength={200}
-            placeholder="Part of the name"
-          />
-        </div>
-        <Button type="submit" form={REPORT_FILTER_FORM_ID} variant="secondary">
-          Search
-        </Button>
+        <TypedFilters className="contents">
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <label htmlFor="segment-search" className="text-xs font-medium text-muted-foreground">
+              Find a segment
+            </label>
+            <Input
+              id="segment-search"
+              type="search"
+              form={REPORT_FILTER_FORM_ID}
+              name="segment_search"
+              defaultValue={search}
+              key={search}
+              maxLength={200}
+              placeholder="Part of the name"
+            />
+          </div>
+          <Button type="submit" form={REPORT_FILTER_FORM_ID} variant="secondary">
+            Search
+          </Button>
+        </TypedFilters>
       </div>
       {truncated && (
         <p className="text-sm text-muted-foreground">

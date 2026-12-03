@@ -4,6 +4,7 @@ import { CardImage } from "@/components/patterns/card-image";
 import { DataRegion } from "@/components/patterns/data-region";
 import { LoadingState } from "@/components/patterns/data-states";
 import { SelectFilter } from "@/components/patterns/select-filter";
+import { TypedFilters } from "@/components/patterns/typed-filters";
 import { ReportPage } from "@/components/shell/report-page";
 import { Card, CardContent, cardGridStyles } from "@/components/ui/card";
 import { adPlatformLabel } from "@/lib/ad-platforms";
@@ -160,20 +161,22 @@ export function AssetGallery({ params }: { params: SearchParams }) {
                   ...Object.entries(assetRoles).map(([value, label]) => ({ value, label })),
                 ]}
               />
-              <label htmlFor="asset-creative-id" className="grid gap-1 text-sm font-medium">
-                Creative ID
-                <Input
-                  key={entity}
-                  id="asset-creative-id"
-                  form={REPORT_FILTER_FORM_ID}
-                  name="entity"
-                  defaultValue={entity}
-                  placeholder="All creatives"
-                />
-              </label>
-              <Button type="submit" variant="outline" form={REPORT_FILTER_FORM_ID}>
-                Find assets
-              </Button>
+              <TypedFilters className="contents">
+                <label htmlFor="asset-creative-id" className="grid gap-1 text-sm font-medium">
+                  Creative ID
+                  <Input
+                    key={entity}
+                    id="asset-creative-id"
+                    form={REPORT_FILTER_FORM_ID}
+                    name="entity"
+                    defaultValue={entity}
+                    placeholder="All creatives"
+                  />
+                </label>
+                <Button type="submit" variant="outline" form={REPORT_FILTER_FORM_ID}>
+                  Find assets
+                </Button>
+              </TypedFilters>
               {channel && <p className="text-sm text-muted-foreground">{adPlatformLabel(channel)}</p>}
             </div>
             <Suspense
