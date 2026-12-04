@@ -89,7 +89,7 @@ export function CommercePage({ module, params }: { module: keyof typeof sections
         .map((key) => ({ relation: relationOf(key), scope: modules[key].heading }))}
       confirmEmpty={({ filters, timeZone, today }) =>
         Promise.all(panels.map((key) => rowsFor(key, filters, timeZone, today))).then(
-          (results) => results.every((rows) => !rows.length),
+          (results) => results.every(({ rows }) => !rows.length),
           () => false,
         )
       }
@@ -153,16 +153,14 @@ export function CommercePage({ module, params }: { module: keyof typeof sections
                               : "min-w-0 xl:col-span-12"
                       }
                     >
-                      <SectionBoundary heading={section.heading}>
-                        <Suspense
-                          key={JSON.stringify(filters)}
-                          fallback={<LoadingState variant="table" label="Loading report" />}
-                        >
+                      {/* Keyed by the filters: Next resets a caught error only on a new pathname, not new search params. */}
+                      <SectionBoundary key={JSON.stringify(filters)} heading={section.heading}>
+                        <Suspense fallback={<LoadingState variant="table" label="Loading report" />}>
                           <DataRegion
                             load={() => rowsFor(key, filters, timeZone, today)}
                             missing={missingSection?.(key, section.heading)}
                             heading={section.heading}
-                            isEmpty={(rows) => !rows.length}
+                            isEmpty={({ rows }) => !rows.length}
                             emptyMessage={
                               {
                                 "subscriber-movement": "No qualifying records for this view.",
@@ -202,9 +200,9 @@ export function CommercePage({ module, params }: { module: keyof typeof sections
                             timestamp={timeZone}
                             showSampleTimestamp={key === last}
                           >
-                            {(rows) => (
+                            {({ rows, truncated }) => (
                               <CommerceVisuals section={key} rows={rows} range={filters.range} today={today}>
-                                <CommerceWorklist section={key} rows={rows} />
+                                <CommerceWorklist section={key} rows={rows} truncated={truncated} />
                               </CommerceVisuals>
                             )}
                           </DataRegion>

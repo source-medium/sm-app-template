@@ -95,9 +95,12 @@ A deployment never falls back to sample data when live data fails.
 The server writes one JSON line per event with a fixed set of keys
 (`src/lib/data/log.ts`): `bq_query` for every query the warehouse ran (app id,
 query name, job id, duration, bytes billed, BigQuery `cache_hit`, rows,
-truncation, error kind, and `app_cache` set to `miss` or `bypass`), `app_cache`
-when the query cache served a result (`hit`), could not store one (`skip`) or
-its KV tier failed (`error`), `viewer_denied`, and `config_error`. Every line a
+truncation, error kind, and `app_cache` set to `miss`, `bypass` or `revalidate`
+for a background run replacing a stale entry), `app_cache` when the query cache
+served a result (`hit`, or `stale` past its fresh age), could not store one
+(`skip`), its KV tier failed (`error`), a background run took another isolate's
+newer entry (`revalidate`) or a caller stopped waiting for a run (`miss` with
+`error_reason: wait_ended`), `viewer_denied`, and `config_error`. Every line a
 request produces shares its `app_request_id`. They never contain SQL, rows,
 keys, passwords, headers or cache keys. Managed queries also log the data API's
 `request_id`. Refused managed context

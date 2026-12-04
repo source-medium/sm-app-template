@@ -71,3 +71,11 @@ it("says how current the open orders are and how many closed tickets have no clo
   expect(within(container).getByRole("columnheader", { name: /^Median resolution, agent-handled/ })).toBeVisible();
   expect(header("Closed without close time")).toBeNull();
 });
+
+it("says when a list had more rows than it shows, and only then", () => {
+  const row = ["Unknown", "Product", "Variant", "Monthly", "3"];
+  const { rerender } = render(<CommerceWorklist section="cancel-reasons" rows={[row]} truncated />);
+  expect(screen.getByText("Showing the first 1; the rest are not listed.")).toBeVisible();
+  rerender(<CommerceWorklist section="cancel-reasons" rows={[row]} />);
+  expect(screen.queryByText(/the rest are not listed/)).toBeNull();
+});

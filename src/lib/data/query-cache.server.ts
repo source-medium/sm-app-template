@@ -15,13 +15,21 @@
  * once, carrying its own queriedAt, while a single background run replaces it
  * (single-flight with any concurrent miss, kept alive with waitUntil); after
  * both windows the request waits for the warehouse. A failed background run
- * leaves the entry as it was and logs its own warning line.
+ * leaves the entry as it was and logs its own warning line. An empty result is
+ * no exception: whatever a view shows from a cached result, a missing-data
+ * notice included, says when it was queried.
+ *
+ * A warehouse run belongs to no caller's wait. It runs within the deadline of
+ * the caller that started it (the client's default when none is given); each
+ * caller waits for it only as long as its own signal allows, so one that stops
+ * waiting leaves the run to finish and store its result for the next request,
+ * and one that joins never inherits another caller's signal.
  *
  * Entries hold rows in BigQuery's wire format (strings), so decoders run after
  * the cache and exact decimals and integers survive it. Errors are never
  * stored. The key names the source, environment (APP_ENVIRONMENT), app,
- * project, datasets, SQL, typed parameters and bounds, never a viewer or a
- * token: every signed-in viewer of a deployment sees the same data
+ * project, datasets, SQL, the typed parameters the SQL reads and bounds, never
+ * a viewer or a token: every signed-in viewer of a deployment sees the same data
  * (AGENTS.md), and the checks that decide who is signed in and which store
  * they may see run before this code.
  */
@@ -31,6 +39,7 @@ import type { BigQueryField, JobReference, QueryOptions, QueryRequest, QueryResu
 import { logEvent, type LogEvent } from "./log";
 import { CACHE_MAX_ENTRY_BYTES } from "./query-cache";
 import { recordCachedResult, type RequestContext } from "./request-context";
+import { WarehouseError } from "./warehouse-error";
 
 /** What distinguishes one deployment's warehouse from another's, for the key. */
 export type CacheScope = {
@@ -81,6 +90,8 @@ export const QUERY_CACHE_BINDING = "APP_QUERY_CACHE";
 const memory = new Map<string, { entry: Entry; bytes: number }>();
 let memoryBytes = 0;
 const inflight = new Map<string, Promise<QueryResult>>();
+/** A Refresh's own runs by key: it reads nothing stored before it, but its identical reads share one run. */
+const refreshRuns = new WeakMap<RequestContext, Map<string, Promise<QueryResult>>>();
 /** `undefined` resolves the Worker binding on each call; a test sets a store or null. */
 let runtimeOverride: Runtime | undefined;
 let enabled = true;
@@ -158,16 +169,25 @@ export async function cacheKey(scope: CacheScope, request: QueryRequest): Promis
     scope.allowedDatasets ? [...scope.allowedDatasets].sort() : null,
     request.name,
     request.sql,
-    (request.params ?? []).map((parameter) => [
-      parameter.name,
-      parameter.type,
-      typeof parameter.value === "bigint" ? parameter.value.toString() : parameter.value,
-    ]),
+    // Only the parameters the SQL reads: a store-free read that carries the store for the fixed-store
+    // check is one entry for every store.
+    (request.params ?? [])
+      .filter((parameter) => readsParameter(request.sql, parameter.name))
+      .map((parameter) => [
+        parameter.name,
+        parameter.type,
+        typeof parameter.value === "bigint" ? parameter.value.toString() : parameter.value,
+      ]),
     request.maxRows ?? null,
     request.partial ?? false,
   ]);
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(identity));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function readsParameter(sql: string, name: string): boolean {
+  // Matched without case, so a parameter is never wrongly left out; an extra one only narrows the key.
+  return new RegExp(`@${name.replace(/[^\w]/g, "\\$&")}\\b`, "i").test(sql);
 }
 
 function fromEntry(entry: Entry): QueryResult {
@@ -276,10 +296,41 @@ export async function cachedQuery(
     return { ...result, servedFrom: "app-cache" };
   };
 
-  /** Runs the query once for every caller that joins it, then stores what it returns. */
-  const execute = (runOptions: QueryOptions): Promise<QueryResult> => {
+  /** The shared tier's entry while it may still be served, or null; a failed read logs and counts as none. */
+  const readShared = async (): Promise<{ entry: Entry; bytes: number } | null> => {
+    if (!store) return null;
+    try {
+      const raw = await store.get(key);
+      if (!raw) return null;
+      const parsed: unknown = JSON.parse(raw);
+      return isEntry(parsed) && parsed.staleUntil > now() ? { entry: parsed, bytes: raw.length } : null;
+    } catch {
+      logCache({ level: "warn", app_cache: "error", cache_tier: store.name, error_reason: "read_failed" });
+      return null;
+    }
+  };
+
+  /**
+   * Runs the query once for every caller that joins it, then stores what it returns. The run keeps
+   * the starting caller's deadline but never its signal: callers bound only their own waits (`wait`).
+   * A background run (`revalidate`) first takes a newer entry another isolate stored, unless the
+   * stale entry it replaces was itself just read from that tier.
+   */
+  const execute = (
+    appCache: "miss" | "bypass" | "revalidate",
+    { deadlineMs, sharedRead = false }: { deadlineMs?: number; sharedRead?: boolean } = {},
+  ): Promise<QueryResult> => {
     const execution = (async (): Promise<QueryResult> => {
-      const result = await run(runOptions);
+      if (appCache === "revalidate" && !sharedRead) {
+        // Another isolate may already have replaced the entry: take its result instead of a new job.
+        const shared = await readShared();
+        if (shared && shared.entry.freshUntil > now()) {
+          remember(key, shared.entry, shared.bytes);
+          logCache({ level: "info", app_cache: "revalidate", cache_tier: store?.name });
+          return fromEntry(shared.entry);
+        }
+      }
+      const result = await run({ requestId: context.id, appCache, deadlineMs });
       const queriedAt = new Date(now()).toISOString();
       const fresh: QueryResult = { ...result, servedFrom: "warehouse", queriedAt };
       // A truncated result reaches here only when the query declared partial, so its truncation is part of what the view shows.
@@ -329,44 +380,68 @@ export async function cachedQuery(
       if (inflight.get(key) === execution) inflight.delete(key);
     };
     const settled = execution.then(settle, settle);
-    // Other requests may join this run; on Workers it must outlive this request if its client disconnects.
+    // Other requests may join this run, and a caller may stop waiting for it; on Workers it must
+    // outlive this request either way.
     waitUntil?.(settled);
     return execution;
   };
 
   /**
+   * A run's result, waited for only within this caller's own signal. A caller that stops waiting
+   * logs why and fails as an uncached query would; the run goes on for the next request.
+   */
+  const wait = (execution: Promise<QueryResult>): Promise<QueryResult> => {
+    const { signal } = options;
+    if (!signal) return execution;
+    return new Promise<QueryResult>((resolve, reject) => {
+      const stop = () => {
+        const failure = WarehouseError.fromTransport(signal.reason, "query");
+        logCache({
+          level: "warn",
+          app_cache: "miss",
+          cache_tier: "inflight",
+          error_kind: failure.kind,
+          error_reason: "wait_ended",
+          duration_ms: now() - started,
+        });
+        reject(failure);
+      };
+      if (signal.aborted) return stop();
+      signal.addEventListener("abort", stop, { once: true });
+      execution.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+    });
+  };
+
+  /**
    * Serves an entry. A stale one also starts the one run that replaces it, unless one is already
-   * going. That run belongs to no request: it keeps none of this request's deadline or signal, and
-   * its failure leaves the stale entry in place for the next request (its own query line is the warning).
+   * going. That run belongs to no request, and its failure leaves the stale entry in place for the
+   * next request (its own query line is the warning).
    */
   const answer = (entry: Entry, tier: CacheTier): QueryResult => {
     if (entry.freshUntil > now()) return serve(fromEntry(entry), tier);
-    if (!inflight.has(key)) {
-      const refresh = execute({ requestId: context.id, appCache: "revalidate" }).catch(() => undefined);
-      waitUntil?.(refresh);
-    }
+    if (!inflight.has(key)) execute("revalidate", { sharedRead: tier !== "memory" }).catch(() => undefined);
     return serve(fromEntry(entry), tier, true);
   };
 
   if (!context.bypassCache) {
     const held = recall(key, started);
     if (held) return answer(held.entry, "memory");
-    if (store) {
-      try {
-        const raw = await store.get(key);
-        if (raw) {
-          const parsed: unknown = JSON.parse(raw);
-          if (isEntry(parsed) && parsed.staleUntil > now()) {
-            remember(key, parsed, raw.length);
-            return answer(parsed, store.name);
-          }
-        }
-      } catch {
-        logCache({ level: "warn", app_cache: "error", cache_tier: store.name, error_reason: "read_failed" });
-      }
+    const shared = await readShared();
+    if (shared) {
+      remember(key, shared.entry, shared.bytes);
+      return answer(shared.entry, store?.name ?? "kv");
     }
-    const pending = inflight.get(key);
-    if (pending) return serve(await pending, "inflight");
   }
-  return execute({ ...traced, appCache: context.bypassCache ? "bypass" : "miss" });
+  if (context.bypassCache) {
+    const runs = refreshRuns.get(context) ?? new Map<string, Promise<QueryResult>>();
+    refreshRuns.set(context, runs);
+    const own = runs.get(key);
+    if (own) return serve(await wait(own), "inflight");
+    const execution = execute("bypass", { deadlineMs: options.deadlineMs });
+    runs.set(key, execution);
+    return wait(execution);
+  }
+  const pending = inflight.get(key);
+  if (pending) return serve(await wait(pending), "inflight");
+  return wait(execute("miss", { deadlineMs: options.deadlineMs }));
 }

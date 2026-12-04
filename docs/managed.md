@@ -9,8 +9,8 @@ that the person or token behind it still has access.
 SourceMedium-hosted apps open at `<workspace>-app.sourcemedium.app`, such as
 `democo-app.sourcemedium.app`. Hosted Metabase in the same workspace uses
 `<workspace>-metabase.sourcemedium.app`. Your workspace address stays the
-same when you rename or replace an app. Links to running apps continue to work. The same
-domain hosts workspace Metabase dashboards, with each app on its own origin.
+same when you rename or replace an app. Links to running apps continue to work. Each app,
+like the workspace's Metabase, has its own origin.
 
 This guide covers managed development and hosting. In a workspace with app
 hosting enabled, **Create app** starts deployment of a reviewed template release.
