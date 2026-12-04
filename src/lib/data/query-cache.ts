@@ -15,7 +15,10 @@
  * statements about warehouse freshness; a historical period gets the same
  * policy as the current one because backfills and refunds change it too.
  * Configuration (columns, zones, definitions, the store list) may be served
- * for a day while it refreshes; data for 12 hours. SourceMedium delivers data
+ * for a day while it refreshes; data for 12 hours. An empty result is served
+ * only while fresh, whatever its policy: absence (no rows, no published model,
+ * no column) is the answer a delivery overturns, and the missing-data state it
+ * leads to does not say how old it is. SourceMedium delivers data
  * daily, so a result from earlier the same day usually still matches, and
  * hosted apps are visited in sessions hours apart: a one-hour window left most
  * first views after a quiet spell waiting on a cold render.

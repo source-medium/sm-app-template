@@ -18,7 +18,9 @@ export type LogEvent = {
   app_request_id?: string | null;
   /**
    * How the query cache handled a query: served (`hit`, or `stale` while a background run replaces it),
-   * ran (`miss`, `bypass`, or `revalidate` for that background run), or could not store (`skip`, `error`).
+   * ran (`miss`, `bypass`, or `revalidate` for that background run, which an `app_cache` line with a
+   * `cache_tier` reports when it took another isolate's newer entry instead), or could not store (`skip`,
+   * `error`). An `app_cache` `miss` with `error_reason: wait_ended` is a caller that stopped waiting for a run.
    */
   app_cache?: "hit" | "stale" | "miss" | "bypass" | "revalidate" | "skip" | "error" | null;
   cache_tier?: string | null;
