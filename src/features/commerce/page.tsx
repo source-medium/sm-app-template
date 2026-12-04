@@ -153,11 +153,9 @@ export function CommercePage({ module, params }: { module: keyof typeof sections
                               : "min-w-0 xl:col-span-12"
                       }
                     >
-                      <SectionBoundary heading={section.heading}>
-                        <Suspense
-                          key={JSON.stringify(filters)}
-                          fallback={<LoadingState variant="table" label="Loading report" />}
-                        >
+                      {/* Keyed by the filters: Next resets a caught error only on a new pathname, not new search params. */}
+                      <SectionBoundary key={JSON.stringify(filters)} heading={section.heading}>
+                        <Suspense fallback={<LoadingState variant="table" label="Loading report" />}>
                           <DataRegion
                             load={() => rowsFor(key, filters, timeZone, today)}
                             missing={missingSection?.(key, section.heading)}

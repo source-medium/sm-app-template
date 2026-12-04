@@ -154,17 +154,17 @@ page that <what you want>. Read docs/data.md, inspect the table's columns with
 schema, add sample data with the same shape, and run pnpm check.
 ```
 
-## Build an inventory view
+## Change the inventory report
 
 **Data needed:** `obt_inventory_positions` with inventory for your store.
-**Expected result:** current units on hand by product, with the row grain explained and sample data included.
+**Expected result:** the Inventory report shows units on hand the way you group them, with the row grain explained and sample data updated.
 
 ```text
-Build an Inventory page on obt_inventory_positions. First inspect its columns
-and grain with the SourceMedium MCP or `pnpm schema
-obt_inventory_positions`, and tell me the grain before writing any SQL. Then
-show current units on hand by product for the selected store, following "Add a
-page" in AGENTS.md, and run pnpm check.
+Change the Inventory report (src/features/commerce, the inventory sections in
+modules.ts and bigquery.ts) to show <what you want>. First inspect
+obt_inventory_positions's columns and grain with the SourceMedium MCP or
+`pnpm schema obt_inventory_positions`, and tell me the grain before changing
+any SQL. Keep sample.ts in the same shape, and run pnpm check.
 ```
 
 ## Check a number

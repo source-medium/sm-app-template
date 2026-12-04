@@ -75,12 +75,14 @@ function missingDaysNote(missing: number) {
     ? "1 day in this period has no published record, so these totals are incomplete."
     : missing + " days in this period have no published record, so these totals are incomplete.";
 }
+/** Whether a chart of these rows ends in an "All other channels" bar (topWithRemainder). */
+const hasRemainder = (rows: string[][]) => rows.length > 10;
 /**
  * A chart's first nine rows, then one "All other channels" row adding up the rest, so the chart
  * keeps every total. Pinned rows (attribution statuses) always keep their own bar.
  */
 function topWithRemainder(rows: string[][], columns: number[], pinned: (row: string[]) => boolean = () => false) {
-  if (rows.length <= 10) return rows;
+  if (!hasRemainder(rows)) return rows;
   let room = 9 - rows.filter(pinned).length;
   const shown = rows.filter((row) => pinned(row) || room-- > 0);
   const rest = rows.filter((row) => !shown.includes(row));
@@ -425,7 +427,10 @@ export function CommerceVisuals({
           axis="Channel"
           horizontal
           bar
-          description="Channels ranked by combined first-touch and last-touch credit. All other channels includes the remaining credit."
+          description={
+            "Channels ranked by combined first-touch and last-touch credit." +
+            (hasRemainder(rows) ? " All other channels includes the remaining credit." : "")
+          }
           rows={topWithRemainder(rows, [1, 2])}
           series={[
             { column: 1, label: "First touch", color: "1" },
@@ -485,8 +490,8 @@ export function CommerceVisuals({
             title="Orders by channel or attribution status"
             axis="Channel or attribution status"
             description={
-              "Blue bars show assigned channels. The other bars show why an order could not be assigned to one channel." +
-              (rows.length > 10 ? " All other channels adds up the remaining channels." : "")
+              "Each bar is an assigned channel, except the highlighted ones, which show why an order could not be assigned to one channel." +
+              (hasRemainder(rows) ? " All other channels adds up the remaining channels." : "")
             }
             barColors={{
               "No signals": "var(--warning)",
