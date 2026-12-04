@@ -261,6 +261,7 @@ export async function runManagedQuery(
   const call = new Call(client, options);
   let result: QueryResult | null = null;
   let requestId: string | null = null;
+  let queryId: string | null = null;
   let failure: WarehouseError | null = null;
   try {
     let response: Response;
@@ -289,6 +290,7 @@ export async function runManagedQuery(
     if (!parsed.success) throw managedError("response_invalid", { reason: "data_api_query_shape" });
     const { receipt } = parsed.data;
     requestId = supportRequestId(parsed.data.request_id);
+    queryId = receipt.query_id;
     const job: JobReference | null = receipt.job
       ? { projectId: receipt.job.project_id, jobId: receipt.job.job_id, location: receipt.job.location }
       : null;
@@ -316,6 +318,7 @@ export async function runManagedQuery(
       app_cache: options.appCache ?? null,
       job_project: result?.job?.projectId ?? null,
       job_id: result?.job?.jobId ?? null,
+      query_id: queryId,
       location: result?.job?.location ?? null,
       duration_ms: call.elapsedMs(),
       bytes_billed: result?.bytesBilled ?? null,

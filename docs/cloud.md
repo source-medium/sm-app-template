@@ -222,8 +222,9 @@ pnpm exec wrangler kv namespace create APP_QUERY_CACHE --env preview
 Copy each printed `id` into the matching `kv_namespaces` entry in
 `wrangler.jsonc` (the template ships them commented out) and deploy. The
 Connection page and `pnpm diagnose` report which tiers are in use. The
-namespace holds only query results keyed by a digest, with hard expiry; it is
-never shared between apps, and production and preview use separate namespaces.
+namespace holds only query results keyed by a digest, each expiring at the end
+of its policy's stale window (docs/data.md#the-query-cache); it is never shared
+between apps, and production and preview use separate namespaces.
 
 ## 4. Change, review, publish
 
