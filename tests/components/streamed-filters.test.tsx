@@ -17,6 +17,7 @@ it.each([
     controls: (
       <OverviewControls
         filters={{ storeId: "sample-store-a", range: { from: "2026-09-01", to: "2026-09-07" }, channel: "Online DTC" }}
+        roster={new Promise(() => {})}
       />
     ),
   },

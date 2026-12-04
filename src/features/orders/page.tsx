@@ -12,8 +12,9 @@ import { ChannelRosterFilter } from "@/components/patterns/channel-filter";
 import { DataTable } from "@/components/patterns/data-table";
 import { buttonVariants } from "@/components/ui/button";
 import { ReportControls } from "@/components/shell/report-controls";
+import { SalesChannelScope } from "@/components/patterns/sales-channel-scope";
 import { ReportPage } from "@/components/shell/report-page";
-import { channelName, REPORT_FILTER_FORM_ID, salesChannelLabel, withParams, type SearchParams } from "@/lib/filters";
+import { channelName, REPORT_FILTER_FORM_ID, withParams, type SearchParams } from "@/lib/filters";
 import { EMPTY_VALUE, formatCount, formatInstant, formatLabel, formatMoney, formatWallTime } from "@/lib/format";
 import { OrderDrawer } from "./order-drawer";
 import { ReportSearch } from "@/components/patterns/report-search";
@@ -77,18 +78,21 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
           country,
           region,
         };
+        // Valid orders' channels by default; with every order, draft, exchanged and excluded ones too.
+        const roster = getOrderChannels(orderFilters);
+        roster.catch(() => undefined); // The picker and the summary handle its failure.
         return (
           <div className="flex flex-col gap-4">
             <ReportControls
               summary={[
-                salesChannelLabel(channel),
+                <SalesChannelScope key="channel" selection={channel} roster={roster} />,
                 orderDateLabel(dateBasis),
                 validOnly ? "Valid orders only" : "All orders",
               ]}
             >
               <ChannelRosterFilter
-                key={`${filters.storeId}|${filters.range.from}|${filters.range.to}|${channel}`}
-                load={() => getOrderChannels(orderFilters)}
+                key={`${filters.storeId}|${filters.range.from}|${filters.range.to}|${channel}|${dateBasis}|${validOnly}|${country}|${region}`}
+                load={() => roster}
                 value={channel}
                 loadingLabel="Loading sales channels"
               />
@@ -105,10 +109,10 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
               <SelectFilter
                 name="population"
                 label="Order population"
-                value={validOnly ? "valid" : ""}
+                value={validOnly ? "valid" : "all"}
                 options={[
-                  { value: "", label: "All orders" },
                   { value: "valid", label: "Valid orders" },
+                  { value: "all", label: "All orders, valid or not" },
                 ]}
               />
             </ReportControls>
@@ -159,20 +163,22 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                   timestamp={timeZone}
                   load={() => getOrders(orderFilters)}
                   isEmpty={(data) => data.orders.length === 0}
-                  emptyMessage={
-                    search
-                      ? "No orders match that search, sales channel, and date range."
-                      : "No orders match this store, sales channel, and date range."
-                  }
+                  emptyMessage={`No ${validOnly ? "valid " : ""}orders match ${search ? "that search" : "this store"}, sales channel, and date range.`}
                   emptyAction={
-                    search
-                      ? { href: withParams(PATHNAME, linkParams, { q: null, cursor: null }), label: "Clear search" }
-                      : channel
-                        ? {
-                            href: withParams(PATHNAME, linkParams, { sales_channel: null, cursor: null }),
-                            label: "Show all sales channels",
-                          }
-                        : undefined
+                    // A search for a draft, exchanged or excluded order finds it among all orders.
+                    search && validOnly
+                      ? {
+                          href: withParams(PATHNAME, linkParams, { population: "all", cursor: null }),
+                          label: "Search all orders",
+                        }
+                      : search
+                        ? { href: withParams(PATHNAME, linkParams, { q: null, cursor: null }), label: "Clear search" }
+                        : channel
+                          ? {
+                              href: withParams(PATHNAME, linkParams, { sales_channel: null, cursor: null }),
+                              label: "Show all sales channels",
+                            }
+                          : undefined
                   }
                 >
                   {(data) => (

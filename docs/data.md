@@ -50,11 +50,14 @@ Ad spend and sessions are not order validity and count every row, so MER divides
 by all spend. The summary reports apply the same rule to every order measure through
 `summaryMeasure()` in `src/lib/data/channel-sql.ts`, using the explicit column classification in
 `src/lib/summary-measures.ts` shared with sample data; a test checks its predicate against the vendored
-catalog definition. **Sales channel** defaults to **All sales channels**; select one to narrow
-KPIs, trends, comparisons, summaries and CSV to it. Selecting a non-valid channel shows its spend
-and no sales. The options are queried for the selected store and dates. The Looker template may
-open on `online_dtc`, so match its channel before comparing numbers. This is an implementation
-match, not an independent numerical reconciliation. Overview's Orders are published order measures
+catalog definition. **Sales channel** defaults to every valid channel, named by the store's own:
+the Filters summary lists them (for example "Amazon, Online DTC"), the picker offers them as
+"All (Amazon, Online DTC)" and shows each one checked, and checking every one again returns to All
+rather than a list, so spend and sessions keep counting every row. Select fewer to narrow KPIs,
+trends, comparisons, summaries and CSV to them. A link that names a non-valid channel still applies
+it and shows its spend and no sales. The options are queried for the selected store and dates.
+The Looker template may open on `online_dtc`, so match its channel before comparing numbers.
+This is an implementation match, not an independent numerical reconciliation. Overview's Orders are published order measures
 and can differ from valid orders in `obt_orders`. Reports that count valid orders say so, and each
 card defines its count; do not present revenue per order as valid-order AOV without reconciling the definitions,
 dates and store.
@@ -620,8 +623,17 @@ sales channels are different domains; navigation does not silently carry one int
 another view.
 
 The default is all channels except Retention, which keeps acquisition channels
-separate. Options come from the selected store and date range, before top-N
-limits, pagination or search. Missing warehouse sales channels appear as `(none)`.
+separate. Every report opens on valid sales channels only: Overview and Performance
+tables drop the summary relation's other rows from their options (`sellingChannels()` in
+`src/lib/sales-channels.ts`); Products, Retention and Orders read valid orders, whose
+channels are the valid ones. With none selected, each report names the channels its options
+hold, as `SalesChannelScope` and `allSalesChannelsOption()` do, so the summary and the picker
+show the same values; while they load or if they fail it reads **All sales channels**. Orders
+opens on **Valid orders**; **All orders** (`?population=all`) adds the orders SourceMedium
+does not count as valid, such as draft, exchanged and excluded ones, with their channels, and
+is what a search that finds no valid order offers next. Options come from the selected store
+and date range, before top-N limits, pagination or search. Missing warehouse sales channels
+appear as `(none)`.
 Unknown URL choices remain visible with an empty result and can be reset.
 Filters use typed SQL parameters and affect Products' comparison period, ranking,
 shares and totals together. Orders keeps the channel through search and paging;
