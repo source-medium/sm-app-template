@@ -146,7 +146,16 @@ function billingTotals(rows: string[][]) {
     return [parts.join(" · ")];
   });
 }
-export function CommerceWorklist({ section, rows }: { section: CommerceModule; rows: string[][] }) {
+export function CommerceWorklist({
+  section,
+  rows,
+  truncated = false,
+}: {
+  section: CommerceModule;
+  rows: string[][];
+  /** The section had more rows than it lists (a `list` section, modules.ts). */
+  truncated?: boolean;
+}) {
   const { heading, headers } = modules[section];
   const labels: readonly string[] = headers;
   const [summary, ...method] = (descriptions[section] ?? "").split(/(?<=\.) /);
@@ -248,6 +257,7 @@ export function CommerceWorklist({ section, rows }: { section: CommerceModule; r
     section === "billing-queue"
       ? billingTotals(rows)
       : [
+          truncated ? `Showing the first ${formatCount(rows.length)}; the rest are not listed.` : undefined,
           shopifyUpdatesThrough(rows[0]?.[labels.indexOf("Shopify updates through (UTC)")]),
           closedWithoutCloseTime(rows[0]?.[labels.indexOf("Closed without close time")]),
         ].filter((note) => note !== undefined);

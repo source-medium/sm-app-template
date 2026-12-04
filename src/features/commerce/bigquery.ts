@@ -1,9 +1,10 @@
 import "server-only";
 import { requireViewer } from "@/lib/auth/require-viewer";
 import { experimentalDataset } from "@/lib/data/catalog.server";
+import { CACHE_POLICY } from "@/lib/data/query-cache";
 import { WarehouseError } from "@/lib/data/warehouse-error";
-import type { ReportFilters } from "@/lib/filters";
-import { modules, type CommerceModule } from "./modules";
+import { rangeLength, type ReportFilters } from "@/lib/filters";
+import { LIST_ROWS, modules, type CommerceModule, type CommerceRows } from "./modules";
 
 // Preserve an open record with an unknown age when its source timestamp is missing or in the future.
 function ageHours(createdAt: string) {
@@ -43,9 +44,15 @@ const allOtherChannels = "'All other channels'";
 // Subscription dates use the producer's business calendar. Older deliveries can have an invalid zone.
 const subscriptionToday = "COALESCE(SAFE.DATE(CURRENT_TIMESTAMP(), reporting_timezone), CURRENT_DATE(@zone))";
 // A variant reads as its title, then its SKU; the warehouse key shows only when neither exists.
+/** A list section reads one row past what it shows, so the warehouse can say the list is partial. */
+const listLimit = `LIMIT ${LIST_ROWS + 1}`;
 const variantLabel = "COALESCE(MAX(NULLIF(TRIM(product_variant_title), '')), MAX(NULLIF(TRIM(sku), '')))";
 
-export async function queryCommerceRows(module: CommerceModule, filters: ReportFilters, timeZone: string) {
+export async function queryCommerceRows(
+  module: CommerceModule,
+  filters: ReportFilters,
+  timeZone: string,
+): Promise<CommerceRows> {
   const access = await requireViewer({ live: true, storeId: filters.storeId });
   const report = modules[module];
   // An experimental model reads the one dataset the data dictionary documents it in; none documented is not published.
@@ -85,7 +92,7 @@ GROUP BY signup_month ORDER BY signup_month DESC`,
  COALESCE(NULLIF(TRIM(sku), ''), CAST(variant_id AS STRING), 'Unknown') AS variant,
  COALESCE(CONCAT(CAST(order_interval_frequency AS STRING), ' ',order_interval_unit),'Unknown') AS cadence, COUNT(*) AS ended
 FROM ${access.warehouse.table("obt_subscriptions")} WHERE sm_store_id = @store_id AND subscription_cancelled_date BETWEEN @from AND @to AND subscription_cancelled_date IS NOT NULL GROUP BY reason,product,variant,cadence
-ORDER BY ended DESC, reason, product, variant, cadence LIMIT 100`,
+ORDER BY ended DESC, reason, product, variant, cadence ${listLimit}`,
     // Totals add every subscription with a known run rate; the unknown count names the rest.
     "mrr-exposure": `SELECT subscription_currency_code AS currency,
  COALESCE(SUM(IF(is_active AND NOT is_bundle_component, subscription_mrr, NULL)), 0) AS monthly_run_rate,
@@ -140,7 +147,7 @@ SELECT m.subscriber_cohort_month AS signup_month,c.charge_currency_code AS curre
  ROUND(SAFE_DIVIDE(SUM(c.charge_net_amount),s.people),2) AS value_per_person
 FROM collected c JOIN members m USING(sm_store_id,subscriber_id) JOIN sizes s USING(sm_store_id,subscriber_cohort_month)
 WHERE c.charge_process_date BETWEEN m.signup_day AND DATE_ADD(m.signup_day,INTERVAL 89 DAY)
-GROUP BY m.sm_store_id,signup_month,currency,s.people ORDER BY signup_month DESC,currency LIMIT 100`,
+GROUP BY m.sm_store_id,signup_month,currency,s.people ORDER BY signup_month DESC,currency ${listLimit}`,
     // Cover divides a variant's stock by sales through the sources that hold that stock; other sources' units show beside it.
     "stock-cover": `WITH eligible AS (${eligibleInventory}),
 stock AS (SELECT sm_store_id,sm_product_variant_key,MAX(product_title) AS product,${variantLabel} AS variant_label,SUM(inventory_quantity_available) AS available_units
@@ -156,7 +163,7 @@ sales AS (SELECT l.sm_store_id,l.sm_product_variant_key,SUM(IF(src.source_system
 SELECT product,COALESCE(variant_label,sm_product_variant_key) AS variant,available_units,COALESCE(sold_units,0) AS sold_units,
  COALESCE(other_source_units,0) AS other_source_units,
  ROUND(SAFE_DIVIDE(GREATEST(available_units, 0)*28,IF(sold_units>0,sold_units,NULL)),1) AS cover_days
-FROM stock LEFT JOIN sales USING(sm_store_id,sm_product_variant_key) ORDER BY cover_days ASC NULLS LAST,product,sm_product_variant_key LIMIT 100`,
+FROM stock LEFT JOIN sales USING(sm_store_id,sm_product_variant_key) ORDER BY cover_days ASC NULLS LAST,product,sm_product_variant_key ${listLimit}`,
     "renewal-stock": `WITH upcoming AS (
  SELECT sm_store_id,subscription_id,platform,subscription_next_charge_scheduled_date,subscription_quantity
  FROM ${access.warehouse.table("dim_subscriptions")} WHERE sm_store_id = @store_id AND is_active AND subscription_quantity>0 AND subscription_next_charge_scheduled_date BETWEEN ${subscriptionToday} AND DATE_ADD(${subscriptionToday}, INTERVAL 29 DAY)
@@ -172,7 +179,7 @@ FROM stock LEFT JOIN sales USING(sm_store_id,sm_product_variant_key) ORDER BY co
 )
 SELECT product,IF(sm_product_variant_key IS NULL,NULL,COALESCE(variant_label,sku,sm_product_variant_key)) AS variant,due_units,available_units,GREATEST(due_units-available_units,0) AS short_units,next_due
 FROM variants LEFT JOIN stock USING(sm_store_id,sm_product_variant_key)
-ORDER BY short_units DESC NULLS LAST,next_due,sm_product_variant_key LIMIT 100`,
+ORDER BY short_units DESC NULLS LAST,next_due,sm_product_variant_key ${listLimit}`,
     // The median and agent-handled count need a valid interval and a public agent message: auto-closes do not set the pace.
     "service-quality": `WITH ${supportTickets(table)}, agent_replied AS (
  SELECT DISTINCT sm_ticket_key FROM ${access.warehouse.table("obt_customer_support_ticket_messages")} WHERE sm_store_id = @store_id AND is_message_from_agent AND is_message_public
@@ -190,7 +197,7 @@ SELECT source_system, COALESCE(ticket_assignee_team_name,'Unassigned') AS team, 
  ANY_VALUE(closed_without_close_time) AS closed_without_close_time
 FROM close_gaps LEFT JOIN closed ON TRUE GROUP BY source_system,team,channel
 HAVING COUNT(sm_ticket_key)>0 OR ANY_VALUE(closed_without_close_time)>0
-ORDER BY closed_count DESC,source_system,team,channel LIMIT 100`,
+ORDER BY closed_count DESC,source_system,team,channel ${listLimit}`,
     "closed-tickets": `WITH ${supportTickets(table)}
 SELECT DATE(ticket_closed_at_local_datetime) AS day, COUNT(DISTINCT sm_ticket_key) AS closed_count, ANY_VALUE(closed_without_close_time) AS closed_without_close_time
 FROM close_gaps LEFT JOIN tickets ON ${closedTicket} AND DATE(ticket_closed_at_local_datetime) BETWEEN @from AND @to
@@ -232,7 +239,7 @@ FROM ${access.warehouse.table("rpt_shopify_order_fulfillment")} WHERE sm_store_i
     "fulfillment-age": queueAgeBands(table, "order_created_at", openOrder, "orders_synced_at"),
     "service-age": queueAgeBands(table, "ticket_created_at", openTicket),
     "ticket-arrivals": `SELECT DATE(ticket_created_at_local_datetime) AS day, COUNT(DISTINCT sm_ticket_key) AS tickets_received FROM ${table} WHERE sm_store_id = @store_id AND ${notSpam} AND DATE(ticket_created_at_local_datetime) BETWEEN @from AND @to GROUP BY day ORDER BY day DESC`,
-    "subscription-list": `SELECT subscription_id, subscription_status, CAST(subscription_created_at AS STRING) AS created_utc FROM ${table} WHERE sm_store_id = @store_id AND DATE(subscription_created_at, @zone) BETWEEN @from AND @to ORDER BY subscription_created_at DESC, subscription_id LIMIT 100`,
+    "subscription-list": `SELECT subscription_id, subscription_status, CAST(subscription_created_at AS STRING) AS created_utc FROM ${table} WHERE sm_store_id = @store_id AND DATE(subscription_created_at, @zone) BETWEEN @from AND @to ORDER BY subscription_created_at DESC, subscription_id ${listLimit}`,
     subscriptions: `SELECT date, SUM(subscriptions_active) AS active, SUM(subscriptions_new) AS starts, SUM(subscriptions_cancelled) AS cancellations, SUM(subscriptions_cancelled_passive) AS passive
 FROM ${table}
 WHERE sm_store_id = @store_id AND date BETWEEN @from AND @to
@@ -247,11 +254,11 @@ SELECT COALESCE(NULLIF(order_name, ''), order_id) AS order_reference,
 FROM store_records CROSS JOIN (SELECT CAST(MAX(orders_synced_at) AS STRING) AS synced_utc FROM store_records)
 WHERE ${openOrder}
 ORDER BY order_created_at ASC NULLS LAST, order_id
-LIMIT 100`,
+${listLimit}`,
     inventory: `SELECT sku, product_title, inventory_location_name, CAST(inventory_snapshot_at AS STRING) AS snapshot_utc, inventory_quantity_available
 FROM (${eligibleInventory})
-ORDER BY inventory_quantity_available ASC NULLS LAST, sm_inventory_position_key LIMIT 100`,
-    "inventory-locations": `SELECT inventory_location_name, SUM(inventory_quantity_available) AS available_units FROM (${eligibleInventory}) GROUP BY inventory_location_name ORDER BY available_units DESC, inventory_location_name LIMIT 100`,
+ORDER BY inventory_quantity_available ASC NULLS LAST, sm_inventory_position_key ${listLimit}`,
+    "inventory-locations": `SELECT inventory_location_name, SUM(inventory_quantity_available) AS available_units FROM (${eligibleInventory}) GROUP BY inventory_location_name ORDER BY available_units DESC, inventory_location_name ${listLimit}`,
     "inventory-totals": `SELECT SUM(inventory_quantity_available) AS available_units, COUNTIF(inventory_quantity_available <= 0) AS out_of_stock_positions, COUNT(*) AS eligible_positions,
  FORMAT_TIMESTAMP('%Y-%m-%d %H:%M UTC', MAX(inventory_snapshot_at), 'UTC') AS snapshot_utc
 FROM (${eligibleInventory}) HAVING COUNT(*) > 0`,
@@ -259,7 +266,7 @@ FROM (${eligibleInventory}) HAVING COUNT(*) > 0`,
 FROM ${table}
 WHERE sm_store_id = @store_id AND ${openTicket}
 ORDER BY ticket_created_at ASC NULLS LAST, sm_ticket_key
-LIMIT 100`,
+${listLimit}`,
     // The signals join reads only the partitions an order in the window can sit in: its UTC time is within a day of its local date.
     attribution: `WITH eligible AS (
  SELECT DISTINCT sm_store_id, sm_order_key FROM ${access.warehouse.table("obt_orders")} WHERE sm_store_id = @store_id AND DATE(order_processed_at_local_datetime) BETWEEN @from AND @to AND is_order_sm_valid AND sm_order_key IS NOT NULL
@@ -294,17 +301,16 @@ FROM kept GROUP BY kept_channel ORDER BY kept_channel IS NULL, attributed_orders
           ]
         : []),
     ],
-    maxRows:
-      module === "subscriptions" ||
-      module === "ticket-arrivals" ||
-      module === "closed-tickets" ||
-      module === "fulfillment-history" ||
-      module === "support-history" ||
-      module === "subscriber-movement"
-        ? 1000
-        : 100,
+    maxRows: "list" in report ? LIST_ROWS : "daily" in report ? rangeLength(filters.range) : 100,
+    partial: "list" in report,
+    ...("cached" in report && {
+      cache: CACHE_POLICY.aggregate,
+    }),
   });
-  return result.rows.map((row) =>
-    result.fields.map((field) => (row[field.name] == null ? "Unknown" : String(row[field.name]))),
-  );
+  return {
+    rows: result.rows.map((row) =>
+      result.fields.map((field) => (row[field.name] == null ? "Unknown" : String(row[field.name]))),
+    ),
+    truncated: result.truncated,
+  };
 }
