@@ -275,8 +275,7 @@ LIMIT 100`,
 ), kept AS (
  SELECT IF(channel_rank>95, NULL, marketing_channel) AS kept_channel, attributed_orders FROM ranked
 )
-SELECT COALESCE(kept_channel, ${allOtherChannels}) AS marketing_channel, SUM(attributed_orders) AS attributed_orders,
- SAFE_DIVIDE(SUM(attributed_orders),SUM(SUM(attributed_orders)) OVER ()) AS share_of_orders_shown
+SELECT COALESCE(kept_channel, ${allOtherChannels}) AS marketing_channel, SUM(attributed_orders) AS attributed_orders
 FROM kept GROUP BY kept_channel ORDER BY kept_channel IS NULL, attributed_orders DESC, marketing_channel`,
   };
   const result = await access.warehouse.query({

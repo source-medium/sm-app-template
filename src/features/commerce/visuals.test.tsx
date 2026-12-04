@@ -30,6 +30,24 @@ it("keeps both models' credit when the chart has more channels than fit", () => 
   expect(plotted[0]).toMatchObject({ label: "Other channels", v1: 0, v2: 12 });
   expect(plotted.at(-1)).toMatchObject({ label: "All other channels", v1: 14, v2: 0 });
   expect(["v1", "v2"].map((key) => plotted.reduce((sum, row) => sum + Number(row[key]), 0))).toEqual([21, 21]);
+  expect(vi.mocked(ChartCard).mock.calls[0]?.[0].description).toContain("All other channels");
+});
+
+it("names the remaining-channels bar only when the chart has one", () => {
+  for (const section of ["model-comparison", "attribution"] as const) {
+    vi.mocked(ChartCard).mockClear();
+    render(
+      <CommerceVisuals section={section} rows={[["Email", "3", "1"]]} range={OCTOBER} today={TODAY}>
+        {null}
+      </CommerceVisuals>,
+    );
+    const chart = vi.mocked(ChartCard).mock.calls.at(-1)?.[0];
+    expect(
+      chart?.data.map((row) => row.label),
+      section,
+    ).toEqual(["Email"]);
+    expect(chart?.description, section).not.toContain("All other channels");
+  }
 });
 
 it("charts the top attribution bars, every status, and the remaining channels in one bar", () => {
