@@ -3,7 +3,8 @@ import { MissingModule } from "./missing-module";
 import { storeSourcesHref } from "@/lib/data/store-sources.server";
 import { confirmedMiss, loadModuleAvailability, type ModuleAvailability } from "@/lib/data/module-readiness.server";
 import type { RegionMissing } from "@/components/patterns/data-region";
-import { Suspense } from "react";
+import { CachedResultsNote } from "@/components/patterns/cached-results-note";
+import { Fragment, Suspense } from "react";
 import { cookies } from "next/headers";
 import type { MetricBinding } from "@/lib/metric-binding";
 import { DataStatus, PendingDataStatus } from "./data-status";
@@ -192,17 +193,21 @@ export async function ReportPage({
     (stores) => stores.find((item) => item.id === storeId)?.label ?? storeId,
     () => storeId,
   );
+  // A missing-data state may rest on cached answers, so it says how old they may be.
+  const noticeZone = store.status === "ready" ? store.timeZone : "UTC";
   const missingNotice = async (reason: string, heading?: string, dataNeeded?: string) => (
-    <MissingModule
-      key={heading ?? pathname}
-      pathname={pathname}
-      reason={reason}
-      heading={heading}
-      dataNeeded={dataNeeded}
-      storeName={await storeName}
-      sample={access.mode === "sample"}
-      sourcesHref={storeSourcesHref(storeId, access)}
-    />
+    <Fragment key={heading ?? pathname}>
+      <MissingModule
+        pathname={pathname}
+        reason={reason}
+        heading={heading}
+        dataNeeded={dataNeeded}
+        storeName={await storeName}
+        sample={access.mode === "sample"}
+        sourcesHref={storeSourcesHref(storeId, access)}
+      />
+      <CachedResultsNote timeZone={noticeZone} />
+    </Fragment>
   );
   /** The whole-view missing state, once confirmed: by the warehouse or sample feeds, or by the view's own empty queries. */
   const viewMiss = (confirm?: () => Promise<boolean>) =>
@@ -275,7 +280,10 @@ export async function ReportPage({
       return {
         absent: ready.absent?.includes(href) ?? false,
         notice: report?.sections?.[key]?.waitsForObservation ? (
-          <EmptyState message={title + ". " + reason} />
+          <>
+            <EmptyState message={title + ". " + reason} />
+            <CachedResultsNote timeZone={noticeZone} />
+          </>
         ) : (
           await missingNotice(reason, source ? title : title + " needs data", source)
         ),

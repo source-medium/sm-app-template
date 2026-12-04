@@ -16,9 +16,8 @@
  * (single-flight with any concurrent miss, kept alive with waitUntil); after
  * both windows the request waits for the warehouse. A failed background run
  * leaves the entry as it was and logs its own warning line. An empty result is
- * served only while fresh, whatever its policy: absence is the answer a
- * delivery overturns, and the missing-data state it leads to does not say how
- * old it is.
+ * no exception: whatever a view shows from a cached result, a missing-data
+ * notice included, says when it was queried.
  *
  * A warehouse run belongs to no caller's wait. It runs within the deadline of
  * the caller that started it (the client's default when none is given); each
@@ -336,9 +335,6 @@ export async function cachedQuery(
       const fresh: QueryResult = { ...result, servedFrom: "warehouse", queriedAt };
       // A truncated result reaches here only when the query declared partial, so its truncation is part of what the view shows.
       const completed = now();
-      // An empty result is served only while fresh: absence (no rows, no published model, no column) is
-      // the answer a delivery overturns, and the missing-data state it leads to is not labeled as cached.
-      const staleSeconds = result.rows.length ? policy.staleSeconds : 0;
       const entry: Entry = {
         contract: ENTRY_CONTRACT,
         fields: result.fields,
@@ -347,7 +343,7 @@ export async function cachedQuery(
         receipt: { job: result.job, bytesBilled: result.bytesBilled, cacheHit: result.cacheHit },
         queriedAt,
         freshUntil: completed + policy.maxAgeSeconds * 1000,
-        staleUntil: completed + (policy.maxAgeSeconds + staleSeconds) * 1000,
+        staleUntil: completed + (policy.maxAgeSeconds + policy.staleSeconds) * 1000,
       };
       const serialized = JSON.stringify(entry);
       if (serialized.length > CACHE_MAX_ENTRY_BYTES) {
@@ -369,7 +365,7 @@ export async function cachedQuery(
       remember(key, entry, serialized.length);
       if (store) {
         const write = store
-          .put(key, serialized, policy.maxAgeSeconds + staleSeconds)
+          .put(key, serialized, policy.maxAgeSeconds + policy.staleSeconds)
           .catch(() =>
             logCache({ level: "warn", app_cache: "error", cache_tier: store.name, error_reason: "write_failed" }),
           );

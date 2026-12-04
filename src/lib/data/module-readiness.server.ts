@@ -267,7 +267,6 @@ export const loadModuleAvailability = cache(async (storeId: string, href?: strin
           {
             name: "module_portfolio_coverage",
             cache: CACHE_POLICY.observation,
-            // A row only where one exists: "none" is an empty result, which the cache serves only while fresh.
             sql: `SELECT 1 AS present FROM ${tableOf(report.relation)} WHERE sm_store_id IN UNNEST(JSON_VALUE_ARRAY(@store_ids)) LIMIT 1`,
             params: [{ name: "store_ids", type: "STRING", value: JSON.stringify(stores.map((s) => s.id)) }],
           },
@@ -285,8 +284,8 @@ export const loadModuleAvailability = cache(async (storeId: string, href?: strin
       unobserved.set(report.relation, hrefs);
     } else if (!fields || evidence?.hasData !== true) unknown.push(report.href);
   }
-  // One relation per check, a row only where one exists: "none" is an empty result, which the cache
-  // serves only while fresh, so a delivery lifts a missing-data state within a minute.
+  // One check per relation, so a slow or failing relation leaves only its own reports unconfirmed, and
+  // reports that share a relation share its cached answer.
   const present = new Map(
     await Promise.all(
       [...unobserved.keys()].map(
