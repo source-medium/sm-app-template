@@ -3,12 +3,13 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { ReportPage } from "@/components/shell/report-page";
 import { ReportControls } from "@/components/shell/report-controls";
+import { SalesChannelScope } from "@/components/patterns/sales-channel-scope";
 import { DataRegion } from "@/components/patterns/data-region";
 import { LoadingState } from "@/components/patterns/data-states";
 import { SelectFilter } from "@/components/patterns/select-filter";
 import { MultiChannelFilter, SalesChannelFilter } from "@/components/patterns/multi-channel-filter";
 import { buttonVariants } from "@/components/ui/button";
-import { parseChoice, salesChannelLabel, withParams, type SearchParams } from "@/lib/filters";
+import { parseChoice, withParams, type SearchParams } from "@/lib/filters";
 import { TIME_GRAINS } from "@/lib/time-grain";
 import { getBusiness, getPlatforms, getPerformanceChannels, type PerformanceFilters } from "./queries";
 import { BUSINESS_RELATION, PLATFORM_RELATION } from "./rows";
@@ -62,6 +63,8 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
         const channelSource = Promise.all([missing, otherMissing]).then(([mine, other]) =>
           mine?.absent ? otherView : other?.absent ? view : "both",
         );
+        const roster = channelSource.then((source) => getPerformanceChannels(selected, source));
+        roster.catch(() => undefined); // The picker and the summary handle its failure.
         const platformData = view === "platforms" ? getPlatforms(selected) : null;
         platformData?.catch(() => undefined); // The roster and tables handle the same query's failure.
         const appliedPlatform = <PlatformFilter platform={platform} />;
@@ -70,7 +73,6 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
             ? "Business"
             : `Platform detail: ${platform ? adPlatformLabel(platform) : "Combined platforms"}`;
         const grainLabel = TIME_GRAINS.find((item) => item.value === grain)?.label.toLowerCase();
-        const channelLabel = salesChannelLabel(channel);
         const download = (
           <a
             className={buttonVariants({ variant: "outline", size: "sm" })}
@@ -104,7 +106,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
               summary={[
                 `${reportLabel}, ${grainLabel}`,
                 view === "business" && METRIC_GROUPS.find((item) => item.value === group)?.label,
-                channelLabel,
+                <SalesChannelScope key="channel" selection={channel} roster={roster} />,
               ]}
             >
               <SelectFilter
@@ -124,7 +126,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                 <Suspense key={scope} fallback={<LoadingState variant="control" label="Loading sales channels" />}>
                   <DataRegion
                     timestamp={false}
-                    load={async () => getPerformanceChannels(selected, await channelSource)}
+                    load={() => roster}
                     isEmpty={() => false}
                     emptyMessage="No sales channels."
                     errorContent={applied}

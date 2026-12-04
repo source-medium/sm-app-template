@@ -70,7 +70,7 @@ test("orders: channel selection survives paging and search, and changing it rese
   await expect(page).toHaveURL(
     (url) => url.searchParams.get("q") === name && url.searchParams.get("sales_channel") === "amazon",
   );
-  await expect(page.getByText("No orders match that search, sales channel, and date range.")).toBeVisible();
+  await expect(page.getByText("No valid orders match that search, sales channel, and date range.")).toBeVisible();
   await page.goto("/orders?store=sample-store-a&sales_channel=unknown");
   await expect(page.getByLabel("Sales channel", { exact: true })).toHaveValue("unknown");
   await openFilters(page);
