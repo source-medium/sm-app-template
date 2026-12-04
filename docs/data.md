@@ -1076,6 +1076,9 @@ comparison transitions are explained before opening selected-period details.
 Maps are local Natural Earth 5.1.1 public-domain SVG paths, with provenance,
 checksums, projection and code crosswalks in the feature's `assets/provenance.json`.
 Only country maps and US state maps ship. Other countries use regional tables.
+Both are equal-area (Equal Earth without Antarctica; USGS Albers with Alaska and
+Hawaii insets), so a destination is drawn in its true shape and relative size.
+Shading runs from 0 to the busiest destination drawn, as the legend states.
 Geometry loads only within Geography, and only after opting in on mobile. Table
 links provide equivalent keyboard selection. Regenerate reviewed assets with
 `scripts/build-geography-maps.py`; see its arguments and the provenance sources.
