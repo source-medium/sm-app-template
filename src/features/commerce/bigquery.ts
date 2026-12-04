@@ -181,17 +181,20 @@ ORDER BY short_units DESC NULLS LAST,next_due,sm_product_variant_key LIMIT 100`,
  FROM tickets t LEFT JOIN agent_replied a USING (sm_ticket_key)
  WHERE ${closedTicket} AND DATE(ticket_closed_at_local_datetime) BETWEEN @from AND @to
 )
-SELECT source_system, COALESCE(ticket_assignee_team_name,'Unassigned') AS team, COALESCE(ticket_communication_channel,'Unknown') AS channel, COUNT(*) AS closed_count,
+SELECT source_system, COALESCE(ticket_assignee_team_name,'Unassigned') AS team, COALESCE(ticket_communication_channel,'Unknown') AS channel, COUNT(sm_ticket_key) AS closed_count,
  COUNTIF(is_agent_handled) AS agent_handled,
  ROUND(APPROX_QUANTILES(IF(is_agent_handled, TIMESTAMP_DIFF(ticket_closed_at,ticket_created_at,SECOND)/3600.0, NULL),100)[SAFE_OFFSET(50)],1) AS resolution_hours,
- ROUND(100 * SAFE_DIVIDE(COUNTIF(is_ticket_one_touch), COUNT(*)), 1) AS one_touch_pct,
+ ROUND(100 * SAFE_DIVIDE(COUNTIF(is_ticket_one_touch), COUNT(sm_ticket_key)), 1) AS one_touch_pct,
  ROUND(AVG(SAFE_CAST(ticket_csat_score AS FLOAT64)),2) AS csat, COUNT(SAFE_CAST(ticket_csat_score AS FLOAT64)) AS responses,
- ROUND(100 * SAFE_DIVIDE(COUNT(SAFE_CAST(ticket_csat_score AS FLOAT64)), COUNT(*)), 1) AS csat_response_rate,
+ ROUND(100 * SAFE_DIVIDE(COUNT(SAFE_CAST(ticket_csat_score AS FLOAT64)), COUNT(sm_ticket_key)), 1) AS csat_response_rate,
  ANY_VALUE(closed_without_close_time) AS closed_without_close_time
-FROM closed CROSS JOIN close_gaps GROUP BY source_system,team,channel ORDER BY closed_count DESC,source_system,team,channel LIMIT 100`,
+FROM close_gaps LEFT JOIN closed ON TRUE GROUP BY source_system,team,channel
+HAVING COUNT(sm_ticket_key)>0 OR ANY_VALUE(closed_without_close_time)>0
+ORDER BY closed_count DESC,source_system,team,channel LIMIT 100`,
     "closed-tickets": `WITH ${supportTickets(table)}
 SELECT DATE(ticket_closed_at_local_datetime) AS day, COUNT(DISTINCT sm_ticket_key) AS closed_count, ANY_VALUE(closed_without_close_time) AS closed_without_close_time
-FROM tickets CROSS JOIN close_gaps WHERE ${closedTicket} AND DATE(ticket_closed_at_local_datetime) BETWEEN @from AND @to GROUP BY day ORDER BY day DESC`,
+FROM close_gaps LEFT JOIN tickets ON ${closedTicket} AND DATE(ticket_closed_at_local_datetime) BETWEEN @from AND @to
+GROUP BY day HAVING COUNT(sm_ticket_key)>0 OR ANY_VALUE(closed_without_close_time)>0 ORDER BY day DESC`,
     "first-reply": `WITH opened AS (SELECT sm_store_id,sm_ticket_key,ticket_created_at,ticket_communication_channel FROM ${table} WHERE sm_store_id = @store_id AND DATE(ticket_created_at_local_datetime) BETWEEN @from AND @to AND is_ticket_from_agent IS FALSE AND ${notSpam}),
 replies AS (SELECT t.sm_store_id,t.sm_ticket_key,t.ticket_communication_channel, t.ticket_created_at,MIN(m.message_sent_at) AS first_reply
 FROM opened t LEFT JOIN ${access.warehouse.table("obt_customer_support_ticket_messages")} m ON t.sm_store_id=m.sm_store_id AND t.sm_ticket_key=m.sm_ticket_key

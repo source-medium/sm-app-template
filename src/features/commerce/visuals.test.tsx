@@ -162,3 +162,21 @@ it("says how current the open order count is", () => {
   );
   expect(getByText("Includes Shopify updates through Dec 1, 2026, 2:40 PM UTC.")).toBeVisible();
 });
+
+it.each([
+  ["closed-tickets", ["Unknown", "0", "1"]],
+  [
+    "service-quality",
+    ["Unknown", "Unassigned", "Unknown", "0", "0", "Unknown", "Unknown", "Unknown", "0", "Unknown", "1"],
+  ],
+] as const)("shows the undated-only warning for %s without plotting a fictitious closure", (section, row) => {
+  const result = render(
+    <CommerceVisuals section={section} rows={[[...row]]} range={OCTOBER} today={TODAY}>
+      {null}
+    </CommerceVisuals>,
+  );
+  expect(
+    result.getByText("1 closed ticket created in this period has no close time and is not counted."),
+  ).toBeDefined();
+  expect(ChartCard).not.toHaveBeenCalled();
+});

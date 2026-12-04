@@ -1,10 +1,11 @@
+import { EmptyState } from "@/components/patterns/data-states";
 import { CohortMatrix } from "@/components/patterns/cohort-matrix";
 import { ChartCard } from "@/components/charts/chart-card";
 import { buildChartData } from "@/components/charts/chart-data";
 import { KpiCard } from "@/components/patterns/kpi-card";
 import { addDays, datesInRange, weekStart, type DateRange } from "@/lib/filters";
 import { formatCount, formatDay, formatMonth, formatUtcObservation } from "@/lib/format";
-import { type CommerceModule } from "./modules";
+import { modules, type CommerceModule } from "./modules";
 import { closedWithoutCloseTime, shopifyUpdatesThrough } from "./worklist";
 
 function count(cell: string | undefined) {
@@ -201,6 +202,17 @@ export function CommerceVisuals({
 }) {
   const first = rows[0];
   if (!first) return null;
+  // A count-only result preserves the source gap when there are no dated closures to chart.
+  if ((section === "closed-tickets" && first[1] === "0") || (section === "service-quality" && first[3] === "0")) {
+    const gap = closedWithoutCloseTime(first.at(-1));
+    if (gap)
+      return (
+        <div className="space-y-3">
+          <h2 className="text-lg font-semibold">{modules[section].heading}</h2>
+          <EmptyState message={gap} />
+        </div>
+      );
+  }
   switch (section) {
     case "subscriptions": {
       const { missing, gaps } = missingDays(rows, range, today);
