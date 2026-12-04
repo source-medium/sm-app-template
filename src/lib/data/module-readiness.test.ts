@@ -1,5 +1,6 @@
 import { assert, beforeEach, expect, it, vi } from "vitest";
 import { appConfig } from "@/app.config";
+import { CACHE_POLICY } from "./query-cache";
 import { WarehouseError } from "./warehouse-error";
 import { confirmedMiss, loadModuleAvailability } from "./module-readiness.server";
 const { query, guard, metadata, stores, documented } = vi.hoisted(() => ({
@@ -217,14 +218,41 @@ it("marks a miss the dictionary alone observed as unconfirmed, and a row check's
   expect(ready.unconfirmed).toContain("/fulfillment#fulfillment");
   expect(ready.missing["/subscriptions"]).toBeTruthy();
   expect(ready.unconfirmed ?? []).not.toContain("/subscriptions");
-  // A row check's "no" stands as proof, so it is an empty result, which the cache serves only while fresh:
-  // one relation per check, a row only where one exists.
+});
+
+it("checks each unobserved relation on its own, cached as an observation, so a failed check leaves only its reports unconfirmed", async () => {
+  const failing = "rpt_subscriptions_performance_daily";
+  guard.mockResolvedValue(live());
+  metadata.mockResolvedValue({ sources: [] });
+  query.mockImplementation(async (request: { name: string; sql: string }) => {
+    if (request.name === "module_columns") return { rows: allColumns };
+    if (request.name === "module_store_coverage" && request.sql.includes(table(failing)))
+      throw new WarehouseError("deadline_exceeded");
+    return { rows: [] };
+  });
+  query.mockClear();
+  const ready = await loadModuleAvailability("store");
   const checks = query.mock.calls
-    .map(([request]) => request)
+    .map(([request]) => request as { name: string; sql: string; cache?: unknown })
     .filter((request) => request.name === "module_store_coverage");
-  expect(checks.length).toBeGreaterThan(0);
-  for (const check of checks)
-    expect(check.sql).toMatch(/^SELECT 1 AS present FROM `[^`]+` WHERE sm_store_id = @store_id LIMIT 1$/);
+  expect(checks.length).toBeGreaterThan(1);
+  expect(new Set(checks.map((check) => check.sql)).size).toBe(checks.length);
+  for (const check of checks) {
+    expect(check.sql.match(/`[^`]+`/g), check.sql).toHaveLength(1);
+    expect(check.cache).toBe(CACHE_POLICY.observation);
+  }
+  const reading = appConfig.nav.flatMap((item) => [
+    ...(item.requirement?.relation === failing ? [item.href] : []),
+    ...Object.entries(item.sections ?? {}).flatMap(([key, source]) =>
+      source.relation === failing ? [item.href + "#" + key] : [],
+    ),
+  ]);
+  expect(reading.length).toBeGreaterThan(0);
+  for (const href of reading) {
+    expect(ready.unknown, href).toContain(href);
+    expect(ready.missing[href], href).toBeUndefined();
+  }
+  expect(ready.missing["/fulfillment"]).toBeTruthy();
 });
 
 it("hides data only on a confirmed miss", async () => {
@@ -297,6 +325,8 @@ it("checks every data-backed report for the authorized store and keeps a covered
     if (request.name === "module_columns") return { rows: allColumns };
     if (request.name === "module_store_coverage") return { rows: [] };
     expect(request.name).toBe("module_portfolio_coverage");
+    // A roster-wide answer is almost always yes: cached, it costs the navigation nothing while it refreshes.
+    expect(request.cache).toBe(CACHE_POLICY.observation);
     expect(JSON.parse(request.params[0].value)).toEqual(["full", "empty"]);
     return { rows: [{ present: 1 }] };
   });
