@@ -267,14 +267,13 @@ export const loadModuleAvailability = cache(async (storeId: string, href?: strin
           {
             name: "module_portfolio_coverage",
             cache: CACHE_POLICY.observation,
-            sql: `SELECT EXISTS(SELECT 1 FROM ${tableOf(report.relation)} WHERE sm_store_id IN UNNEST(JSON_VALUE_ARRAY(@store_ids))) AS has_rows`,
+            // A row only where one exists: "none" is an empty result, which the cache serves only while fresh.
+            sql: `SELECT 1 AS present FROM ${tableOf(report.relation)} WHERE sm_store_id IN UNNEST(JSON_VALUE_ARRAY(@store_ids)) LIMIT 1`,
             params: [{ name: "store_ids", type: "STRING", value: JSON.stringify(stores.map((s) => s.id)) }],
           },
           { signal: AbortSignal.timeout(2500) },
         );
-        const hasRows = checked.rows[0]?.has_rows;
-        if (hasRows === false || hasRows === "false") markMissing(report, emptyReason(report));
-        else if (hasRows !== true && hasRows !== "true") unknown.push(report.href);
+        if (!checked.rows.length) markMissing(report, emptyReason(report));
       } catch (error) {
         if (!(error instanceof WarehouseError)) throw error;
         unknown.push(report.href);
@@ -286,35 +285,42 @@ export const loadModuleAvailability = cache(async (storeId: string, href?: strin
       unobserved.set(report.relation, hrefs);
     } else if (!fields || evidence?.hasData !== true) unknown.push(report.href);
   }
-  if (unobserved.size) {
-    const sql = [...unobserved.keys()]
-      .map(
-        (relation) =>
-          `SELECT '${relation}' AS relation, EXISTS(SELECT 1 FROM ${tableOf(relation)} WHERE sm_store_id = @store_id) AS has_rows`,
-      )
-      .join("\nUNION ALL\n");
-    const checks = await warehouse
-      .query(
-        {
-          name: "module_store_coverage",
-          cache: CACHE_POLICY.observation,
-          sql,
-          params: [{ name: "store_id", type: "STRING", value: storeId }],
-        },
-        { signal: AbortSignal.timeout(2500) },
-      )
-      .catch((error) => {
-        if (!(error instanceof WarehouseError)) throw error;
-        return null;
-      });
-    for (const [relation, hrefs] of unobserved) {
-      const hasRows = checks?.rows.find((row) => row.relation === relation)?.has_rows;
-      for (const href of hrefs) {
-        if (hasRows === false || hasRows === "false") {
-          const report = resolved.find((r) => r.href === href && r.relation === relation);
-          if (report) markMissing(report, emptyReason(report));
-        } else if (hasRows !== true && hasRows !== "true") unknown.push(href);
-      }
+  // One relation per check, a row only where one exists: "none" is an empty result, which the cache
+  // serves only while fresh, so a delivery lifts a missing-data state within a minute.
+  const present = new Map(
+    await Promise.all(
+      [...unobserved.keys()].map(
+        async (relation) =>
+          [
+            relation,
+            await warehouse
+              .query(
+                {
+                  name: "module_store_coverage",
+                  cache: CACHE_POLICY.observation,
+                  sql: `SELECT 1 AS present FROM ${tableOf(relation)} WHERE sm_store_id = @store_id LIMIT 1`,
+                  params: [{ name: "store_id", type: "STRING", value: storeId }],
+                },
+                { signal: AbortSignal.timeout(2500) },
+              )
+              .then(
+                (checked) => checked.rows.length > 0,
+                (error) => {
+                  if (!(error instanceof WarehouseError)) throw error;
+                  return undefined;
+                },
+              ),
+          ] as const,
+      ),
+    ),
+  );
+  for (const [relation, hrefs] of unobserved) {
+    const hasRows = present.get(relation);
+    for (const href of hrefs) {
+      if (hasRows === false) {
+        const report = resolved.find((r) => r.href === href && r.relation === relation);
+        if (report) markMissing(report, emptyReason(report));
+      } else if (hasRows === undefined) unknown.push(href);
     }
   }
   return availability();

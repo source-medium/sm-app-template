@@ -79,13 +79,8 @@ it("a report asks for itself alone: the same answer for it, and none of another 
   metadata.mockResolvedValue({ sources: [] });
   query.mockImplementation(async (request: { name: string; sql: string }) => {
     if (request.name === "module_columns") return { rows: allColumns };
-    if (request.name === "module_portfolio_coverage") return { rows: [{ has_rows: true }] };
-    return {
-      rows: [...request.sql.matchAll(/SELECT '([^']+)' AS relation/g)].map(([, relation]) => ({
-        relation,
-        has_rows: false,
-      })),
-    };
+    if (request.name === "module_portfolio_coverage") return { rows: [{ present: 1 }] };
+    return { rows: [] };
   });
   const names = () => query.mock.calls.map(([request]) => (request as { name: string }).name);
   const everything = await loadModuleAvailability("store");
@@ -173,6 +168,8 @@ it.each([
     const reads: string[] = [];
     query.mockImplementation(async (request) => {
       reads.push(request.sql + JSON.stringify(request.params));
+      // Every published relation has this store's rows; only the model is in question.
+      if (request.name.endsWith("_coverage")) return { rows: [{ present: 1 }] };
       return { rows: request.name === "module_columns" ? allColumns : [] };
     });
     const ready = await loadModuleAvailability("store");
@@ -212,12 +209,7 @@ it("marks a miss the dictionary alone observed as unconfirmed, and a row check's
   }));
   query.mockImplementation(async (request) => {
     if (request.name === "module_columns") return { rows: allColumns };
-    return {
-      rows: [...request.sql.matchAll(/SELECT '([^']+)' AS relation/g)].map(([, relation]) => ({
-        relation,
-        has_rows: false,
-      })),
-    };
+    return { rows: [] };
   });
   const ready = await loadModuleAvailability("store");
   expect(ready.missing["/fulfillment"]).toBeTruthy();
@@ -225,6 +217,14 @@ it("marks a miss the dictionary alone observed as unconfirmed, and a row check's
   expect(ready.unconfirmed).toContain("/fulfillment#fulfillment");
   expect(ready.missing["/subscriptions"]).toBeTruthy();
   expect(ready.unconfirmed ?? []).not.toContain("/subscriptions");
+  // A row check's "no" stands as proof, so it is an empty result, which the cache serves only while fresh:
+  // one relation per check, a row only where one exists.
+  const checks = query.mock.calls
+    .map(([request]) => request)
+    .filter((request) => request.name === "module_store_coverage");
+  expect(checks.length).toBeGreaterThan(0);
+  for (const check of checks)
+    expect(check.sql).toMatch(/^SELECT 1 AS present FROM `[^`]+` WHERE sm_store_id = @store_id LIMIT 1$/);
 });
 
 it("hides data only on a confirmed miss", async () => {
@@ -263,7 +263,7 @@ it("distinguishes store coverage from open orders before the dictionary observes
     if (request.name === "module_columns") return { rows: columns };
     expect(request.sql).toContain("WHERE sm_store_id = @store_id");
     expect(request.sql).not.toContain("WHERE order_fulfillment_status");
-    return { rows: [{ relation: report.relation, has_rows: request.params[0].value === "fulfilled-store" }] };
+    return { rows: request.params[0].value === "fulfilled-store" ? [{ present: 1 }] : [] };
   });
   expect((await loadModuleAvailability("fulfilled-store")).missing["/fulfillment"]).toBeUndefined();
   const noFeed = await loadModuleAvailability("no-feed");
@@ -298,7 +298,7 @@ it("checks every data-backed report for the authorized store and keeps a covered
     if (request.name === "module_store_coverage") return { rows: [] };
     expect(request.name).toBe("module_portfolio_coverage");
     expect(JSON.parse(request.params[0].value)).toEqual(["full", "empty"]);
-    return { rows: [{ has_rows: true }] };
+    return { rows: [{ present: 1 }] };
   });
   expect((await loadModuleAvailability("full")).missing).toEqual({});
   const empty = await loadModuleAvailability("empty");
@@ -311,7 +311,7 @@ it("checks every data-backed report for the authorized store and keeps a covered
   expect(partial.missing["/subscriptions#subscriptions"]).toBeTruthy();
   expect(partial.missing["/subscriptions#subscription-list"]).toBeUndefined();
   query.mockImplementation(async (request) => ({
-    rows: request.name === "module_columns" ? allColumns : [{ has_rows: false }],
+    rows: request.name === "module_columns" ? allColumns : [],
   }));
   expect((await loadModuleAvailability("empty-portfolio")).missing["/stores"]).toBeTruthy();
 });
@@ -355,12 +355,7 @@ it("checks only the published fields of a relation a section reads without needi
   query.mockImplementation(async (request) => {
     if (request.name === "module_columns") return { rows: allColumns };
     rowChecks.push(request.sql);
-    return {
-      rows: [...request.sql.matchAll(/SELECT '([^']+)' AS relation/g)].map(([, relation]) => ({
-        relation,
-        has_rows: false,
-      })),
-    };
+    return { rows: [] };
   });
   const ready = await loadModuleAvailability("store");
   expect(ready.missing["/attribution#attribution"]).toBeUndefined();

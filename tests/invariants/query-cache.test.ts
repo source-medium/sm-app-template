@@ -3,7 +3,7 @@
  * and how a refresh bypasses it. Runs in Node and workerd through the real
  * requireViewer(), REST client and fake BigQuery.
  */
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeEach, expect, it, vi } from "vitest";
 import { goLive, requestHeaders, ROSTER_FIELDS, rowsResponse, storeRow } from "../helpers/live";
 import { googleError } from "../fake-bigquery/fake-bigquery";
 import { requireViewer } from "@/lib/auth/require-viewer";
@@ -41,6 +41,12 @@ const aggregate = (storeId = "store-a", sql = "SELECT SUM(x) AS total FROM t WHE
   params: [{ name: "store_id", type: "STRING" as const, value: storeId }],
 });
 const lines: LogEvent[] = [];
+/** A jobs.query answer held until `answered`, aborting as fetch does when its request's signal fires. */
+const heldUntil = (answered: Promise<void>, signal?: AbortSignal) =>
+  new Promise<Response>((resolve, reject) => {
+    signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+    void answered.then(() => resolve(rowsResponse(fields, [{ total: "1" }])));
+  });
 
 function fakeStore(): CacheStore & { map: Map<string, { value: string; ttl: number }>; fail?: boolean } {
   const map = new Map<string, { value: string; ttl: number }>();
@@ -297,7 +303,13 @@ it("expires entries past their policy and bypasses the cache for a Refresh", asy
   expect(nextCache.refresh).toHaveBeenCalledOnce();
   const refreshed = await requireViewer({ live: true });
   expect(refreshed.request.bypassCache).toBe(true);
-  expect((await refreshed.warehouse.query(aggregate())).servedFrom).toBe("warehouse");
+  // Its identical reads (the sidebar's, the report's own checks, the status strip's) share one run.
+  const [read, again] = await Promise.all([
+    refreshed.warehouse.query(aggregate()),
+    refreshed.warehouse.query(aggregate()),
+  ]);
+  expect(read.servedFrom).toBe("warehouse");
+  expect(again.rows).toEqual(read.rows);
   expect(lines.filter((line) => line.event === "bq_query").at(-1)?.app_cache).toBe("bypass");
   // The next request is an ordinary one, served from the replaced entry.
   requestHeaders.current = new Headers({ authorization: `Basic ${btoa(`viewer:${TEST_PASSWORD}`)}` });
@@ -305,6 +317,166 @@ it("expires entries past their policy and bypasses the cache for a Refresh", asy
   expect(next.request.bypassCache).toBe(false);
   expect((await next.warehouse.query(aggregate())).servedFrom).toBe("app-cache");
   expect(fake.calls.filter((call) => call.kind === "submit")).toHaveLength(3);
+});
+
+it("serves an empty result only while fresh, so a stale one never hides newly delivered data", async () => {
+  const store = fakeStore();
+  setQueryCacheStore(store);
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-10-24T12:00:00Z"));
+  let rows: Record<string, string>[] = [];
+  const fake = await goLive({ submit: () => rowsResponse(fields, rows) });
+  await (await warehouse()).query(aggregate());
+  expect([...store.map.values()][0]?.ttl).toBe(CACHE_POLICY.aggregate.maxAgeSeconds);
+  vi.setSystemTime(new Date("2026-10-24T12:04:59Z"));
+  nextViewerRequest();
+  expect((await (await warehouse()).query(aggregate())).servedFrom).toBe("app-cache");
+  // Past its fresh age the request waits for the warehouse, which now has the delivered rows.
+  vi.setSystemTime(new Date("2026-10-24T12:05:01Z"));
+  rows = [{ total: "1" }];
+  nextViewerRequest();
+  expect(await (await warehouse()).query(aggregate())).toMatchObject({
+    servedFrom: "warehouse",
+    rows: [{ total: "1" }],
+  });
+  expect(fake.calls.filter((call) => call.kind === "submit")).toHaveLength(2);
+});
+
+it("lets a caller stop waiting while the run it started finishes and serves the next request", async () => {
+  const work: Promise<unknown>[] = [];
+  setQueryCacheStore(null, (promise) => work.push(promise));
+  let release = () => {};
+  const answered = new Promise<void>((resolve) => (release = resolve));
+  const fake = await goLive({
+    submit: (_, signal) => heldUntil(answered, signal),
+  });
+  const deadline = new AbortController();
+  const waiting = (await warehouse()).query(aggregate(), { signal: deadline.signal });
+  await vi.waitFor(() => expect(fake.calls.some((call) => call.kind === "submit")).toBe(true));
+  deadline.abort(new DOMException("Deadline exceeded", "TimeoutError"));
+  await expect(waiting).rejects.toMatchObject({ kind: "deadline_exceeded" });
+  expect(lines.find((line) => line.error_reason === "wait_ended")).toMatchObject({
+    event: "app_cache",
+    level: "warn",
+    error_kind: "deadline_exceeded",
+  });
+  release();
+  await Promise.all(work);
+  nextViewerRequest();
+  expect((await (await warehouse()).query(aggregate())).servedFrom).toBe("app-cache");
+  expect(fake.calls.filter((call) => call.kind === "submit")).toHaveLength(1);
+});
+
+it("bounds a shared run by its starting caller's deadline, as an uncached query is", async () => {
+  await goLive({ submit: (_, signal) => heldUntil(new Promise(() => {}), signal) });
+  // A deadline during the one submission cannot tell whether the job started.
+  await expect((await warehouse()).query(aggregate(), { deadlineMs: 50 })).rejects.toMatchObject({
+    kind: "submission_indeterminate",
+  });
+  expect(lines.find((line) => line.event === "bq_query")).toMatchObject({
+    level: "warn",
+    error_kind: "submission_indeterminate",
+  });
+});
+
+it("reads a stale shared entry once: its background run does not read it again", async () => {
+  const work: Promise<unknown>[] = [];
+  const store = fakeStore();
+  setQueryCacheStore(store, (promise) => work.push(promise));
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-10-24T12:00:00Z"));
+  const fake = await goLive({ submit: () => rowsResponse(fields, [{ total: "1" }]) });
+  await (await warehouse()).query(aggregate());
+  await Promise.all(work);
+  // Another isolate: memory is empty and the shared entry is stale.
+  resetQueryCache();
+  vi.setSystemTime(new Date("2026-10-24T12:06:00Z"));
+  const reads = vi.spyOn(store, "get");
+  nextViewerRequest();
+  // Served at once from the stale shared entry, as of its own query.
+  expect(await (await warehouse()).query(aggregate())).toMatchObject({
+    servedFrom: "app-cache",
+    queriedAt: "2026-10-24T12:00:00.000Z",
+  });
+  await Promise.all(work);
+  expect(reads).toHaveBeenCalledTimes(1);
+  expect(fake.calls.filter((call) => call.kind === "submit")).toHaveLength(2);
+});
+
+it("never ends a joining caller's wait with the budget of the caller that started the run", async () => {
+  let release = () => {};
+  const answered = new Promise<void>((resolve) => (release = resolve));
+  const fake = await goLive({
+    submit: (_, signal) => heldUntil(answered, signal),
+  });
+  const starter = new AbortController();
+  const first = (await warehouse()).query(aggregate(), { signal: starter.signal });
+  await vi.waitFor(() => expect(fake.calls.some((call) => call.kind === "submit")).toBe(true));
+  nextViewerRequest();
+  const joiner = (await warehouse()).query(aggregate());
+  nextViewerRequest();
+  // A joiner with its own short budget stops at it, and only it does.
+  await expect(
+    (await warehouse()).query(aggregate(), { signal: AbortSignal.abort(new DOMException("", "TimeoutError")) }),
+  ).rejects.toMatchObject({ kind: "deadline_exceeded" });
+  starter.abort();
+  await expect(first).rejects.toMatchObject({ kind: "cancelled" });
+  release();
+  await expect(joiner).resolves.toMatchObject({ rows: [{ total: "1" }] });
+  expect(fake.calls.filter((call) => call.kind === "submit")).toHaveLength(1);
+});
+
+it("replaces a stale memory entry with another isolate's newer shared one instead of running a job", async () => {
+  const work: Promise<unknown>[] = [];
+  const store = fakeStore();
+  setQueryCacheStore(store, (promise) => work.push(promise));
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-10-24T12:00:00Z"));
+  const fake = await goLive({ submit: () => rowsResponse(fields, [{ total: "1" }]) });
+  await (await warehouse()).query(aggregate());
+  await Promise.all(work);
+  // Another isolate replaced the shared entry at 12:06; this isolate's memory still holds the 12:00 one.
+  const [key, held] = [...store.map][0] ?? assert.fail("no shared entry");
+  const replacedAt = Date.parse("2026-10-24T12:06:00Z");
+  const { maxAgeSeconds, staleSeconds } = CACHE_POLICY.aggregate;
+  store.map.set(key, {
+    ...held,
+    value: JSON.stringify({
+      ...JSON.parse(held.value),
+      rows: [{ total: "2" }],
+      queriedAt: new Date(replacedAt).toISOString(),
+      freshUntil: replacedAt + maxAgeSeconds * 1000,
+      staleUntil: replacedAt + (maxAgeSeconds + staleSeconds) * 1000,
+    }),
+  });
+  vi.setSystemTime(new Date("2026-10-24T12:07:00Z"));
+  nextViewerRequest();
+  // The stale memory entry answers at once; its background run finds the newer shared entry.
+  expect((await (await warehouse()).query(aggregate())).rows).toEqual([{ total: "1" }]);
+  await Promise.all(work);
+  expect(lines.filter((line) => line.event === "app_cache").at(-1)).toMatchObject({
+    app_cache: "revalidate",
+    cache_tier: "fake-kv",
+  });
+  nextViewerRequest();
+  expect(await (await warehouse()).query(aggregate())).toMatchObject({
+    servedFrom: "app-cache",
+    rows: [{ total: "2" }],
+  });
+  expect(fake.calls.filter((call) => call.kind === "submit")).toHaveLength(1);
+});
+
+it("keys a read by the parameters its SQL reads, so every store shares a store-free read", async () => {
+  const fake = await goLive({ submit: () => rowsResponse(fields, [{ total: "1" }]) });
+  const w = await warehouse();
+  // The store parameter only satisfies a fixed-store deployment's check; the SQL never reads it.
+  for (const store of ["store-a", "store-b"]) await w.query(aggregate(store, "SELECT COUNT(*) AS total FROM catalog"));
+  for (const store of ["store-a", "store-b"]) await w.query(aggregate(store));
+  expect(fake.calls.filter((call) => call.kind === "submit")).toHaveLength(3);
+  // A parameter named in another case still counts as read: when in doubt, the key keeps it.
+  for (const store of ["store-a", "store-b"])
+    await w.query(aggregate(store, "SELECT SUM(x) AS total FROM t WHERE sm_store_id = @Store_Id"));
+  expect(fake.calls.filter((call) => call.kind === "submit")).toHaveLength(5);
 });
 
 it("drops a stale entry whose replacement is too large to store, so the next request reads the warehouse", async () => {

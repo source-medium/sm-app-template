@@ -787,37 +787,53 @@ fails if `src/features/orders` ever sets one. The policies are in one place:
 | `catalog`       | 15 m  | up to 1 day            | Metric definitions, field documentation                          |
 | `roster`        | 5 m   | up to 1 day            | The store list                                                   |
 | `aggregate`     | 5 m   | up to 12 hours         | Period totals, series, rankings and the option lists beside them |
-| `observation`   | 60 s  | up to 12 hours         | The dictionary's per-store observations behind the status strip  |
+| `observation`   | 60 s  | up to 12 hours         | Per-store dictionary observations and readiness row checks       |
 
-A fresh result is served as is. Past its fresh age, and only within the
-policy's stale window, it is still served at once while one background run
-replaces it (single-flight with any concurrent miss; on Workers it finishes
-under `waitUntil`), so the first view after a quiet spell does not wait for
-the warehouse. The region's "Loaded at" line names when every cached result it
-used was queried, so an older result is never presented as new. A failed
-background run leaves the entry in place and logs its own warning line; past
-both windows a request waits for the warehouse. **Refresh data** reads nothing
-from the cache. Entries hold rows in BigQuery's wire format, so decoders run after
-the cache and exact decimals survive it. Errors are never stored; a truncated
-result is stored only when the query declared `partial`. Results over 256 KiB
-serialized are served but not stored, and the entry such a result replaces is
-dropped from both tiers, so the next request reads the warehouse. The key is a digest of the deployment
-environment, app, project, datasets, query name, SQL, typed parameters and
-bounds, never a viewer or token: every signed-in viewer of a deployment sees
-the same data, and the checks that decide who is signed in and which store they
-may see run before the cache.
+A fresh result is served as is. Past its fresh age, and only within the policy's
+stale window, it is still served at once while one background run replaces it
+(single-flight with any concurrent miss; on Workers it finishes under
+`waitUntil`), so the first view after a quiet spell does not wait for the
+warehouse. The region's "Loaded at" line names when every cached result it used
+was queried, so an older result is never presented as new. A failed background
+run leaves the entry in place and logs its own warning line; past both windows a
+request waits for the warehouse. An empty result is served only while fresh,
+under any policy: absence is the answer a delivery overturns, so a stale one
+would hide newly delivered data or keep a report in its missing-data state. A
+readiness check therefore returns a row only where one exists, and a "yes" can
+be served stale while a "no" cannot. **Refresh data** reads nothing stored
+before it, and its own identical reads share one run. Entries hold rows in
+BigQuery's wire format, so decoders run after the cache and exact decimals
+survive it. Errors are never stored; a truncated result is stored only when the
+query declared `partial`. Results over 256 KiB serialized are served but not
+stored, and the entry such a result replaces is dropped from both tiers, so the
+next request reads the warehouse. The key is a digest of the deployment
+environment, app, project, datasets, query name, SQL, the typed parameters the
+SQL reads, and bounds (a store-free read is one entry for every store), never a
+viewer or token: every signed-in viewer of a deployment sees the same data, and
+the checks that decide who is signed in and which store they may see run before
+the cache.
+
+A warehouse run belongs to no caller's wait. It runs within the deadline of the
+caller that started it, as an uncached query would. Each caller waits for it
+only within its own signal: one that stops waiting fails as an uncached query
+would and logs an `app_cache` warning with `error_reason: wait_ended`, while the
+run finishes (on Workers under `waitUntil`) and stores its result for the next
+request. A caller that joins a run never inherits another caller's signal.
 
 Two tiers share that key. Memory (this isolate, bounded, with single-flight so
 concurrent identical requests run one job) is always on. The `APP_QUERY_CACHE`
 KV binding, when the Worker has one, keeps entries across isolate restarts and
-locations; see [docs/cloud.md](cloud.md#query-cache). Without it the Connection
-page says the cache is memory only. A KV failure logs a warning and the
-warehouse answers as before.
+locations; see [docs/cloud.md](cloud.md#query-cache). A background run first
+takes an entry another isolate already replaced, without a job. Without the
+binding, the Connection page says the cache is memory only. A KV failure logs a
+warning and the warehouse answers as before.
 
 Every query line in the logs carries `app_request_id` (one per request) and
 `app_cache` (`miss`, `bypass`, or `revalidate` for a background run when the
-warehouse ran; a separate `app_cache` event records `hit`, `stale`, `skip` and
-`error`). Count warehouse jobs and
+warehouse ran; a separate `app_cache` event records `hit`, `stale`, `skip`,
+`error`, `revalidate` with `cache_tier: kv` for a background run that found a
+newer shared entry, and `miss` with `error_reason: wait_ended` for a caller that
+stopped waiting). Count warehouse jobs and
 `app_cache` values to see what the cache saves; BigQuery's `cache_hit` is its
 own layer.
 

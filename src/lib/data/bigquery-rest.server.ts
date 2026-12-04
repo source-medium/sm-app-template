@@ -78,7 +78,9 @@ export type QueryRequest = {
 };
 
 export type QueryOptions = {
+  /** How long the warehouse call itself may run; a cached query's shared run takes the starting caller's. */
   deadlineMs?: number;
+  /** When this caller stops waiting; a cached query's shared run goes on without it (query-cache.server.ts). */
   signal?: AbortSignal;
   /** Set by the Warehouse for its log line: the request's id and why the cache did not serve this query (`revalidate`: a background run replacing a stale entry). */
   requestId?: string;
