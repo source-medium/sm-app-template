@@ -780,20 +780,28 @@ No field means the query runs on every request, which is the right default for
 anything that lists individual orders, customers or evidence rows; `pnpm check`
 fails if `src/features/orders` ever sets one. The policies are in one place:
 
-| Policy          | Age  | Used by                                                          |
-| --------------- | ---- | ---------------------------------------------------------------- |
-| `schema`        | 60 m | The metadata capability probe                                    |
-| `storeTimeZone` | 60 m | A store's order offset when `dim_stores` has no zone             |
-| `catalog`       | 15 m | Metric definitions, field documentation                          |
-| `roster`        | 5 m  | The store list                                                   |
-| `aggregate`     | 5 m  | Period totals, series, rankings and the option lists beside them |
-| `observation`   | 60 s | The dictionary's per-store observations behind the status strip  |
+| Policy          | Fresh | Then, while refreshing | Used by                                                          |
+| --------------- | ----- | ---------------------- | ---------------------------------------------------------------- |
+| `schema`        | 60 m  | up to 1 day            | The metadata capability probe                                    |
+| `storeTimeZone` | 60 m  | up to 1 day            | A store's order offset when `dim_stores` has no zone             |
+| `catalog`       | 15 m  | up to 1 day            | Metric definitions, field documentation                          |
+| `roster`        | 5 m   | up to 1 day            | The store list                                                   |
+| `aggregate`     | 5 m   | up to 1 hour           | Period totals, series, rankings and the option lists beside them |
+| `observation`   | 60 s  | up to 1 hour           | The dictionary's per-store observations behind the status strip  |
 
-Expiry is hard: nothing stale is served and nothing revalidates in the
-background. Entries hold rows in BigQuery's wire format, so decoders run after
+A fresh result is served as is. Past its fresh age, and only within the
+policy's stale window, it is still served at once while one background run
+replaces it (single-flight with any concurrent miss; on Workers it finishes
+under `waitUntil`), so the first view after a quiet spell does not wait for
+the warehouse. The region's "Loaded at" line names when every cached result it
+used was queried, so an older result is never presented as new. A failed
+background run leaves the entry in place and logs its own warning line; past
+both windows a request waits for the warehouse. **Refresh data** reads nothing
+from the cache. Entries hold rows in BigQuery's wire format, so decoders run after
 the cache and exact decimals survive it. Errors are never stored; a truncated
 result is stored only when the query declared `partial`. Results over 256 KiB
-serialized are served but not stored. The key is a digest of the deployment
+serialized are served but not stored, and the entry such a result replaces is
+dropped from both tiers, so the next request reads the warehouse. The key is a digest of the deployment
 environment, app, project, datasets, query name, SQL, typed parameters and
 bounds, never a viewer or token: every signed-in viewer of a deployment sees
 the same data, and the checks that decide who is signed in and which store they
@@ -807,8 +815,9 @@ page says the cache is memory only. A KV failure logs a warning and the
 warehouse answers as before.
 
 Every query line in the logs carries `app_request_id` (one per request) and
-`app_cache` (`miss` or `bypass` when the warehouse ran; a separate `app_cache`
-event records `hit`, `skip` and `error`). Count warehouse jobs and
+`app_cache` (`miss`, `bypass`, or `revalidate` for a background run when the
+warehouse ran; a separate `app_cache` event records `hit`, `stale`, `skip` and
+`error`). Count warehouse jobs and
 `app_cache` values to see what the cache saves; BigQuery's `cache_hit` is its
 own layer.
 

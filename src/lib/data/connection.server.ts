@@ -13,16 +13,17 @@ import { WarehouseError } from "./warehouse-error";
 /** Which query-cache tiers this runtime has; memory alone is a working setup, not a failure. */
 function queryCacheCheck(): ConnectionCheck {
   const minutes = Math.round(CACHE_POLICY.aggregate.maxAgeSeconds / 60);
+  const staleMinutes = Math.round(CACHE_POLICY.aggregate.staleSeconds / 60);
   return queryCacheTiers().includes("kv")
     ? {
         name: "Query cache",
         status: "pass",
-        message: `Repeated report queries are served from this Worker's memory and its APP_QUERY_CACHE store for up to ${minutes} minutes.`,
+        message: `Repeated report queries are served from this Worker's memory and its APP_QUERY_CACHE store for ${minutes} minutes, then for up to ${staleMinutes} more while they refresh.`,
       }
     : {
         name: "Query cache",
         status: "pass",
-        message: `Repeated report queries are served from server memory for up to ${minutes} minutes. Add the APP_QUERY_CACHE KV binding to keep them across restarts and locations (docs/cloud.md#query-cache).`,
+        message: `Repeated report queries are served from server memory for ${minutes} minutes, then for up to ${staleMinutes} more while they refresh. Add the APP_QUERY_CACHE KV binding to keep them across restarts and locations (docs/cloud.md#query-cache).`,
       };
 }
 
