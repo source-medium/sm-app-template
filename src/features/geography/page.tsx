@@ -181,12 +181,13 @@ export default async function GeographyPage({ searchParams }: { searchParams: Pr
                                 label,
                               ),
                       );
-                    const mappedOrders = data.groups
-                      .filter((row) => row.kind !== "remainder" && mappedCodes[row.location])
-                      .reduce((sum, row) => sum + row.orders, 0n);
+                    // Destinations with a boundary on this map: they set its coverage and its color scale.
+                    const mapped = data.groups.filter((row) => row.kind !== "remainder" && mappedCodes[row.location]);
+                    const mappedOrders = mapped.reduce((sum, row) => sum + row.orders, 0n);
                     const coverage =
                       data.total.orders === 0n ? null : Number((mappedOrders * 1000000n) / data.total.orders) / 1000000;
-                    const maxOrders = data.groups.reduce((max, row) => (row.orders > max ? row.orders : max), 0n);
+                    // The darkest shade is the busiest destination drawn, so the legend's top is a value the map shows.
+                    const maxOrders = mapped.reduce((max, row) => (row.orders > max ? row.orders : max), 0n);
                     const label = (code: string) =>
                       code === UNKNOWN_LOCATION
                         ? "Unknown destination"
@@ -329,28 +330,28 @@ export default async function GeographyPage({ searchParams }: { searchParams: Pr
                               </Link>
                             }
                           />
-                          <div className="grid min-w-0 gap-5 lg:grid-cols-5">
-                            <div className="flex min-w-0 flex-col gap-3 lg:order-2 lg:col-span-3">
+                          {/* Overview first: the map leads, stacked above the table until both fit side by side.
+                              A phone keeps the table first and loads the map on request. */}
+                          <div className="grid min-w-0 gap-5 xl:grid-cols-2">
+                            <div className="flex min-w-0 flex-col gap-3 lg:order-2">
                               {plan && <PlanSwitch plan={plan} label="Compare table with" />}
                               {plan ? <ActiveBaseline a={table(0)} b={table(1)} /> : table(0)}
                             </div>
                             {!country || country === "US" ? (
-                              <div className="min-w-0 lg:order-1 lg:col-span-2">
+                              <div className="min-w-0 lg:order-1">
                                 <GeographyMap
                                   country={country}
-                                  locations={data.groups
-                                    .filter((row) => row.kind !== "remainder")
-                                    .map((row) => ({
-                                      code: row.location,
-                                      label: label(row.location),
-                                      orders: formatCount(row.orders),
-                                      href: link(row.location),
-                                      intensity: maxOrders === 0n ? 0 : Number((row.orders * 1000n) / maxOrders) / 1000,
-                                    }))}
+                                  locations={mapped.map((row) => ({
+                                    code: row.location,
+                                    label: label(row.location),
+                                    orders: formatCount(row.orders),
+                                    href: link(row.location),
+                                    intensity: maxOrders === 0n ? 0 : Number((row.orders * 1000n) / maxOrders) / 1000,
+                                  }))}
                                 />
                               </div>
                             ) : (
-                              <p className="text-sm text-muted-foreground lg:col-span-2">
+                              <p className="text-sm text-muted-foreground lg:order-1">
                                 Region maps are currently available for U.S. states. This country’s regions are
                                 available in the table.
                               </p>
