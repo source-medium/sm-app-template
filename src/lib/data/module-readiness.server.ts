@@ -70,9 +70,20 @@ export async function confirmedMiss(
   }
 }
 
-export const loadModuleAvailability = cache(async (storeId: string): Promise<ModuleAvailability> => {
+/**
+ * What `storeId` lacks across the navigation, or, given `href`, for that one
+ * report and its sections. A report gates its own body on this, so it asks for
+ * itself alone: the whole navigation's checks run in up to six sequential
+ * waves (another report's experimental relation, the portfolio check), and a
+ * report waiting on all of them showed nothing until the last one finished.
+ * Navigation and the gallery, which wait for nothing, ask for everything.
+ * Each relation's answer is the same either way.
+ */
+export const loadModuleAvailability = cache(async (storeId: string, href?: string): Promise<ModuleAvailability> => {
   const access = await requireViewer({ storeId });
-  const reports = appConfig.nav.filter((item) => item.scope !== "all-stores" || access.storeId === null);
+  const reports = appConfig.nav.filter(
+    (item) => (href === undefined || item.href === href) && (item.scope !== "all-stores" || access.storeId === null),
+  );
   const requirements = reports.flatMap((item) => [
     ...(item.requirement
       ? [

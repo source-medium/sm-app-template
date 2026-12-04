@@ -29,6 +29,11 @@ const nextCache = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/cache", () => nextCache);
 
 const fields = [{ name: "total", type: "NUMERIC" }];
+/** A second after an aggregate queried at `queriedAt` leaves both its fresh and its stale window. */
+const pastBothWindows = (queriedAt: string) =>
+  new Date(
+    Date.parse(queriedAt) + (CACHE_POLICY.aggregate.maxAgeSeconds + CACHE_POLICY.aggregate.staleSeconds + 1) * 1000,
+  );
 const aggregate = (storeId = "store-a", sql = "SELECT SUM(x) AS total FROM t WHERE sm_store_id = @store_id") => ({
   name: "cache_test",
   sql,
@@ -240,7 +245,7 @@ it("serves a fresh entry as is, a stale one while one background run replaces it
   expect((await (await warehouse()).query(aggregate())).rows).toEqual([{ total: "2" }]);
   expect(submits()).toBe(2);
   // Past the stale window the request waits for the warehouse.
-  vi.setSystemTime(new Date("2026-10-24T13:10:02Z"));
+  vi.setSystemTime(pastBothWindows("2026-10-24T12:05:01Z"));
   total = 3;
   nextViewerRequest();
   const late = await (await warehouse()).query(aggregate());
@@ -282,7 +287,7 @@ it("expires entries past their policy and bypasses the cache for a Refresh", asy
   vi.setSystemTime(new Date("2026-10-24T12:04:59Z"));
   requestHeaders.current = new Headers({ authorization: `Basic ${btoa(`viewer:${TEST_PASSWORD}`)}` });
   expect((await (await warehouse()).query(aggregate())).servedFrom).toBe("app-cache");
-  vi.setSystemTime(new Date("2026-10-24T13:05:01Z"));
+  vi.setSystemTime(pastBothWindows("2026-10-24T12:00:00Z"));
   requestHeaders.current = new Headers({ authorization: `Basic ${btoa(`viewer:${TEST_PASSWORD}`)}` });
   expect((await (await warehouse()).query(aggregate())).servedFrom).toBe("warehouse");
   expect(fake.calls.filter((call) => call.kind === "submit")).toHaveLength(2);

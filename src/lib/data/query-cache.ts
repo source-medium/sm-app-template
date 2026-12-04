@@ -15,7 +15,10 @@
  * statements about warehouse freshness; a historical period gets the same
  * policy as the current one because backfills and refunds change it too.
  * Configuration (columns, zones, definitions, the store list) may be served
- * for a day while it refreshes; data for an hour.
+ * for a day while it refreshes; data for 12 hours. SourceMedium delivers data
+ * daily, so a result from earlier the same day usually still matches, and
+ * hosted apps are visited in sessions hours apart: a one-hour window left most
+ * first views after a quiet spell waiting on a cold render.
  */
 export type CachePolicy = { maxAgeSeconds: number; staleSeconds: number };
 
@@ -32,9 +35,9 @@ export const CACHE_POLICY = {
   /** The store roster: names, logos, time zones. */
   roster: { maxAgeSeconds: 300, staleSeconds: DAY },
   /** Period totals, daily series, ranked breakdowns and the option lists beside them. */
-  aggregate: { maxAgeSeconds: 300, staleSeconds: HOUR },
+  aggregate: { maxAgeSeconds: 300, staleSeconds: 12 * HOUR },
   /** The dictionary's per-store observations (has data, last data date). */
-  observation: { maxAgeSeconds: 60, staleSeconds: HOUR },
+  observation: { maxAgeSeconds: 60, staleSeconds: 12 * HOUR },
 } as const satisfies Record<string, CachePolicy>;
 
 /** Results larger than this, serialized, are not stored in any tier. */
