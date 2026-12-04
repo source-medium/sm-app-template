@@ -15,7 +15,14 @@ import { channelName, REPORT_FILTER_FORM_ID, single, type SearchParams } from "@
 import { WarehouseError } from "@/lib/data/warehouse-error";
 import { defaultAcquisitionChannel, getRetention, getRetentionChannels } from "./queries";
 import { RetentionCurves } from "./curves";
-import { COHORT_WINDOWS, COHORT_MONTHS, MIN_COHORT_MONTH, RETENTION_METRICS, retentionOptions } from "./filters";
+import {
+  ACQUISITION_DIMENSIONS,
+  COHORT_WINDOWS,
+  COHORT_MONTHS,
+  MIN_COHORT_MONTH,
+  RETENTION_METRICS,
+  retentionOptions,
+} from "./filters";
 import { retentionMatrix } from "./matrix";
 import { AcquisitionDimensionFilter } from "./segmentation-controls";
 import { RetentionChannelFilter, RetentionSegmentControls } from "./controls";
@@ -68,7 +75,14 @@ export default async function RetentionPage({ searchParams }: { searchParams: Pr
           <>
             <ReportControls
               keepOpen={Boolean(options.asOfIssue) || needsSegment}
-              summary={[channelName(channel), `Through ${formatMonth(`${options.asOf}-01`)}`, metricLabel]}
+              summary={[
+                channelName(channel),
+                options.dimension !== "no_filters" &&
+                  options.segment &&
+                  `${ACQUISITION_DIMENSIONS.find((item) => item.value === options.dimension)?.label}: ${options.segment}`,
+                `Through ${formatMonth(`${options.asOf}-01`)}`,
+                metricLabel,
+              ]}
             >
               <TypedFilters
                 role="group"
