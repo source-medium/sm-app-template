@@ -1,9 +1,26 @@
+/** How many rows a list section shows. Its query reads one more, so a longer list comes back marked partial. */
+export const LIST_ROWS = 100;
+
+/** A section's rows as strings, and whether a list section had more than it shows. */
+export type CommerceRows = { rows: string[][]; truncated: boolean };
+
+/**
+ * Each commerce section: its relation, the date column the selected range filters (empty for a
+ * section that reads the current state), and its columns. `cached` marks an aggregate of the
+ * selected range that the query cache may serve (docs/data.md#the-query-cache): its key holds the
+ * range, so its SQL never reads the clock. Record lists, live state and anything counted back from
+ * today read the warehouse on every request. `daily` marks a section with at most one row per day
+ * of the range. `list` marks a section that shows at most LIST_ROWS records in its own order and
+ * says when there are more.
+ */
 export const modules = {
   "subscriber-movement": {
     title: "Subscriber movement",
     heading: "Subscriber movement",
     table: "rpt_subscriptions_performance_daily",
     date: "date",
+    cached: true,
+    daily: true,
     headers: [
       "Date",
       "Active subscribers",
@@ -33,6 +50,8 @@ export const modules = {
     heading: "Why subscriptions ended",
     table: "obt_subscriptions",
     date: "subscription_cancelled_date",
+    cached: true,
+    list: true,
     headers: ["Cancellation reason", "Product", "Variant", "Billing cadence", "Subscriptions ended"],
   },
   "mrr-exposure": {
@@ -53,6 +72,7 @@ export const modules = {
     heading: "Collected subscription revenue",
     table: "obt_subscription_charges",
     date: "charge_process_date",
+    cached: true,
     headers: ["Currency", "Billing type", "Paid charges", "Collected net of refunds"],
   },
   "billing-queue": {
@@ -84,6 +104,7 @@ export const modules = {
     heading: "Collected value per acquired subscriber",
     table: "obt_subscription_charges",
     date: "",
+    list: true,
     headers: ["Signup month", "Currency", "Cohort size", "90-day net revenue per subscriber"],
   },
   "stock-cover": {
@@ -91,6 +112,7 @@ export const modules = {
     heading: "Which variants will run out first?",
     table: "obt_inventory_positions",
     date: "",
+    list: true,
     headers: [
       "Product",
       "Variant",
@@ -105,6 +127,7 @@ export const modules = {
     heading: "Upcoming renewals against available stock",
     table: "dim_subscriptions",
     date: "",
+    list: true,
     headers: ["Product", "Variant", "Units due", "Available units", "Potential shortfall", "Next due"],
   },
   "fulfillment-history": {
@@ -112,6 +135,8 @@ export const modules = {
     heading: "Shopify-reported backlog by day",
     table: "rpt_fulfillment_backlog_daily",
     date: "snapshot_date",
+    cached: true,
+    daily: true,
     headers: ["UTC date", "Open records", "Latest Shopify update (UTC)"],
   },
   "support-history": {
@@ -119,6 +144,8 @@ export const modules = {
     heading: "Open support tickets by day",
     table: "rpt_support_backlog_daily",
     date: "snapshot_date",
+    cached: true,
+    daily: true,
     headers: [
       "UTC date",
       "Open records",
@@ -132,6 +159,8 @@ export const modules = {
     heading: "Resolution time and satisfaction by team",
     table: "obt_customer_support_tickets",
     date: "ticket_closed_at_local_datetime",
+    cached: true,
+    list: true,
     headers: [
       "Help desk",
       "Team",
@@ -151,6 +180,8 @@ export const modules = {
     heading: "Tickets closed by day",
     table: "obt_customer_support_tickets",
     date: "ticket_closed_at_local_datetime",
+    cached: true,
+    daily: true,
     headers: ["Date", "Tickets closed", "Closed without close time"],
   },
   "first-reply": {
@@ -158,6 +189,7 @@ export const modules = {
     heading: "Time to first public agent reply",
     table: "obt_customer_support_tickets",
     date: "ticket_created_at_local_datetime",
+    cached: true,
     headers: ["Channel", "Tickets opened", "Observed replies", "Median first reply (hours)"],
   },
   "model-comparison": {
@@ -166,6 +198,7 @@ export const modules = {
     table: "obt_purchase_journeys_with_mta_models",
     dataset: "experimental",
     date: "purchase_local_datetime",
+    cached: true,
     headers: ["Channel", "First-touch orders", "Last-touch orders"],
   },
   "shipping-speed": {
@@ -173,6 +206,7 @@ export const modules = {
     heading: "Fulfillment and delivery times",
     table: "rpt_shopify_order_fulfillment",
     date: "order_created_at",
+    cached: true,
     headers: [
       "Order creation week",
       "Eligible orders",
@@ -202,6 +236,8 @@ export const modules = {
     heading: "Tickets received by creation date",
     table: "obt_customer_support_tickets",
     date: "ticket_created_at_local_datetime",
+    cached: true,
+    daily: true,
     headers: ["Created date", "Tickets received"],
   },
   "subscription-list": {
@@ -209,6 +245,7 @@ export const modules = {
     heading: "Recently created subscriptions",
     table: "obt_subscriptions",
     date: "subscription_created_at",
+    list: true,
     headers: ["Subscription", "Status", "Created (UTC)"],
   },
   subscriptions: {
@@ -216,6 +253,8 @@ export const modules = {
     heading: "Daily subscription health",
     table: "rpt_subscriptions_performance_daily",
     date: "date",
+    cached: true,
+    daily: true,
     headers: ["Date", "Active subscriptions", "Starts", "Active cancellations", "Passive endings"],
   },
   fulfillment: {
@@ -223,6 +262,7 @@ export const modules = {
     heading: "Open orders awaiting fulfillment",
     table: "rpt_shopify_order_fulfillment",
     date: "",
+    list: true,
     headers: [
       "Order",
       "Products on order",
@@ -237,6 +277,7 @@ export const modules = {
     heading: "Available units by location",
     table: "obt_inventory_positions",
     date: "",
+    list: true,
     headers: ["Location", "Available units"],
   },
   "inventory-totals": {
@@ -251,6 +292,7 @@ export const modules = {
     heading: "Lowest available stock by item and location",
     table: "obt_inventory_positions",
     date: "",
+    list: true,
     headers: ["SKU", "Product", "Location", "Snapshot (UTC)", "Available units"],
   },
   "customer-service": {
@@ -258,6 +300,7 @@ export const modules = {
     heading: "Current open tickets, oldest first",
     table: "obt_customer_support_tickets",
     date: "",
+    list: true,
     headers: ["Ticket", "Status", "Waiting time", "Priority", "Assignee"],
   },
   attribution: {
@@ -265,6 +308,7 @@ export const modules = {
     heading: "Orders by published primary attribution channel",
     table: "obt_orders",
     date: "order_processed_at_local_datetime",
+    cached: true,
     headers: ["Primary marketing channel", "Eligible orders"],
   },
 } as const;
