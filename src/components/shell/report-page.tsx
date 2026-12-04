@@ -23,7 +23,8 @@ import { DataStatus, PendingDataStatus } from "./data-status";
  * Whether the store publishes the report's data is checked beside those
  * queries, never before them: the body's queries start with the page, and
  * only the choice between the body and a confirmed miss waits for the check
- * (see GatedBody).
+ * (see GatedBody). The check covers this report alone; the navigation's
+ * checks for every other report do not hold up its body.
  */
 import { EmptyState, ErrorState, WarehouseErrorState } from "@/components/patterns/data-states";
 import { isPublicDemoVisitor } from "@/lib/auth/authenticate";
@@ -183,8 +184,9 @@ export async function ReportPage({
   const report = appConfig.nav.find((item) => item.href === pathname);
   const checked = Boolean(report?.requirement || report?.sections);
   // Started now and never awaited by the frame. A failed check leaves availability unconfirmed, not the report blank.
+  // Only this report's checks: the body waits for this, and the rest of the navigation is not its business.
   const availability: Promise<ModuleAvailability> = checked
-    ? loadModuleAvailability(storeId).catch(() => ({ missing: {}, unknown: [pathname] }))
+    ? loadModuleAvailability(storeId, pathname).catch(() => ({ missing: {}, unknown: [pathname] }))
     : Promise.resolve({ missing: {}, unknown: [] });
   const storeName = roster.then(
     (stores) => stores.find((item) => item.id === storeId)?.label ?? storeId,

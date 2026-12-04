@@ -786,8 +786,8 @@ fails if `src/features/orders` ever sets one. The policies are in one place:
 | `storeTimeZone` | 60 m  | up to 1 day            | A store's order offset when `dim_stores` has no zone             |
 | `catalog`       | 15 m  | up to 1 day            | Metric definitions, field documentation                          |
 | `roster`        | 5 m   | up to 1 day            | The store list                                                   |
-| `aggregate`     | 5 m   | up to 1 hour           | Period totals, series, rankings and the option lists beside them |
-| `observation`   | 60 s  | up to 1 hour           | The dictionary's per-store observations behind the status strip  |
+| `aggregate`     | 5 m   | up to 12 hours         | Period totals, series, rankings and the option lists beside them |
+| `observation`   | 60 s  | up to 12 hours         | The dictionary's per-store observations behind the status strip  |
 
 A fresh result is served as is. Past its fresh age, and only within the
 policy's stale window, it is still served at once while one background run
