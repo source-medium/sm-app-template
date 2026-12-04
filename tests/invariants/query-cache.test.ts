@@ -308,7 +308,8 @@ it("expires entries past their policy and bypasses the cache for a Refresh", asy
     refreshed.warehouse.query(aggregate()),
     refreshed.warehouse.query(aggregate()),
   ]);
-  expect(read.servedFrom).toBe("warehouse");
+  // Either read may start the run (its key digest settles off the main thread); the other joins it.
+  expect([read.servedFrom, again.servedFrom].sort()).toEqual(["app-cache", "warehouse"]);
   expect(again.rows).toEqual(read.rows);
   expect(lines.filter((line) => line.event === "bq_query").at(-1)?.app_cache).toBe("bypass");
   // The next request is an ordinary one, served from the replaced entry.
