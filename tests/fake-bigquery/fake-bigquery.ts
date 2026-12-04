@@ -12,6 +12,7 @@ export type SubmittedQuery = {
   query: string;
   queryParameters: { name: string; parameterType: { type: string }; parameterValue: { value: string } }[];
   labels: Record<string, string>;
+  maxResults: number;
 };
 type Handler = (call: FakeCall, signal: AbortSignal | undefined) => Response | Promise<Response>;
 

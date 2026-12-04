@@ -100,7 +100,13 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
         );
         return (
           <div className="flex flex-col gap-4 sm:gap-6">
-            <ReportControls summary={[`${reportLabel}, ${grainLabel}`, channelLabel]}>
+            <ReportControls
+              summary={[
+                `${reportLabel}, ${grainLabel}`,
+                view === "business" && METRIC_GROUPS.find((item) => item.value === group)?.label,
+                channelLabel,
+              ]}
+            >
               <SelectFilter
                 name="view"
                 label="Report"

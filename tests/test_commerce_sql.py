@@ -201,6 +201,13 @@ class CommerceSql(unittest.TestCase):
         self.assertEqual(self.query("closed-tickets"), [])
         self.assertEqual(self.query("service-quality"), [])
 
+    def test_only_undated_closures_preserve_the_gap_count(self):
+        self.insert("obt_customer_support_tickets", [dict(sm_ticket_key="undated", ticket_status="closed",
+                    ticket_created_at_local_datetime=datetime(2026, 11, 10))])
+        for key in ("closed-tickets", "service-quality"):
+            row, = self.query(key)
+            self.assertEqual((row["closed_count"], row["closed_without_close_time"]), (0, 1))
+
     def test_closed_tickets_and_agent_handled_resolution(self):
         def ticket(key, status, created, closed=None, **extra):
             created = datetime(2026, 11, 10, *created, tzinfo=timezone.utc) if isinstance(created, tuple) else created

@@ -1,7 +1,8 @@
 import { assert, expect, it } from "vitest";
 import { appConfig } from "@/app.config";
+import { resetQueryCache, setQueryCacheEnabled } from "@/lib/data/query-cache.server";
 import { documentedIn, goLive, isExperimentalLookup, rowsResponse } from "../../../tests/helpers/live";
-import { modules, type CommerceModule } from "./modules";
+import { LIST_ROWS, modules, type CommerceModule } from "./modules";
 import { getCommerceRows } from "./queries";
 
 /** Where the fake data dictionary documents the experimental models: a name no transformed dataset predicts. */
@@ -46,6 +47,53 @@ it("submits each commerce section with its declared warehouse sources and bound 
       parameterType: { type: "STRING" },
       parameterValue: { value: filters.storeId },
     });
+  }
+});
+
+it("reads one row past each list's length and returns a longer list as partial; other sections are bounded whole", async () => {
+  const fields = [{ name: "label", type: "STRING" }];
+  const rows = Array.from({ length: LIST_ROWS + 1 }, (_, i) => ({ label: "row " + i }));
+  const fake = await goLive({
+    submit: (call) => (isExperimentalLookup(call) ? documentedIn(EXPERIMENTAL) : rowsResponse(fields, rows)),
+  });
+  const filters = { storeId: "a", range: { from: "2026-10-01", to: "2026-10-28" } };
+  for (const key of Object.keys(modules) as CommerceModule[]) {
+    const list = "list" in modules[key];
+    const result = getCommerceRows(key, filters, "America/New_York", filters.range.to);
+    if (list) await expect(result, key).resolves.toMatchObject({ truncated: true, rows: { length: LIST_ROWS } });
+    else await result.catch(() => undefined);
+    const query = fake.submitted().at(-1);
+    expect(query?.query.includes(`LIMIT ${LIST_ROWS + 1}`), key).toBe(list);
+    // A day-by-day section holds at most one row per day of the 28-day range; more is an error.
+    if ("daily" in modules[key]) expect(query?.maxResults, key).toBe(28);
+  }
+});
+
+it("serves a repeated aggregate of the selected range from the query cache and reads lists, live state and counts back from today every time", async () => {
+  const fake = await goLive({
+    submit: (call) =>
+      isExperimentalLookup(call)
+        ? documentedIn(EXPERIMENTAL)
+        : rowsResponse([{ name: "n", type: "INT64" }], [{ n: "1" }]),
+  });
+  const filters = { storeId: "a", range: { from: "2026-10-01", to: "2026-10-28" } };
+  setQueryCacheEnabled(true);
+  try {
+    for (const key of Object.keys(modules) as CommerceModule[]) {
+      const before = fake.submitted().length;
+      await getCommerceRows(key, filters, "America/New_York", filters.range.to);
+      await getCommerceRows(key, filters, "America/New_York", filters.range.to);
+      const reads = fake
+        .submitted()
+        .slice(before)
+        .filter((query) => query.labels.sm_query !== "experimental_dataset");
+      expect(reads, key).toHaveLength("cached" in modules[key] ? 1 : 2);
+      // A cached answer is kept by its range, not by the day, so it cannot count back from today.
+      if ("cached" in modules[key]) expect(reads[0]?.query, key).not.toMatch(/CURRENT_(DATE|TIMESTAMP)/);
+    }
+  } finally {
+    setQueryCacheEnabled(false);
+    resetQueryCache();
   }
 });
 
