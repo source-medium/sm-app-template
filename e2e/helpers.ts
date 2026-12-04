@@ -89,8 +89,8 @@ export async function openDates(page: Page) {
 
 /** A report's own filters fold behind one button that keeps its place across choices. */
 export async function openFilters(page: Page) {
-  // The button names what is applied: "Filters: All sales channels · Daily values".
-  const toggle = page.getByRole("button", { name: /^Filters:/ });
+  // The button is named by its chips: "Filters : Amazon, Online DTC · Daily values".
+  const toggle = page.getByRole("button", { name: /^Filters\b/ });
   if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
 }

@@ -109,10 +109,12 @@ test("performance: multiple channels survive reload and CSV includes the full ye
     .allTextContents();
   await openFilters(page);
   await page.getByText("Choose multiple channels", { exact: true }).click();
-  await page.getByRole("checkbox", { name: "Online DTC", exact: true }).check();
-  await page.getByRole("checkbox", { name: "Amazon", exact: true }).check();
-  await page.getByRole("button", { name: "Apply channels", exact: true }).click();
-  await expect(page).toHaveURL((url) => url.searchParams.get("sales_channel") === '["amazon","online_dtc"]');
+  // All shows each valid channel checked. Checking every one is All, never a list, which would also narrow
+  // spend, so the sample's two channels can only be listed by a link.
+  await expect(page.getByRole("checkbox", { name: "Online DTC", exact: true })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Amazon", exact: true })).toBeChecked();
+  await page.goto(`${page.url()}&sales_channel=${encodeURIComponent('["amazon","online_dtc"]')}`);
+  await expect(page.getByLabel("Sales channel", { exact: true })).toHaveValue("__multiple");
   await page.reload();
   // The sample also publishes exchange orders, which are not sales, so its two sales channels are every total.
   await expect(table.getByRole("row", { name: /Selected period total/ }).locator("td")).toHaveText(original);

@@ -65,7 +65,7 @@ test("creatives: name filters wait for their handlers when scripts load slowly",
     await page.goto(`/creatives?names=${encodeURIComponent(names)}`, { waitUntil: "commit" });
     // Applied rules still read in the summary while the panel that edits them waits for its handlers.
     await expect(page.getByText(/1 name filter/)).toBeVisible();
-    await expect(page.getByRole("button", { name: /^Filters:/ })).toBeDisabled();
+    await expect(page.getByRole("button", { name: /^Filters\b/ })).toBeDisabled();
   } finally {
     release();
   }

@@ -134,6 +134,9 @@ it("scopes the complete channel roster to store/date and refuses a truncated pic
   expect(body.query).not.toContain("@cursor");
   expect(body.query).not.toContain("@search");
   expect(body.query).not.toContain("is_order_sm_valid = TRUE");
+  // Valid orders, Orders' default, offer only their channels: no draft, exchanged or excluded ones.
+  await getOrderChannels({ ...FILTERS, validOnly: true });
+  expect(fake.submitted(1).query).toContain("is_order_sm_valid = TRUE");
   truncate = true;
   await expect(getOrderChannels(FILTERS)).rejects.toMatchObject({ kind: "result_too_large" });
 });

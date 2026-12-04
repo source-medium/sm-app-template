@@ -20,6 +20,7 @@ import { slotColumn } from "@/lib/data/period-sql";
 import { ProductCosts } from "./costs";
 import { ProductPhoto } from "./product-image";
 import { ReportControls } from "@/components/shell/report-controls";
+import { SalesChannelScope } from "@/components/patterns/sales-channel-scope";
 import { productNames } from "./names";
 import { RankedBreakdown } from "@/components/patterns/ranked-breakdown";
 import { ChannelRosterFilter } from "@/components/patterns/channel-filter";
@@ -27,7 +28,7 @@ import { SelectFilter } from "@/components/patterns/select-filter";
 import { planRanges, slotChanges } from "@/lib/comparison";
 import { nonnegativeShare } from "@/lib/data/decimal";
 import { formatCount, formatMeasure, formatMoneyIn, moneyAxis } from "@/lib/format";
-import { reportSalesChannel, salesChannelLabel, withParams, type SearchParams } from "@/lib/filters";
+import { reportSalesChannel, withParams, type SearchParams } from "@/lib/filters";
 import { Disclosure } from "@/components/ui/disclosure";
 import {
   getProductCoverage,
@@ -80,11 +81,13 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
         const money = formatMoneyIn(currency);
         const format = options.metric === "units" || options.metric === "refunded_units" ? formatMeasure : money;
         const metricLabel = PRODUCT_METRICS.find((item) => item.value === options.metric)?.label ?? "Net revenue";
+        const roster = getProductChannels(filters);
+        roster.catch(() => undefined); // The picker and the summary handle its failure.
         return (
           <>
             <ReportControls
               summary={[
-                salesChannelLabel(channel),
+                <SalesChannelScope key="channel" selection={channel} roster={roster} />,
                 `${options.entity ? "Selected " : ""}${options.dimension === "product" ? "Products" : "Variants"}`,
                 metricLabel,
                 PRODUCT_RANKINGS.find((item) => item.value === options.ranking)?.label,
@@ -93,7 +96,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
             >
               <ChannelRosterFilter
                 key={`${filters.storeId}|${filters.range.from}|${filters.range.to}|${channel}`}
-                load={() => getProductChannels(filters)}
+                load={() => roster}
                 value={channel}
                 loadingLabel="Loading sales channels"
               />

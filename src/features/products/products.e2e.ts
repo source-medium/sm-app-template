@@ -23,7 +23,7 @@ test("products: photo links preserve report scope and ranked values stay beside 
   await page.goto(
     "/products?store=sample-store-a&range=last-7-days&sales_channel=online_dtc&dimension=variant&metric=units",
   );
-  await expect(page.getByRole("button", { name: /^Filters:/ })).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("button", { name: /^Filters\b/ })).toHaveAttribute("aria-expanded", "false");
   const table = page.getByRole("table", { name: "Net units by variant details", exact: true });
   await expect(table.getByRole("columnheader", { name: "Variant", exact: true })).toBeVisible();
   const change = table.locator('td[data-mobile-label^="Change vs"]').first();

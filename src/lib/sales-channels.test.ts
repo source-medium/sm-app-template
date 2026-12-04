@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import definitions from "../../contracts/dashboard-metrics-v1/definitions.json";
 import { VALID_SALES_CHANNEL_SQL, summaryMeasure } from "@/lib/data/channel-sql";
-import { channelName, salesChannelLabel } from "@/lib/filters";
+import { allSalesChannelsOption, channelName, salesChannelLabel } from "@/lib/filters";
 import { countedSales, sampleSummarySource } from "@/lib/sample/executive-summary";
 import { isValidSalesChannel } from "@/lib/sales-channels";
 
@@ -70,8 +70,16 @@ it("preserves valid-row nulls and fractional counts, and keeps non-sales spend a
   });
 });
 
-it("names a channel scope without printing its URL encoding", () => {
+it("names a channel scope by its actual channels, without printing its URL encoding", () => {
+  // No selection reads as the roster's channels, the values it covers; without a roster, generically.
+  expect(salesChannelLabel(null, ["amazon", "online_dtc"])).toBe("Amazon, Online DTC");
+  expect(salesChannelLabel("", [])).toBe("All sales channels");
   expect(salesChannelLabel(null)).toBe("All sales channels");
+  // A selection names itself whatever the roster holds.
+  expect(salesChannelLabel("online_dtc", ["amazon", "online_dtc"])).toBe("Online DTC");
+  // A picker sets All apart from the channels listed beside it.
+  expect(allSalesChannelsOption(["online_dtc"])).toBe("All (Online DTC)");
+  expect(allSalesChannelsOption([])).toBe("All sales channels");
   expect(salesChannelLabel("online_dtc")).toBe("Online DTC");
   expect(salesChannelLabel('["online_dtc","amazon"]')).toBe("Amazon, Online DTC");
   // A documented key reads in words; a store's own channel, a name or a marker stays as published, never guessed.
