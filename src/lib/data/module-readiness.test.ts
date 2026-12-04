@@ -72,6 +72,41 @@ it("uses confirmed store coverage and checks section fields separately", async (
   expect(unavailableCheck.missing["/subscriptions"]).toBeUndefined();
 });
 
+it("a report asks for itself alone: the same answer for it, and none of another report's reads", async () => {
+  // Org-wide, so the navigation includes the all-stores portfolio report; no dictionary evidence, so every
+  // report falls to a coverage check, which finds no rows for this store and rows across the portfolio.
+  guard.mockResolvedValue(live(null));
+  metadata.mockResolvedValue({ sources: [] });
+  query.mockImplementation(async (request: { name: string; sql: string }) => {
+    if (request.name === "module_columns") return { rows: allColumns };
+    if (request.name === "module_portfolio_coverage") return { rows: [{ has_rows: true }] };
+    return {
+      rows: [...request.sql.matchAll(/SELECT '([^']+)' AS relation/g)].map(([, relation]) => ({
+        relation,
+        has_rows: false,
+      })),
+    };
+  });
+  const names = () => query.mock.calls.map(([request]) => (request as { name: string }).name);
+  const everything = await loadModuleAvailability("store");
+  expect(everything.missing["/overview"]).toBeTruthy();
+  expect(names()).toContain("module_portfolio_coverage");
+  expect(documented).toHaveBeenCalled();
+
+  query.mockClear();
+  metadata.mockClear();
+  documented.mockClear();
+  const own = await loadModuleAvailability("store", "/overview");
+  expect(own.missing["/overview"]).toBe(everything.missing["/overview"]);
+  expect(Object.keys(own.missing).every((key) => key === "/overview" || key.startsWith("/overview#"))).toBe(true);
+  // Another report's experimental relation and the portfolio check are not this report's waves.
+  expect(documented).not.toHaveBeenCalled();
+  expect(names()).not.toContain("module_portfolio_coverage");
+  const overview = appConfig.nav.find((item) => item.href === "/overview")?.requirement;
+  assert.isDefined(overview);
+  expect(metadata.mock.calls.map(([, relations]) => relations)).toEqual([[relationOf(overview)]]);
+});
+
 it("names an unpublished relation as unpublished and only a missing column as a field problem", async () => {
   guard.mockResolvedValue(live());
   metadata.mockResolvedValue({ sources: [] });
