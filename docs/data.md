@@ -794,14 +794,12 @@ stale window, it is still served at once while one background run replaces it
 (single-flight with any concurrent miss; on Workers it finishes under
 `waitUntil`), so the first view after a quiet spell does not wait for the
 warehouse. The region's "Loaded at" line names when every cached result it used
-was queried, so an older result is never presented as new. A failed background
-run leaves the entry in place and logs its own warning line; past both windows a
-request waits for the warehouse. An empty result is served only while fresh,
-under any policy: absence is the answer a delivery overturns, so a stale one
-would hide newly delivered data or keep a report in its missing-data state. A
-readiness check therefore returns a row only where one exists, and a "yes" can
-be served stale while a "no" cannot. **Refresh data** reads nothing stored
-before it, and its own identical reads share one run. Entries hold rows in
+was queried, so an older result is never presented as new; an empty result is
+no exception, and a missing-data notice carries the same "includes cached
+results queried at" line. A failed background run leaves the entry in place and
+logs its own warning line; past both windows a request waits for the warehouse.
+**Refresh data** reads nothing stored before it, and its own identical reads
+share one run. Entries hold rows in
 BigQuery's wire format, so decoders run after the cache and exact decimals
 survive it. Errors are never stored; a truncated result is stored only when the
 query declared `partial`. Results over 256 KiB serialized are served but not

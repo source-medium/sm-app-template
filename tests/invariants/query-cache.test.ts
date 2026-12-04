@@ -320,26 +320,31 @@ it("expires entries past their policy and bypasses the cache for a Refresh", asy
   expect(fake.calls.filter((call) => call.kind === "submit")).toHaveLength(3);
 });
 
-it("serves an empty result only while fresh, so a stale one never hides newly delivered data", async () => {
+it("serves an empty result stale like any other, as of its own query, while a background run reads the delivery", async () => {
+  const work: Promise<unknown>[] = [];
   const store = fakeStore();
-  setQueryCacheStore(store);
+  setQueryCacheStore(store, (promise) => work.push(promise));
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-10-24T12:00:00Z"));
   let rows: Record<string, string>[] = [];
   const fake = await goLive({ submit: () => rowsResponse(fields, rows) });
   await (await warehouse()).query(aggregate());
-  expect([...store.map.values()][0]?.ttl).toBe(CACHE_POLICY.aggregate.maxAgeSeconds);
-  vi.setSystemTime(new Date("2026-10-24T12:04:59Z"));
-  nextViewerRequest();
-  expect((await (await warehouse()).query(aggregate())).servedFrom).toBe("app-cache");
-  // Past its fresh age the request waits for the warehouse, which now has the delivered rows.
-  vi.setSystemTime(new Date("2026-10-24T12:05:01Z"));
+  await Promise.all(work);
+  expect([...store.map.values()][0]?.ttl).toBe(
+    CACHE_POLICY.aggregate.maxAgeSeconds + CACHE_POLICY.aggregate.staleSeconds,
+  );
+  // Past its fresh age the empty answer is served at once, labeled with when it was queried.
+  vi.setSystemTime(new Date("2026-10-24T13:00:00Z"));
   rows = [{ total: "1" }];
   nextViewerRequest();
   expect(await (await warehouse()).query(aggregate())).toMatchObject({
-    servedFrom: "warehouse",
-    rows: [{ total: "1" }],
+    servedFrom: "app-cache",
+    queriedAt: "2026-10-24T12:00:00.000Z",
+    rows: [],
   });
+  await Promise.all(work);
+  nextViewerRequest();
+  expect((await (await warehouse()).query(aggregate())).rows).toEqual([{ total: "1" }]);
   expect(fake.calls.filter((call) => call.kind === "submit")).toHaveLength(2);
 });
 
