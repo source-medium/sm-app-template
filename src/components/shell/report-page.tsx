@@ -21,8 +21,9 @@ import { DataStatus, PendingDataStatus } from "./data-status";
  * trip. Otherwise the page first waits for the list.
  *
  * Whether the store publishes the report's data is checked beside those
- * queries, never before them: the page waits on the check only where a
- * confirmed miss would replace the body (see GatedBody).
+ * queries, never before them: the body's queries start with the page, and
+ * only the choice between the body and a confirmed miss waits for the check
+ * (see GatedBody).
  */
 import { EmptyState, ErrorState, WarehouseErrorState } from "@/components/patterns/data-states";
 import { isPublicDemoVisitor } from "@/lib/auth/authenticate";
@@ -47,6 +48,7 @@ import type { ReportSource } from "@/lib/report-data";
 import { ReportFilterBar } from "./report-filter-bar";
 import { ReportHeader } from "./report-header";
 import { ReportBusy, ReportNavigationProvider } from "./report-navigation";
+import { GatedBody } from "./gated-body";
 
 /**
  * `timeZone` is the store's SourceMedium time zone; `today` is its current date there.
@@ -365,8 +367,6 @@ export async function ReportPage({
         />
         <ReportBusy>
           {checked ? (
-            // In the page's own stream, not a boundary of its own: a body that streamed in later could be
-            // client-rendered beside its server copy when the layout updates during hydration (the phone sidebar).
             <GatedBody miss={viewMiss(issue || !confirmEmpty ? undefined : () => confirmEmpty(context))}>
               {body}
             </GatedBody>
@@ -377,15 +377,6 @@ export async function ReportPage({
       </div>
     </ReportNavigationProvider>
   );
-}
-
-/**
- * The report body, or what replaces it once a miss is confirmed, decided on the server. The check
- * started before the store's other reads, and views that read their sections through a per-request
- * cache start those reads while building the body, so waiting here overlaps both.
- */
-async function GatedBody({ miss, children }: { miss: Promise<React.ReactNode>; children: React.ReactNode }) {
-  return (await miss) ?? children;
 }
 
 /** Renders a server-side promise of content inside its own Suspense boundary. */
