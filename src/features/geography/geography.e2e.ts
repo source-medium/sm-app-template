@@ -15,7 +15,7 @@ test("geography preserves shipping population and created date basis through Ord
   await page.goto(`/geography?${query}&country=US&region=CA&date_basis=created`);
   await expect(page.getByRole("heading", { name: "Sales by geography", exact: true })).toBeVisible();
   await expect(
-    page.getByRole("button", { name: /^Filters: Shipping to US \/ CA · Created \(store time\)/ }),
+    page.getByRole("button", { name: /^Filters\b.* Shipping to US \/ CA · Created \(store time\)/ }),
   ).toBeVisible();
   await page.getByRole("link", { name: "Explore these orders", exact: true }).click();
   await expect(page).toHaveURL(
@@ -30,7 +30,7 @@ test("geography preserves shipping population and created date basis through Ord
   await expect(page.getByLabel("Order population", { exact: true })).toHaveValue("valid");
   await page.reload();
   await expect(
-    page.getByRole("button", { name: /^Filters: .* · Created \(store time\) · Valid orders only$/ }),
+    page.getByRole("button", { name: /^Filters\b.* · Created \(store time\) · Valid orders only$/ }),
   ).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(/geography/);

@@ -829,7 +829,7 @@ test("overview: the geography link carries a multi-channel scope and Geography n
   await expect(page).toHaveURL(
     (url) => url.pathname === "/geography" && url.searchParams.get("sales_channel") === scope,
   );
-  await expect(page.getByRole("button", { name: /^Filters:.* · Amazon, Online DTC$/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Filters\b.* · Amazon, Online DTC$/ })).toBeVisible();
 });
 
 test("overview: a date preset's comparison follows the preset, even when its dates look like another's", async ({

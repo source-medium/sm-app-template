@@ -5,7 +5,13 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
 import { useReportNavigation } from "@/components/shell/report-navigation";
-import { channelName, encodeSalesChannels, REPORT_FILTER_FORM_ID, salesChannelValues } from "@/lib/filters";
+import {
+  allSalesChannelsOption,
+  channelName,
+  encodeSalesChannels,
+  REPORT_FILTER_FORM_ID,
+  salesChannelValues,
+} from "@/lib/filters";
 
 const ChannelScope = createContext<{
   applied: string[];
@@ -54,7 +60,27 @@ export function SalesChannelFilter({ value, children }: { value?: string | null;
   );
 }
 
-/** One quick choice applies at once; several are drafted, then applied together. Unknown applied values remain visible. */
+/**
+ * A checkbox change as a selection. All (no selection) is every channel in `roster` checked, so
+ * unchecking one leaves the rest, and checking every one again is All rather than a list of them:
+ * a list would also narrow spend and sessions, which All counts on every row.
+ */
+export function toggleChannel(
+  selected: readonly string[],
+  roster: readonly string[],
+  channel: string,
+  checked: boolean,
+) {
+  const current = selected.length ? selected : roster;
+  const next = checked ? [...new Set([...current, channel])] : current.filter((item) => item !== channel);
+  const everything = roster.length > 0 && next.length === roster.length && roster.every((item) => next.includes(item));
+  return everything ? [] : next;
+}
+
+/**
+ * One quick choice applies at once; several are drafted, then applied together. `channels` is the valid
+ * roster (sellingChannels): All is named by them and shows each checked. Unknown applied values remain visible.
+ */
 export function MultiChannelFilter({ channels }: { channels: string[] }) {
   const id = useId();
   const scope = useContext(ChannelScope);
@@ -66,6 +92,7 @@ export function MultiChannelFilter({ channels }: { channels: string[] }) {
   // The select shows the choice on its way at once, then the applied one.
   const shown = requested === null ? applied : salesChannelValues(requested);
   const options = [...new Set([...applied, ...selected, ...channels])].sort();
+  const checked = selected.length ? selected : channels;
   return (
     <div className="max-w-full min-w-0" data-agent-target="Sales channels">
       <label htmlFor={`${id}-quick`} className="block pb-1 text-xs font-medium text-muted-foreground">
@@ -81,7 +108,7 @@ export function MultiChannelFilter({ channels }: { channels: string[] }) {
           apply(value ? [value] : []);
         }}
       >
-        <option value="">All sales channels</option>
+        <option value="">{allSalesChannelsOption(channels)}</option>
         {shown.length > 1 && <option value="__multiple">{shown.length} selected</option>}
         {options.map((channel) => (
           <option key={channel} value={channel}>
@@ -99,7 +126,7 @@ export function MultiChannelFilter({ channels }: { channels: string[] }) {
           <legend className="sr-only">Sales channels</legend>
           <label className="flex min-h-9 items-center gap-2 text-sm" htmlFor={`${id}-all`}>
             <input id={`${id}-all`} type="checkbox" checked={!selected.length} onChange={() => setSelected([])} />
-            All sales channels
+            All
           </label>
           <div className="grid max-h-64 gap-1 overflow-y-auto">
             {options.map((channel, index) => (
@@ -111,11 +138,11 @@ export function MultiChannelFilter({ channels }: { channels: string[] }) {
                 <input
                   id={`${id}-${index}`}
                   type="checkbox"
-                  checked={selected.includes(channel)}
+                  checked={checked.includes(channel)}
+                  // Unchecking the last channel would select none, which no report can show.
+                  disabled={checked.length === 1 && checked[0] === channel}
                   onChange={(event) =>
-                    setSelected((current) =>
-                      event.target.checked ? [...current, channel] : current.filter((item) => item !== channel),
-                    )
+                    setSelected((current) => toggleChannel(current, channels, channel, event.target.checked))
                   }
                 />
                 {channelName(channel)}

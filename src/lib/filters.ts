@@ -328,9 +328,18 @@ const CHANNEL_NAMES: Record<string, string> = {
 export function channelName(value: string): string {
   return CHANNEL_NAMES[value] ?? value;
 }
-/** A channel scope as report copy names it: no selection means every sales channel. */
-export function salesChannelLabel(selection: string | null | undefined): string {
-  return salesChannelValues(selection).map(channelName).join(", ") || "All sales channels";
+/**
+ * A channel scope in words: the selected channels, or with none selected the channels the report's
+ * roster shows it covers, so a reader sees the actual values rather than a word for them. Without a
+ * roster (loading or failed) no selection reads "All sales channels".
+ */
+export function salesChannelLabel(selection: string | null | undefined, roster: readonly string[] = []): string {
+  const names = (channels: readonly string[]) => channels.map(channelName).join(", ");
+  return names(salesChannelValues(selection)) || names(roster) || "All sales channels";
+}
+/** No selection as a picker offers it beside each channel, so the two never read alike: "All (Amazon, Online DTC)". */
+export function allSalesChannelsOption(roster: readonly string[]): string {
+  return roster.length ? `All (${salesChannelLabel(null, roster)})` : salesChannelLabel(null);
 }
 /**
  * The sales channel an aggregate report applies: the URL's (an empty value is an explicit All), or
