@@ -10,8 +10,10 @@ on it. To remove a view, for example Creatives:
 4. Run `pnpm check`.
 
 The home page redirects to the first `nav` entry, so removing Overview just
-makes the next entry the home page. Keep at least one entry, or replace
-`src/app/(app)/page.tsx` with your own home page.
+makes the next entry the home page. Keep at least one entry, or make your own
+home page: delete `src/app/page.tsx` and add `src/app/(app)/page.tsx`, which
+renders inside the app shell. The redirect sits outside the shell so it
+answers before the shell's reads.
 
 To remove all ten, repeat the steps for `overview`, `performance`, `stores`, `paid-marketing`,
 `creatives`, `products`, `retention`, `orders`, `geography`, and `data`, and add your own page first. Keep the shell

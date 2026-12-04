@@ -195,8 +195,10 @@ acts for a person needs a real per-person authorization design first.
 - Pages are dynamic and private (`Cache-Control: private, no-store`); never cache
   HTML or RSC. Query results are cached only through the Warehouse's query cache
   (`src/lib/data/query-cache.server.ts`): a query opts in with
-  `cache: CACHE_POLICY.<kind>`, expiry is hard, and Orders, detail rows, evidence
-  and authorization are never cached. Add the `APP_QUERY_CACHE` KV binding to
+  `cache: CACHE_POLICY.<kind>`; a result past its fresh age is served, labeled
+  with when it was queried, only within its policy's stale window while one
+  background run replaces it, and Orders, detail rows, evidence and
+  authorization are never cached. Add the `APP_QUERY_CACHE` KV binding to
   share entries across isolates (docs/cloud.md#query-cache); without it the
   cache is memory only.
 

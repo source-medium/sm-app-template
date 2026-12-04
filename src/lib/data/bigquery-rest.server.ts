@@ -2,9 +2,14 @@
  * sm-app-template integration file. Template version: 0.1.0 (unreleased).
  *
  * A thin client over the BigQuery v2 REST API:
- *   1. Submit jobs.query once, with labels, a byte ceiling, and named parameters.
+ *   1. Submit jobs.query once, with labels, a byte ceiling, and named parameters,
+ *      in BigQuery's short query mode (JOB_CREATION_OPTIONAL): a quick query
+ *      answers in that first response without creating a job at all.
  *   2. If the job is still running, poll getQueryResults for that SAME job and
- *      location. A replacement query is never submitted.
+ *      location. A replacement query is never submitted. The one second POST
+ *      is for a complete answer that came back without a job yet has more rows
+ *      than its first page: BigQuery normally creates a job for that itself,
+ *      and when it does not, the finished read runs again with a job to page.
  *   3. Follow page tokens up to the row bound and report truncation explicitly.
  *      Stop reading with an error if cumulative responses exceed 10 MiB.
  *   4. On deadline or cancellation, ask BigQuery to cancel a known job. That
@@ -75,9 +80,9 @@ export type QueryRequest = {
 export type QueryOptions = {
   deadlineMs?: number;
   signal?: AbortSignal;
-  /** Set by the Warehouse for its log line: the request's id and why the cache did not serve this query. */
+  /** Set by the Warehouse for its log line: the request's id and why the cache did not serve this query (`revalidate`: a background run replacing a stale entry). */
   requestId?: string;
-  appCache?: Extract<LogEvent["app_cache"], "miss" | "bypass">;
+  appCache?: Extract<LogEvent["app_cache"], "miss" | "bypass" | "revalidate">;
 };
 
 export type JobReference = { projectId: string; jobId: string; location: string };
@@ -100,6 +105,8 @@ export type QueryResult = {
 type QueryResponse = {
   jobComplete?: boolean;
   jobReference?: { projectId?: string; jobId?: string; location?: string };
+  /** Short query mode's id for an answer that created no job. */
+  queryId?: string;
   schema?: { fields?: BigQueryField[] };
   rows?: { f?: { v?: unknown }[] }[];
   pageToken?: string;
@@ -119,18 +126,20 @@ export async function runQuery(
   const call = new Call(client, options);
   const maxRows = Math.min(Math.max(1, request.maxRows ?? DEFAULT_MAX_ROWS), MAX_ROWS_LIMIT);
   let job: JobReference | null = null;
+  let queryId: string | null = null;
   let result: QueryResult | null = null;
   let failure: WarehouseError | null = null;
   let cancel: "requested" | "failed" | null = null;
 
   try {
     const token = await call.token();
-    const first = await call.submit(token, {
+    const body = {
       query: request.sql,
       useLegacySql: false,
       location: client.location,
       maximumBytesBilled: client.maxBytesBilled.toString(),
       labels: { sm_app: client.applicationId, sm_query: request.name },
+      jobCreationMode: "JOB_CREATION_OPTIONAL",
       timeoutMs: call.boundedWait(INITIAL_WAIT_MS),
       jobTimeoutMs: String(call.remainingMs()),
       maxResults: Math.min(maxRows, PAGE_ROWS),
@@ -138,8 +147,24 @@ export async function runQuery(
       ...(request.params?.length
         ? { parameterMode: "NAMED", queryParameters: request.params.map(toApiParameter) }
         : {}),
-    });
+    };
+    let first = await call.submit(token, body);
+    // A finished answer with no job, whose rows go past its first page: there is no job to read the rest from.
+    if (
+      first.jobComplete !== false &&
+      !first.jobReference?.jobId &&
+      first.pageToken &&
+      (first.rows?.length ?? 0) < maxRows
+    ) {
+      first = await call.submit(token, {
+        ...body,
+        jobCreationMode: "JOB_CREATION_REQUIRED",
+        timeoutMs: call.boundedWait(INITIAL_WAIT_MS),
+        jobTimeoutMs: String(call.remainingMs()),
+      });
+    }
     job = readJobReference(first, client);
+    queryId = job ? null : (first.queryId ?? null);
 
     let page = first;
     while (page.jobComplete === false) {
@@ -169,6 +194,7 @@ export async function runQuery(
         truncated = true;
         break;
       }
+      // Reached only if the rerun above still came back without a job.
       if (!job) throw new WarehouseError("response_invalid", { reason: "page_without_job" });
       page = await call.poll(job, {
         pageToken: page.pageToken,
@@ -204,6 +230,7 @@ export async function runQuery(
       app_cache: options.appCache ?? null,
       job_project: job?.projectId ?? client.jobProjectId,
       job_id: job?.jobId ?? null,
+      query_id: queryId,
       location: job?.location ?? client.location,
       duration_ms: call.elapsedMs(),
       bytes_billed: result?.bytesBilled ?? null,

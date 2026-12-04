@@ -10,8 +10,12 @@
  *     requests run one warehouse job;
  *   - kv: the Worker's APP_QUERY_CACHE binding when it exists, so a result
  *     survives isolate eviction and is shared across the Worker's locations.
- * Without the binding the app runs on memory alone. Expiry is hard: nothing
- * stale is ever served, and nothing is revalidated in the background.
+ * Without the binding the app runs on memory alone. A fresh entry is served as
+ * is; one past its policy's maxAge but within its staleSeconds is served at
+ * once, carrying its own queriedAt, while a single background run replaces it
+ * (single-flight with any concurrent miss, kept alive with waitUntil); after
+ * both windows the request waits for the warehouse. A failed background run
+ * leaves the entry as it was and logs its own warning line.
  *
  * Entries hold rows in BigQuery's wire format (strings), so decoders run after
  * the cache and exact decimals and integers survive it. Errors are never
@@ -24,7 +28,7 @@
 import "server-only";
 import { getCloudflareContext } from "@opennextjs/cloudflare/cloudflare-context";
 import type { BigQueryField, JobReference, QueryOptions, QueryRequest, QueryResult } from "./bigquery-rest.server";
-import { logEvent } from "./log";
+import { logEvent, type LogEvent } from "./log";
 import { CACHE_MAX_ENTRY_BYTES } from "./query-cache";
 import { recordCachedResult, type RequestContext } from "./request-context";
 
@@ -44,20 +48,23 @@ export type CacheStore = {
   name: string;
   get(key: string): Promise<string | null>;
   put(key: string, value: string, ttlSeconds: number): Promise<void>;
+  delete(key: string): Promise<void>;
 };
 
 export type CacheTier = "memory" | "kv" | (string & {});
 
 type Entry = {
-  contract: 1;
+  contract: 2;
   fields: BigQueryField[];
   rows: Record<string, unknown>[];
   truncated: boolean;
   receipt: { job: JobReference | null; bytesBilled: string | null; cacheHit: boolean | null };
   /** Origin completion, ISO. */
   queriedAt: string;
-  /** Epoch milliseconds. */
-  expiresAt: number;
+  /** Epoch milliseconds: served as is until then. */
+  freshUntil: number;
+  /** Epoch milliseconds: served while a background run replaces it until then; never after. */
+  staleUntil: number;
 };
 
 type Runtime = {
@@ -66,7 +73,7 @@ type Runtime = {
   waitUntil?: (promise: Promise<unknown>) => void;
 };
 
-const ENTRY_CONTRACT = 1;
+const ENTRY_CONTRACT = 2;
 const MEMORY_MAX_ENTRIES = 200;
 const MEMORY_MAX_BYTES = 8 * 1024 * 1024;
 export const QUERY_CACHE_BINDING = "APP_QUERY_CACHE";
@@ -99,6 +106,7 @@ export function resetQueryCache(): void {
 export type KvBinding = {
   get(key: string, type: "text"): Promise<string | null>;
   put(key: string, value: string, options: { expirationTtl: number }): Promise<void>;
+  delete(key: string): Promise<void>;
 };
 
 /** A KV namespace as a cache store. */
@@ -108,6 +116,7 @@ export function kvCacheStore(binding: KvBinding): CacheStore {
     get: (key) => binding.get(key, "text"),
     // KV's minimum expiry is 60 seconds.
     put: (key, value, ttlSeconds) => binding.put(key, value, { expirationTtl: Math.max(60, ttlSeconds) }),
+    delete: (key) => binding.delete(key),
   };
 }
 
@@ -183,7 +192,8 @@ function isEntry(value: unknown): value is Entry {
     Array.isArray(entry.rows) &&
     typeof entry.truncated === "boolean" &&
     typeof entry.queriedAt === "string" &&
-    typeof entry.expiresAt === "number" &&
+    typeof entry.freshUntil === "number" &&
+    typeof entry.staleUntil === "number" &&
     !!entry.receipt &&
     typeof entry.receipt === "object"
   );
@@ -205,12 +215,18 @@ function remember(key: string, entry: Entry, bytes: number): void {
   }
 }
 
+function forget(key: string): void {
+  const found = memory.get(key);
+  if (!found) return;
+  memory.delete(key);
+  memoryBytes -= found.bytes;
+}
+
 function recall(key: string, now: number): { entry: Entry; bytes: number } | null {
   const found = memory.get(key);
   if (!found) return null;
-  if (found.entry.expiresAt <= now) {
-    memory.delete(key);
-    memoryBytes -= found.bytes;
+  if (found.entry.staleUntil <= now) {
+    forget(key);
     return null;
   }
   remember(key, found.entry, found.bytes);
@@ -235,16 +251,21 @@ export async function cachedQuery(
   const policy = request.cache;
   const key = await cacheKey(scope, request);
   const started = now();
-  const serve = (result: QueryResult, tier: CacheTier): QueryResult => {
-    // A shared in-flight query completes during this request, so it is no older than the page.
-    if (result.queriedAt && tier !== "inflight") recordCachedResult(context, result.queriedAt);
+  const { store, waitUntil } = resolveRuntime();
+  const logCache = (fields: Partial<LogEvent> & Pick<LogEvent, "level" | "app_cache">) =>
     logEvent({
       event: "app_cache",
-      level: "info",
       app: scope.applicationId,
       query: request.name,
       app_request_id: context.id,
-      app_cache: "hit",
+      ...fields,
+    });
+  const serve = (result: QueryResult, tier: CacheTier, stale = false): QueryResult => {
+    // A shared in-flight query completes during this request, so it is no older than the page.
+    if (result.queriedAt && tier !== "inflight") recordCachedResult(context, result.queriedAt);
+    logCache({
+      level: "info",
+      app_cache: stale ? "stale" : "hit",
       cache_tier: tier,
       job_id: result.job?.jobId ?? null,
       cache_hit: result.cacheHit,
@@ -254,89 +275,98 @@ export async function cachedQuery(
     });
     return { ...result, servedFrom: "app-cache" };
   };
-  const { store, waitUntil } = resolveRuntime();
+
+  /** Runs the query once for every caller that joins it, then stores what it returns. */
+  const execute = (runOptions: QueryOptions): Promise<QueryResult> => {
+    const execution = (async (): Promise<QueryResult> => {
+      const result = await run(runOptions);
+      const queriedAt = new Date(now()).toISOString();
+      const fresh: QueryResult = { ...result, servedFrom: "warehouse", queriedAt };
+      // A truncated result reaches here only when the query declared partial, so its truncation is part of what the view shows.
+      const completed = now();
+      const entry: Entry = {
+        contract: ENTRY_CONTRACT,
+        fields: result.fields,
+        rows: result.rows,
+        truncated: result.truncated,
+        receipt: { job: result.job, bytesBilled: result.bytesBilled, cacheHit: result.cacheHit },
+        queriedAt,
+        freshUntil: completed + policy.maxAgeSeconds * 1000,
+        staleUntil: completed + (policy.maxAgeSeconds + policy.staleSeconds) * 1000,
+      };
+      const serialized = JSON.stringify(entry);
+      if (serialized.length > CACHE_MAX_ENTRY_BYTES) {
+        logCache({ level: "info", app_cache: "skip", rows: result.rows.length });
+        // The entry this result replaces is now known to be out of date, so no later request
+        // may be served it: without it, the next request runs the query as an uncached one does.
+        forget(key);
+        if (store) {
+          const removal = store
+            .delete(key)
+            .catch(() =>
+              logCache({ level: "warn", app_cache: "error", cache_tier: store.name, error_reason: "delete_failed" }),
+            );
+          if (waitUntil) waitUntil(removal);
+          else await removal;
+        }
+        return fresh;
+      }
+      remember(key, entry, serialized.length);
+      if (store) {
+        const write = store
+          .put(key, serialized, policy.maxAgeSeconds + policy.staleSeconds)
+          .catch(() =>
+            logCache({ level: "warn", app_cache: "error", cache_tier: store.name, error_reason: "write_failed" }),
+          );
+        // On Workers the write finishes after the response; elsewhere it completes before the result returns.
+        if (waitUntil) waitUntil(write);
+        else await write;
+      }
+      return fresh;
+    })();
+    inflight.set(key, execution);
+    const settle = () => {
+      if (inflight.get(key) === execution) inflight.delete(key);
+    };
+    const settled = execution.then(settle, settle);
+    // Other requests may join this run; on Workers it must outlive this request if its client disconnects.
+    waitUntil?.(settled);
+    return execution;
+  };
+
+  /**
+   * Serves an entry. A stale one also starts the one run that replaces it, unless one is already
+   * going. That run belongs to no request: it keeps none of this request's deadline or signal, and
+   * its failure leaves the stale entry in place for the next request (its own query line is the warning).
+   */
+  const answer = (entry: Entry, tier: CacheTier): QueryResult => {
+    if (entry.freshUntil > now()) return serve(fromEntry(entry), tier);
+    if (!inflight.has(key)) {
+      const refresh = execute({ requestId: context.id, appCache: "revalidate" }).catch(() => undefined);
+      waitUntil?.(refresh);
+    }
+    return serve(fromEntry(entry), tier, true);
+  };
+
   if (!context.bypassCache) {
     const held = recall(key, started);
-    if (held) return serve(fromEntry(held.entry), "memory");
+    if (held) return answer(held.entry, "memory");
     if (store) {
       try {
         const raw = await store.get(key);
         if (raw) {
           const parsed: unknown = JSON.parse(raw);
-          if (isEntry(parsed) && parsed.expiresAt > now()) {
+          if (isEntry(parsed) && parsed.staleUntil > now()) {
             remember(key, parsed, raw.length);
-            return serve(fromEntry(parsed), store.name);
+            return answer(parsed, store.name);
           }
         }
       } catch {
-        logEvent({
-          event: "app_cache",
-          level: "warn",
-          app: scope.applicationId,
-          query: request.name,
-          app_request_id: context.id,
-          app_cache: "error",
-          cache_tier: store.name,
-          error_reason: "read_failed",
-        });
+        logCache({ level: "warn", app_cache: "error", cache_tier: store.name, error_reason: "read_failed" });
       }
     }
     const pending = inflight.get(key);
     if (pending) return serve(await pending, "inflight");
   }
-  const execution = (async (): Promise<QueryResult> => {
-    const result = await run({ ...traced, appCache: context.bypassCache ? "bypass" : "miss" });
-    const queriedAt = new Date(now()).toISOString();
-    const fresh: QueryResult = { ...result, servedFrom: "warehouse", queriedAt };
-    // A truncated result reaches here only when the query declared partial, so its truncation is part of what the view shows.
-    const entry: Entry = {
-      contract: ENTRY_CONTRACT,
-      fields: result.fields,
-      rows: result.rows,
-      truncated: result.truncated,
-      receipt: { job: result.job, bytesBilled: result.bytesBilled, cacheHit: result.cacheHit },
-      queriedAt,
-      expiresAt: now() + policy.maxAgeSeconds * 1000,
-    };
-    const serialized = JSON.stringify(entry);
-    if (serialized.length > CACHE_MAX_ENTRY_BYTES) {
-      logEvent({
-        event: "app_cache",
-        level: "info",
-        app: scope.applicationId,
-        query: request.name,
-        app_request_id: context.id,
-        app_cache: "skip",
-        rows: result.rows.length,
-      });
-      return fresh;
-    }
-    remember(key, entry, serialized.length);
-    if (store) {
-      const write = store.put(key, serialized, policy.maxAgeSeconds).catch(() =>
-        logEvent({
-          event: "app_cache",
-          level: "warn",
-          app: scope.applicationId,
-          query: request.name,
-          app_request_id: context.id,
-          app_cache: "error",
-          cache_tier: store.name,
-          error_reason: "write_failed",
-        }),
-      );
-      // On Workers the write finishes after the response; elsewhere it completes before the result returns.
-      if (waitUntil) waitUntil(write);
-      else await write;
-    }
-    return fresh;
-  })();
-  inflight.set(key, execution);
-  const settle = () => {
-    if (inflight.get(key) === execution) inflight.delete(key);
-  };
-  const settled = execution.then(settle, settle);
-  // Other requests may join this run; on Workers it must outlive this request if its client disconnects.
-  waitUntil?.(settled);
-  return execution;
+  return execute({ ...traced, appCache: context.bypassCache ? "bypass" : "miss" });
 }
