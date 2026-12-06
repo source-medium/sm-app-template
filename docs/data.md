@@ -1052,7 +1052,10 @@ continue working. Definition agreement does not prove numerical reconciliation.
 
 `loadReportMetadata` probes optional metadata capabilities, then reads the
 store-free catalog and the selected store's observations side by side, with
-request deduplication and a shared 2.5-second deadline. Each read is cached for
+request deduplication, under the warehouse's own deadline. Templates and Explore
+your data wait for the answer, since it is their content; the shell's data status
+line and module readiness pass `waitMs` and say unknown after 2.5 seconds, while
+the read finishes and fills the cache for the next page. Each read is cached for
 its own policy (schema an hour, catalog fifteen minutes, observations a minute),
 so a cold isolate adds at most three parallel jobs to a report and a warm one
 adds none. Dictionary identity is dataset + table + actual store;

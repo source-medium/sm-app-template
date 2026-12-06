@@ -59,28 +59,61 @@ const requests = requestScoped(async () => new Map<string, Promise<ReportMetadat
  * this request, and each read is cached for its own policy (schema an hour,
  * catalog fifteen minutes, observations a minute), so warm navigation runs
  * no metadata job at all.
+ *
+ * The read runs to the warehouse's own deadline. A caller that only annotates
+ * report data passes `waitMs` and reports the sources unknown once it has
+ * waited that long; the read still finishes and fills the cache, so it never
+ * shortens the wait of a page whose content is the metadata.
  */
-export async function loadReportMetadata(storeId: string, relations: readonly string[]): Promise<ReportMetadata> {
+export async function loadReportMetadata(
+  storeId: string,
+  relations: readonly string[],
+  { waitMs }: { waitMs?: number } = {},
+): Promise<ReportMetadata> {
   const access = await requireViewer({ storeId });
   const unique = [...new Set(relations)].sort();
   if (unique.length > 12) throw new Error("A metadata request supports at most 12 sources.");
+  if (access.mode === "sample")
+    return { mode: "sample", metrics: [], catalog: "unknown", sources: [], truncated: false };
   const cache = await requests();
   const key = JSON.stringify([storeId, unique]);
   let result = cache.get(key);
   if (!result) {
-    result =
-      access.mode === "sample"
-        ? Promise.resolve({
-            mode: "sample",
-            metrics: [],
-            catalog: "unknown",
-            sources: [],
-            truncated: false,
-          } as ReportMetadata)
-        : readMetadata(access.warehouse, storeId, unique);
+    result = readMetadata(access.warehouse, storeId, unique);
     cache.set(key, result);
   }
-  return result;
+  if (waitMs === undefined) return result;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const waited = new Promise<ReportMetadata>((resolve) => {
+    timer = setTimeout(() => resolve(unknownMetadata(access.warehouse, storeId, unique, "unknown")), waitMs);
+  });
+  return Promise.race([result, waited]).finally(() => clearTimeout(timer));
+}
+
+/** A source's role and table as it was asked for, before any dataset is looked up. */
+function asked(source: string): [string, string] {
+  const [role = "", table = source] = source.includes(".") ? source.split(".") : [];
+  return [role, table];
+}
+
+/**
+ * Every source reported with one status, and no metrics. It reads nothing: an
+ * experimental source, whose dataset only the dictionary names, appears as asked.
+ */
+async function unknownMetadata(
+  warehouse: Warehouse,
+  storeId: string,
+  relations: readonly string[],
+  status: Availability,
+): Promise<ReportMetadata> {
+  const sources = await Promise.all(
+    relations.map(async (source) => {
+      const [role, table] = asked(source);
+      const identity = role === "experimental" ? null : await dictionaryIdentity(warehouse, storeId, source);
+      return sourceEvidence(identity?.[0] ?? role, identity?.[1] ?? table, storeId, [], status);
+    }),
+  );
+  return { mode: "live", metrics: [], catalog: status, sources, truncated: false };
 }
 
 function availability(error: unknown): Availability {
@@ -99,14 +132,12 @@ async function readMetadata(
   storeId: string,
   relations: readonly string[],
 ): Promise<ReportMetadata> {
-  // Metadata never holds otherwise usable report data for the warehouse's full 30-second deadline.
-  const signal = AbortSignal.timeout(2500);
   // An experimental source whose dataset the dictionary does not document as one has no metadata to read.
   const identities = await Promise.all(
     relations.map(async (source) => {
-      const [role = "", table = source] = source.includes(".") ? source.split(".") : [];
+      const [role, table] = asked(source);
       try {
-        const identity = await dictionaryIdentity(warehouse, storeId, source, signal);
+        const identity = await dictionaryIdentity(warehouse, storeId, source);
         return identity
           ? { dataset: identity[0], relation: identity[1], status: null }
           : { dataset: role, relation: table, status: "missing" as const };
@@ -133,17 +164,14 @@ async function readMetadata(
     const schemaTable = metadataTable.replace(/\.dim_data_dictionary`$/, ".INFORMATION_SCHEMA.COLUMNS`");
     // The store parameter satisfies a fixed-store deployment's check; neither metadata relation is filtered by it here.
     const storeParam = { name: "store_id", type: "STRING", value: storeId } as const;
-    const result = await warehouse.query(
-      {
-        name: "report_metadata_schema",
-        cache: CACHE_POLICY.schema,
-        maxRows: 150,
-        sql: `SELECT table_name, column_name, data_type FROM ${schemaTable}
+    const result = await warehouse.query({
+      name: "report_metadata_schema",
+      cache: CACHE_POLICY.schema,
+      maxRows: 150,
+      sql: `SELECT table_name, column_name, data_type FROM ${schemaTable}
         WHERE table_name IN ('${DICTIONARY}', '${METRIC_CATALOG}')`,
-        params: [storeParam],
-      },
-      { signal },
-    );
+      params: [storeParam],
+    });
     const columns = decodeRows(SchemaRow, result.rows, "metadata schema");
     const types = (table: string) =>
       new Map(columns.filter((row) => row.table_name === table).map((row) => [row.column_name, row.data_type]));
@@ -224,8 +252,8 @@ async function readMetadata(
         : null;
     if (!observationsQuery && !catalogQuery) return { ...empty(dictionaryStatus), catalog: catalogStatus };
     const [observationsData, catalogData] = await Promise.all([
-      observationsQuery && warehouse.query(observationsQuery, { signal }),
-      catalogQuery && warehouse.query(catalogQuery, { signal }),
+      observationsQuery && warehouse.query(observationsQuery),
+      catalogQuery && warehouse.query(catalogQuery),
     ]);
     const metrics = catalogData
       ? decodeRows(PayloadRow, catalogData.rows, "metric catalog").map((row) => Metric.parse(JSON.parse(row.payload)))

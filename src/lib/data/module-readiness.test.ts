@@ -73,6 +73,14 @@ it("uses confirmed store coverage and checks section fields separately", async (
   expect(unavailableCheck.missing["/subscriptions"]).toBeUndefined();
 });
 
+it("never waits the warehouse's full deadline for metadata: every metadata read it asks for is bounded", async () => {
+  guard.mockResolvedValue(live());
+  query.mockResolvedValue({ rows: allColumns });
+  metadata.mockResolvedValue({ sources: [] });
+  await loadModuleAvailability("connected");
+  expect(metadata).toHaveBeenCalled();
+  for (const [, , options] of metadata.mock.calls) expect(options).toEqual({ waitMs: 2500 });
+});
 it("a report asks for itself alone: the same answer for it, and none of another report's reads", async () => {
   // Org-wide, so the navigation includes the all-stores portfolio report; no dictionary evidence, so every
   // report falls to a coverage check, which finds no rows for this store and rows across the portfolio.
