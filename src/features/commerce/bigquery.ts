@@ -4,12 +4,26 @@ import { experimentalDataset } from "@/lib/data/catalog.server";
 import { CACHE_POLICY } from "@/lib/data/query-cache";
 import { WarehouseError } from "@/lib/data/warehouse-error";
 import { rangeLength, type ReportFilters } from "@/lib/filters";
+import type { QueryParameter } from "@/lib/data/bigquery-rest.server";
 import { LIST_ROWS, modules, type CommerceModule, type CommerceRows } from "./modules";
+import {
+  AGE_BANDS,
+  AGE_UNKNOWN,
+  NO_VALUE,
+  NO_WORKLIST_FILTERS,
+  type Worklist,
+  type WorklistFilters,
+  type WorklistOption,
+  type WorklistRoster,
+} from "./worklist-filters";
 
 // Preserve an open record with an unknown age when its source timestamp is missing or in the future.
 function ageHours(createdAt: string) {
   return `IF(${createdAt} <= CURRENT_TIMESTAMP(), TIMESTAMP_DIFF(CURRENT_TIMESTAMP(), ${createdAt}, HOUR), NULL)`;
 }
+const ageBand = `CASE WHEN age_hours IS NULL THEN '${AGE_UNKNOWN.label}' ${AGE_BANDS.map((band) =>
+  band.below === null ? `ELSE '${band.label}'` : `WHEN age_hours < ${band.below} THEN '${band.label}'`,
+).join(" ")} END`;
 // `syncedAt` adds the store's latest source update, so a current-state count says how current it is.
 function queueAgeBands(table: string, createdAt: string, isOpen: string, syncedAt?: string) {
   return `WITH store_records AS (
@@ -17,9 +31,7 @@ function queueAgeBands(table: string, createdAt: string, isOpen: string, syncedA
 ), queue AS (
   SELECT ${ageHours(createdAt)} AS age_hours FROM store_records WHERE ${isOpen}
 )
-SELECT CASE WHEN age_hours IS NULL THEN 'Age unknown' WHEN age_hours < 24 THEN 'Under 1 day'
-  WHEN age_hours < 48 THEN '1–2 days' WHEN age_hours < 72 THEN '2–3 days' WHEN age_hours < 168 THEN '3–7 days'
-  WHEN age_hours < 720 THEN '7–30 days' WHEN age_hours < 2160 THEN '30–90 days' ELSE '90+ days' END AS age_band,
+SELECT ${ageBand} AS age_band,
   COUNT(*) AS queue_records, SUM(COUNT(*)) OVER () AS backlog_total${syncedAt ? ", ANY_VALUE(synced_utc) AS synced_utc" : ""}
 FROM queue${syncedAt ? ` CROSS JOIN (SELECT CAST(MAX(${syncedAt}) AS STRING) AS synced_utc FROM store_records)` : ""}
 GROUP BY age_band ORDER BY MIN(age_hours) NULLS LAST`;
@@ -48,10 +60,78 @@ const subscriptionToday = "COALESCE(SAFE.DATE(CURRENT_TIMESTAMP(), reporting_tim
 const listLimit = `LIMIT ${LIST_ROWS + 1}`;
 const variantLabel = "COALESCE(MAX(NULLIF(TRIM(product_variant_title), '')), MAX(NULLIF(TRIM(sku), '')))";
 
+// Blank text is no value, so a filter and its options treat it like NULL.
+const text = (column: string) => `NULLIF(TRIM(${column}), '')`;
+/** A filter on one text column: its value, or NO_VALUE for records without one. */
+function valueClause(column: string, name: string, value: string | null, params: QueryParameter[]) {
+  if (value === null) return [];
+  if (value === NO_VALUE) return [`${text(column)} IS NULL`];
+  params.push({ name, type: "STRING", value });
+  return [`${text(column)} = @${name}`];
+}
+/**
+ * The applied worklist filters as SQL over the open records (with `age_hours`) and their
+ * parameters. Values are bound, never interpolated; only the filters in use appear.
+ */
+function worklistWhere(worklist: Worklist, filters: WorklistFilters) {
+  const params: QueryParameter[] = [];
+  const clauses: string[] = [];
+  const search = filters.search;
+  if (search !== null) params.push({ name: "search", type: "STRING", value: search });
+  if (worklist === "fulfillment") {
+    if (filters.status) {
+      params.push({ name: "status", type: "STRING", value: filters.status });
+      clauses.push("order_fulfillment_status = @status");
+    }
+    const band = AGE_BANDS.find((candidate) => candidate.key === filters.age);
+    if (filters.age === AGE_UNKNOWN.key) clauses.push("age_hours IS NULL");
+    else if (band) {
+      params.push({ name: "age_from", type: "INT64", value: band.from });
+      clauses.push("age_hours >= @age_from");
+      if (band.below !== null) {
+        params.push({ name: "age_below", type: "INT64", value: band.below });
+        clauses.push("age_hours < @age_below");
+      }
+    }
+    // As the Orders search reads a name: its start, with or without the leading #, or the exact number.
+    if (search !== null)
+      clauses.push(`(STARTS_WITH(LOWER(order_name), LOWER(@search))
+   OR STARTS_WITH(LOWER(order_name), CONCAT('#', LOWER(@search))) OR order_id = @search)`);
+  } else if (worklist === "customer-service") {
+    clauses.push(
+      ...valueClause("ticket_priority", "priority", filters.priority, params),
+      ...valueClause("ticket_assignee_team_name", "team", filters.team, params),
+      ...valueClause("ticket_communication_channel", "channel", filters.channel, params),
+    );
+    if (search !== null) clauses.push("(ticket_id = @search OR STRPOS(LOWER(ticket_subject), LOWER(@search)) > 0)");
+  } else {
+    clauses.push(...valueClause("inventory_location_name", "location", filters.location, params));
+    if (filters.sku !== null) {
+      params.push({ name: "sku", type: "STRING", value: filters.sku });
+      clauses.push("sku = @sku");
+    }
+    if (search !== null)
+      clauses.push(`(STRPOS(LOWER(sku), LOWER(@search)) > 0 OR STRPOS(LOWER(product_title), LOWER(@search)) > 0
+   OR STRPOS(LOWER(product_variant_title), LOWER(@search)) > 0)`);
+  }
+  return { sql: clauses.map((clause) => "\n AND " + clause).join(""), params };
+}
+
+function eligibleInventoryOf(positions: string) {
+  return `WITH positions AS (
+  SELECT *, COUNTIF(inventory_location_type != 'unknown') OVER (PARTITION BY sm_store_id, source_system) AS classified_positions
+  FROM ${positions} WHERE sm_store_id = @store_id
+)
+SELECT *
+FROM positions
+WHERE IF(classified_positions > 0, is_inventory_default_total_eligible, is_inventory_quantity_eligible)`;
+}
+
 export async function queryCommerceRows(
   module: CommerceModule,
   filters: ReportFilters,
   timeZone: string,
+  worklistFilters?: WorklistFilters,
 ): Promise<CommerceRows> {
   const access = await requireViewer({ live: true, storeId: filters.storeId });
   const report = modules[module];
@@ -66,13 +146,11 @@ export async function queryCommerceRows(
         "The data dictionary does not document one dataset for this model, so it is not published for this account. Ask your SourceMedium admin to check its delivery.",
     });
   const table = access.warehouse.table(report.table, dataset);
-  const eligibleInventory = `WITH positions AS (
-  SELECT *, COUNTIF(inventory_location_type != 'unknown') OVER (PARTITION BY sm_store_id, source_system) AS classified_positions
-  FROM ${access.warehouse.table("obt_inventory_positions")} WHERE sm_store_id = @store_id
-)
-SELECT *
-FROM positions
-WHERE IF(classified_positions > 0, is_inventory_default_total_eligible, is_inventory_quantity_eligible)`;
+  const eligibleInventory = eligibleInventoryOf(access.warehouse.table("obt_inventory_positions"));
+  const worklist =
+    module === "fulfillment" || module === "customer-service" || module === "inventory"
+      ? worklistWhere(module, worklistFilters ?? NO_WORKLIST_FILTERS)
+      : { sql: "", params: [] };
   const statements = {
     "subscriber-movement": `SELECT date AS day, SUM(subscribers_active) AS active_people, SUM(subscribers_first_time) AS first_time_people,
   SUM(subscribers_returning) AS returning_people, SUM(churn_active) AS active_losses, SUM(churn_passive) AS passive_losses
@@ -244,27 +322,40 @@ FROM ${access.warehouse.table("rpt_shopify_order_fulfillment")} WHERE sm_store_i
 FROM ${table}
 WHERE sm_store_id = @store_id AND date BETWEEN @from AND @to
 GROUP BY date ORDER BY date DESC`,
+    // The filters narrow the open orders before the limit; the match count covers all of them.
     fulfillment: `WITH store_records AS (
   SELECT * FROM ${table} WHERE sm_store_id = @store_id
+), open_orders AS (
+  SELECT *, ${ageHours("order_created_at")} AS age_hours FROM store_records WHERE ${openOrder}
 )
 SELECT COALESCE(NULLIF(order_name, ''), order_id) AS order_reference,
   order_product_titles_csv,
   IF(order_fulfillment_status = 'partial', 'Partially fulfilled', 'Unfulfilled') AS fulfillment_status,
-  fulfillable_quantity, ${ageHours("order_created_at")} AS age_hours, synced_utc
-FROM store_records CROSS JOIN (SELECT CAST(MAX(orders_synced_at) AS STRING) AS synced_utc FROM store_records)
-WHERE ${openOrder}
+  fulfillable_quantity, age_hours, synced_utc, COUNT(*) OVER () AS matching_records, order_admin_url
+FROM open_orders CROSS JOIN (SELECT CAST(MAX(orders_synced_at) AS STRING) AS synced_utc FROM store_records)
+WHERE TRUE${worklist.sql}
 ORDER BY order_created_at ASC NULLS LAST, order_id
 ${listLimit}`,
-    inventory: `SELECT sku, product_title, inventory_location_name, CAST(inventory_snapshot_at AS STRING) AS snapshot_utc, inventory_quantity_available
+    inventory: `SELECT sku, product_title, inventory_location_name, CAST(inventory_snapshot_at AS STRING) AS snapshot_utc,
+ inventory_quantity_available, inventory_quantity_on_hand, inventory_quantity_committed, inventory_quantity_incoming,
+ COUNT(*) OVER () AS matching_records
 FROM (${eligibleInventory})
+WHERE TRUE${worklist.sql}
 ORDER BY inventory_quantity_available ASC NULLS LAST, sm_inventory_position_key ${listLimit}`,
     "inventory-locations": `SELECT inventory_location_name, SUM(inventory_quantity_available) AS available_units FROM (${eligibleInventory}) GROUP BY inventory_location_name ORDER BY available_units DESC, inventory_location_name ${listLimit}`,
     "inventory-totals": `SELECT SUM(inventory_quantity_available) AS available_units, COUNTIF(inventory_quantity_available <= 0) AS out_of_stock_positions, COUNT(*) AS eligible_positions,
  FORMAT_TIMESTAMP('%Y-%m-%d %H:%M UTC', MAX(inventory_snapshot_at), 'UTC') AS snapshot_utc
 FROM (${eligibleInventory}) HAVING COUNT(*) > 0`,
-    "customer-service": `SELECT sm_ticket_key, ticket_status, ${ageHours("ticket_created_at")} AS age_hours, ticket_priority, ticket_assignee_full_name
-FROM ${table}
-WHERE sm_store_id = @store_id AND ${openTicket}
+    // The help desk's own ticket ID and subject identify a ticket; its link opens it in the help desk.
+    "customer-service": `WITH open_tickets AS (
+ SELECT *, ${ageHours("ticket_created_at")} AS age_hours FROM ${table} WHERE sm_store_id = @store_id AND ${openTicket}
+)
+SELECT ticket_id, COALESCE(${text("ticket_subject")}, 'No subject') AS subject, ticket_status, age_hours,
+ ${text("ticket_priority")} AS priority, ${text("ticket_assignee_team_name")} AS team,
+ ${text("ticket_communication_channel")} AS channel, ticket_assignee_full_name,
+ COUNT(*) OVER () AS matching_records, ticket_url
+FROM open_tickets
+WHERE TRUE${worklist.sql}
 ORDER BY ticket_created_at ASC NULLS LAST, sm_ticket_key
 ${listLimit}`,
     // The signals join reads only the partitions an order in the window can sit in: its UTC time is within a day of its local date.
@@ -294,6 +385,7 @@ FROM kept GROUP BY kept_channel ORDER BY kept_channel IS NULL, attributed_orders
     params: [
       { name: "store_id", type: "STRING", value: filters.storeId },
       ...(statements[module].includes("@zone") ? [{ name: "zone", type: "STRING" as const, value: timeZone }] : []),
+      ...worklist.params,
       ...(report.date
         ? [
             { name: "from", type: "DATE" as const, value: filters.range.from },
@@ -313,4 +405,35 @@ FROM kept GROUP BY kept_channel ORDER BY kept_channel IS NULL, attributed_orders
     ),
     truncated: result.truncated,
   };
+}
+
+/** The values each roster filter of a worklist offers, most open records first. */
+export async function queryWorklistOptions(worklist: Worklist, filters: ReportFilters): Promise<WorklistOption[]> {
+  const access = await requireViewer({ live: true, storeId: filters.storeId });
+  if (worklist === "fulfillment") return [];
+  const rosters =
+    worklist === "customer-service"
+      ? `WITH open_tickets AS (
+ SELECT ticket_priority, ticket_assignee_team_name, ticket_communication_channel
+ FROM ${access.warehouse.table("obt_customer_support_tickets")} WHERE sm_store_id = @store_id AND ${openTicket}
+)
+SELECT 'priority' AS roster, ${text("ticket_priority")} AS option_value, COUNT(*) AS records FROM open_tickets GROUP BY option_value
+UNION ALL SELECT 'team' AS roster, ${text("ticket_assignee_team_name")} AS option_value, COUNT(*) AS records FROM open_tickets GROUP BY option_value
+UNION ALL SELECT 'channel' AS roster, ${text("ticket_communication_channel")} AS option_value, COUNT(*) AS records FROM open_tickets GROUP BY option_value`
+      : `SELECT 'location' AS roster, ${text("inventory_location_name")} AS option_value, COUNT(*) AS records
+FROM (${eligibleInventoryOf(access.warehouse.table("obt_inventory_positions"))}) GROUP BY option_value`;
+  const result = await access.warehouse.query({
+    name: worklist.replaceAll("-", "_") + "_options",
+    sql: `SELECT roster, option_value, records FROM (${rosters})
+WHERE TRUE
+QUALIFY ROW_NUMBER() OVER (PARTITION BY roster ORDER BY records DESC, option_value) <= 100
+ORDER BY roster, records DESC, option_value`,
+    params: [{ name: "store_id", type: "STRING", value: filters.storeId }],
+    maxRows: 400,
+  });
+  return result.rows.map((row) => ({
+    roster: String(row.roster) as WorklistRoster,
+    value: row.option_value == null ? null : String(row.option_value),
+    records: BigInt(String(row.records)),
+  }));
 }

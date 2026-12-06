@@ -72,10 +72,83 @@ it("says how current the open orders are and how many closed tickets have no clo
   expect(header("Closed without close time")).toBeNull();
 });
 
+it("links each record to its source system and says how many match beyond the list", () => {
+  const ticket = (id: string, url: string) => [
+    id,
+    "Refund for order",
+    "open",
+    "30",
+    "high",
+    "Unknown",
+    "email",
+    "Alex Rivera",
+    "240",
+    url,
+  ];
+  render(
+    <CommerceWorklist
+      section="customer-service"
+      filtered
+      rows={[
+        ticket("11", "https://acme.gorgias.com/app/ticket/11"),
+        // Only a web page becomes a link.
+        ticket("12", "javascript:alert(1)"),
+      ]}
+    />,
+  );
+  const link = screen.getByRole("link", { name: "11" });
+  expect(link).toHaveAttribute("href", "https://acme.gorgias.com/app/ticket/11");
+  expect(link).toHaveAttribute("target", "_blank");
+  expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  expect(screen.queryByRole("link", { name: "12" })).toBeNull();
+  expect(screen.getByText("Showing the oldest 2 of 240 matching open tickets.")).toBeVisible();
+  // The link, the match count and an all-open status are said once or not at all, never as columns.
+  for (const name of ["Help desk link", "Matching records", "Status"]) expect(header(name)).toBeNull();
+  expect(screen.getAllByText("Unassigned")).toHaveLength(2);
+  expect(screen.getAllByText("High")).toHaveLength(2);
+});
+
+it("drills into one SKU's stock and leaves unreported quantities blank", () => {
+  render(
+    <CommerceWorklist
+      section="inventory"
+      skuHref={(sku) => "/inventory?sku=" + sku}
+      rows={[
+        ["SM-1001", "Tote", "Austin", "2026-12-01 08:00:00+00", "3", "5", "2", "Unknown", "2"],
+        ["Unknown", "Bag", "Austin", "2026-12-01 08:00:00+00", "0", "Unknown", "Unknown", "Unknown", "2"],
+      ]}
+    />,
+  );
+  expect(screen.getByRole("link", { name: "SM-1001" })).toHaveAttribute("href", "/inventory?sku=SM-1001");
+  expect(screen.getByRole("link", { name: "SM-1001" })).not.toHaveAttribute("target");
+  expect(screen.getAllByRole("link")).toHaveLength(1);
+  expect(header("Incoming")).toBeVisible();
+  // Every match is listed, unfiltered: no count to state.
+  expect(screen.queryByText(/matching/)).toBeNull();
+});
+
 it("says when a list had more rows than it shows, and only then", () => {
   const row = ["Unknown", "Product", "Variant", "Monthly", "3"];
   const { rerender } = render(<CommerceWorklist section="cancel-reasons" rows={[row]} truncated />);
   expect(screen.getByText("Showing the first 1; the rest are not listed.")).toBeVisible();
   rerender(<CommerceWorklist section="cancel-reasons" rows={[row]} />);
+  expect(screen.queryByText(/the rest are not listed/)).toBeNull();
+});
+
+it("states the exact total when the worklist counts its matches, instead of saying the rest are not listed", () => {
+  const ticket = [
+    "11",
+    "Refund for order",
+    "open",
+    "30",
+    "high",
+    "Unknown",
+    "email",
+    "Alex Rivera",
+    "240",
+    "https://acme.gorgias.com/app/ticket/11",
+  ];
+  render(<CommerceWorklist section="customer-service" rows={[ticket]} filtered truncated />);
+  expect(screen.getByText("Showing the oldest 1 of 240 matching open tickets.")).toBeVisible();
   expect(screen.queryByText(/the rest are not listed/)).toBeNull();
 });

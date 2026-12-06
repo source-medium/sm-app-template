@@ -3,6 +3,16 @@ import { sampleOrderRowsForDay } from "@/lib/sample/orders";
 import { randomInt, seededRandom } from "@/lib/sample/random";
 import { sampleHasSource, SAMPLE_STORE_SCALE } from "@/lib/sample/stores";
 import { modules, type CommerceModule } from "./modules";
+import {
+  AGE_BANDS,
+  AGE_UNKNOWN,
+  NO_VALUE,
+  NO_WORKLIST_FILTERS,
+  type Worklist,
+  type WorklistFilters,
+  type WorklistOption,
+  type WorklistRoster,
+} from "./worklist-filters";
 
 const PRODUCTS = [
   "Everyday Tote",
@@ -18,15 +28,16 @@ const VARIANTS = ["Natural", "Olive", "Sand", "Standard", "Large", "Charcoal", "
 const LOCATIONS = ["Brooklyn", "Austin", "Portland", "Chicago"];
 // The latest Shopify order update in each daily build, shared by the queue, its age bands and the daily backlog.
 const SYNCED_AT = " 07:45:00 UTC";
-const AGE_BANDS = [
-  ["Under 1 day", 24],
-  ["1–2 days", 48],
-  ["2–3 days", 72],
-  ["3–7 days", 168],
-  ["7–30 days", 720],
-  ["30–90 days", 2160],
-  ["90+ days", Infinity],
-] as const;
+const SUBJECTS = [
+  "Where is my order?",
+  "Return request",
+  "Change shipping address",
+  "Item arrived damaged",
+  "Discount code not working",
+  "Question about my subscription",
+];
+const CHANNELS = ["email", "chat", "contact_form", "instagram"];
+const ASSIGNEES = ["Alex Rivera", "Sam Patel", "Jordan Lee"];
 // A few records stay open for weeks, so the older age bands carry the long tail a real queue has.
 const QUEUE_DAYS = [0, 1, 2, 3, 4, 5, 9, 23, 46, 120];
 
@@ -94,16 +105,102 @@ function sampleQueue(module: "customer-service" | "fulfillment", storeId: string
         const age = days * 24 + randomInt(random, 0, 12);
         return random() < (days <= 4 ? Math.exp(-age / 26) : 0.03)
           ? [
-              `T-${date.replaceAll("-", "")}-${i + 1}`,
+              `${date.replaceAll("-", "").slice(2)}${String(i + 1).padStart(3, "0")}`,
+              SUBJECTS[i % SUBJECTS.length] ?? "No subject",
               "open",
               String(age),
-              i % 5 === 0 ? "High" : "Normal",
-              ["Customer care", "Returns"][i % 2] ?? "Unassigned",
+              i % 5 === 0 ? "high" : "normal",
+              // Every seventh ticket waits for a team, so the queue shows unassigned work.
+              i % 7 === 3 ? "Unknown" : (["Customer care", "Returns"][i % 2] ?? "Unknown"),
+              CHANNELS[i % CHANNELS.length] ?? "email",
+              i % 7 === 3 ? "Unknown" : (ASSIGNEES[i % ASSIGNEES.length] ?? "Unknown"),
             ]
           : null;
       }).filter((row): row is string[] => row !== null);
     })
-    .sort((a, b) => Number(b[2]) - Number(a[2]));
+    .sort((a, b) => Number(b[3]) - Number(a[3]));
+}
+
+const queueAge = (worklist: "customer-service" | "fulfillment", row: string[]) =>
+  Number(row[worklist === "fulfillment" ? 4 : 3]);
+/** A sample text value against a filter value; NO_VALUE matches a record without one. */
+const matches = (raw: string | undefined, value: string | null) =>
+  value === null || (value === NO_VALUE ? raw === "Unknown" : raw === value);
+
+/** The worklist filters over the sample records, as bigquery.ts applies them over the warehouse's. */
+function sampleWorklist(worklist: Worklist, rows: string[][], filters: WorklistFilters) {
+  const search = filters.search?.toLowerCase() ?? null;
+  return rows.filter((row) => {
+    if (worklist === "fulfillment") {
+      const band = AGE_BANDS.find((candidate) => candidate.key === filters.age);
+      const age = queueAge(worklist, row);
+      const name = row[0]?.toLowerCase() ?? "";
+      return (
+        (!filters.status || row[2] === (filters.status === "partial" ? "Partially fulfilled" : "Unfulfilled")) &&
+        (filters.age !== AGE_UNKNOWN.key || Number.isNaN(age)) &&
+        (!band || (age >= band.from && (band.below === null || age < band.below))) &&
+        (search === null || name.startsWith(search) || name.startsWith("#" + search))
+      );
+    }
+    if (worklist === "customer-service")
+      return (
+        matches(row[4], filters.priority) &&
+        matches(row[5], filters.team) &&
+        matches(row[6], filters.channel) &&
+        (search === null || row[0] === filters.search || (row[1] ?? "").toLowerCase().includes(search))
+      );
+    return (
+      matches(row[2], filters.location) &&
+      (filters.sku === null || row[0] === filters.sku) &&
+      (search === null || [row[0], row[1]].some((text) => (text ?? "").toLowerCase().includes(search)))
+    );
+  });
+}
+
+/** The first 100 matching records, each with the match count and, for a queue, its source link (none in samples). */
+function worklistPage(rows: string[][], link: boolean) {
+  return rows.slice(0, 100).map((row) => [...row, String(rows.length), ...(link ? ["Unknown"] : [])]);
+}
+
+/** The sample's team, channel, priority and location values, as queryWorklistOptions counts them. */
+export function sampleWorklistOptions(worklist: Worklist, filters: ReportFilters, today: string): WorklistOption[] {
+  const { storeId } = filters;
+  if (!sampleHasSource(storeId, modules[worklist].table)) return [];
+  const count = (roster: WorklistRoster, values: (string | undefined)[]) => {
+    const counts = new Map<string | null, bigint>();
+    for (const raw of values) {
+      const value = raw === undefined || raw === "Unknown" ? null : raw;
+      counts.set(value, (counts.get(value) ?? 0n) + 1n);
+    }
+    return [...counts]
+      .map(([value, records]) => ({ roster, value, records }))
+      .sort((a, b) =>
+        a.records === b.records ? String(a.value).localeCompare(String(b.value)) : a.records > b.records ? -1 : 1,
+      );
+  };
+  if (worklist === "customer-service") {
+    const queue = sampleQueue(worklist, storeId, today);
+    return [
+      ...count(
+        "channel",
+        queue.map((row) => row[6]),
+      ),
+      ...count(
+        "priority",
+        queue.map((row) => row[4]),
+      ),
+      ...count(
+        "team",
+        queue.map((row) => row[5]),
+      ),
+    ];
+  }
+  if (worklist === "inventory")
+    return count(
+      "location",
+      inventoryPositions(storeId, today).map((row) => row[2]),
+    );
+  return [];
 }
 
 // Closed tickets created in the period that their help desk never stamped with a close time.
@@ -111,7 +208,12 @@ function closedWithoutCloseTime(storeId: string, days: string[]) {
   return String(Math.floor(days.reduce((sum, day) => sum + arrivals(storeId, day), 0) * 0.02));
 }
 
-export function sampleCommerceRows(module: CommerceModule, filters: ReportFilters, today: string): string[][] {
+export function sampleCommerceRows(
+  module: CommerceModule,
+  filters: ReportFilters,
+  today: string,
+  worklist: WorklistFilters = NO_WORKLIST_FILTERS,
+): string[][] {
   const { storeId, range } = filters;
   if (!sampleHasSource(storeId, modules[module].table)) return [];
   const days = datesInRange(range)
@@ -122,9 +224,11 @@ export function sampleCommerceRows(module: CommerceModule, filters: ReportFilter
     case "fulfillment-age": {
       const shipping = module === "fulfillment-age";
       const queue = sampleQueue(shipping ? "fulfillment" : "customer-service", storeId, today);
-      const band = (hours: number) => AGE_BANDS.find(([, below]) => hours < below)?.[0];
-      return AGE_BANDS.flatMap(([label]) => {
-        const open = queue.filter((r) => band(Number(r[shipping ? 4 : 2])) === label).length;
+      const band = (hours: number) => AGE_BANDS.find(({ below }) => below === null || hours < below)?.label;
+      return AGE_BANDS.flatMap(({ label }) => {
+        const open = queue.filter(
+          (r) => band(queueAge(shipping ? "fulfillment" : "customer-service", r)) === label,
+        ).length;
         return open ? [[label, String(open), String(queue.length), ...(shipping ? [today + SYNCED_AT] : [])]] : [];
       });
     }
@@ -362,8 +466,20 @@ export function sampleCommerceRows(module: CommerceModule, filters: ReportFilter
           ]),
         )
         .slice(0, 100);
-    case "inventory":
-      return inventoryPositions(storeId, today);
+    case "inventory": {
+      // Shopify reports on hand and committed; incoming stays blank for the locations that do not receive transfers.
+      const positions = inventoryPositions(storeId, today).map((row, i) => {
+        const available = Number(row[4]);
+        const committed = Math.max(0, (i * 7) % 5);
+        return [
+          ...row,
+          String(available + committed),
+          String(committed),
+          i % 3 === 0 ? String((i % 4) * 12) : "Unknown",
+        ];
+      });
+      return worklistPage(sampleWorklist("inventory", positions, worklist), false);
+    }
     case "inventory-totals": {
       const positions = inventoryPositions(storeId, today);
       return [
@@ -402,6 +518,6 @@ export function sampleCommerceRows(module: CommerceModule, filters: ReportFilter
     }
     case "customer-service":
     case "fulfillment":
-      return sampleQueue(module, storeId, today).slice(0, 100);
+      return worklistPage(sampleWorklist(module, sampleQueue(module, storeId, today), worklist), true);
   }
 }
