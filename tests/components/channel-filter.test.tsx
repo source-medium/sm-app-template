@@ -44,6 +44,8 @@ it("names a channel list carried from a multi-channel report by its channels", a
   await renderRoster({ load: async () => ["Amazon"], value: '["Amazon","Online DTC"]', loadingLabel: "Loading" });
   expect(screen.getByRole("option", { name: "Amazon, Online DTC" })).toHaveValue('["Amazon","Online DTC"]');
   expect(screen.getByRole("option", { name: "Amazon" })).toBeInTheDocument();
+  // All names the channels it covers, and never reads like the one channel it may hold.
+  expect(screen.getByRole("option", { name: "All (Amazon)" })).toHaveValue("");
 });
 
 it("names ad platform options by platform while submitting the published value", async () => {

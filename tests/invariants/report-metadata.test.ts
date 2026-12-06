@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { goLive, requestHeaders, rowsResponse } from "../helpers/live";
+import { documentedIn, goLive, isExperimentalLookup, requestHeaders, rowsResponse } from "../helpers/live";
 import { TEST_PASSWORD } from "../helpers/service-account";
 import { resetQueryCache, setQueryCacheEnabled } from "@/lib/data/query-cache.server";
 import { googleError } from "../fake-bigquery/fake-bigquery";
@@ -125,6 +125,72 @@ it("a slow read finishes for the page that needs it; a status line stops waiting
   const next = await loadReportMetadata("store-a", ["obt_orders"], { waitMs: 5 });
   expect(next.sources[0]?.observedDate).toBe("2026-10-22");
   expect(fake.calls.filter((call) => call.kind === "submit")).toHaveLength(3);
+});
+it("a status line that stops waiting names an experimental source as asked, without waiting on the dictionary", async () => {
+  const journeys = "obt_purchase_journeys_with_mta_models";
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const fake = await goLive({
+    submit: async (call) => {
+      if (isExperimentalLookup(call)) {
+        await held;
+        return documentedIn("journeys_lane_b");
+      }
+      const sql = (call.body as { query: string }).query;
+      if (sql.includes("INFORMATION_SCHEMA")) return rowsResponse(schemaFields, schema);
+      if (sql.includes("dim_semantic_metric_catalog`")) return rowsResponse(payloadFields, []);
+      return rowsResponse(payloadFields, [
+        { payload: JSON.stringify({ ...observation, dataset: "journeys_lane_b", relation: journeys }) },
+      ]);
+    },
+  });
+  const page = loadReportMetadata("store-a", ["experimental." + journeys]);
+  const status = await loadReportMetadata("store-a", ["experimental." + journeys], { waitMs: 5 });
+  expect(status.sources[0]).toMatchObject({ dataset: "experimental", relation: journeys, metadata: "unknown" });
+  release();
+  expect((await page).sources[0]).toMatchObject({
+    dataset: "journeys_lane_b",
+    relation: journeys,
+    metadata: "accessible",
+  });
+  expect(fake.calls.filter((call) => call.kind === "cancel")).toHaveLength(0);
+});
+it("observes an experimental source in the dataset the dictionary documents, and none when it documents none", async () => {
+  const journeys = "obt_purchase_journeys_with_mta_models";
+  for (const datasets of [["journeys_lane_b"], []]) {
+    resetQueryCache();
+    const fake = await goLive({
+      submit: (call) => {
+        if (isExperimentalLookup(call)) return documentedIn(...datasets);
+        const sql = (call.body as { query: string }).query;
+        if (sql.includes("INFORMATION_SCHEMA")) return rowsResponse(schemaFields, schema);
+        if (sql.includes("dim_semantic_metric_catalog`")) return rowsResponse(payloadFields, []);
+        return rowsResponse(payloadFields, [
+          { payload: JSON.stringify({ ...observation, dataset: "journeys_lane_b", relation: journeys }) },
+          { payload: JSON.stringify(observation) },
+        ]);
+      },
+    });
+    const result = await loadReportMetadata("store-a", ["experimental." + journeys, "obt_orders"]);
+    const observed = fake
+      .submitted()
+      .find((query) => query.query.includes("JSON_QUERY_ARRAY(@sources)"))
+      ?.queryParameters.find((param) => param.name === "sources")?.parameterValue.value;
+    expect(result.sources[1]).toMatchObject({ dataset: "sm_transformed_v2", observedDate: "2026-10-22" });
+    if (datasets.length) {
+      expect(result.sources[0]).toMatchObject({
+        dataset: "journeys_lane_b",
+        relation: journeys,
+        metadata: "accessible",
+      });
+      expect(JSON.parse(observed ?? "[]")).toContainEqual(["journeys_lane_b", journeys]);
+    } else {
+      // No dataset is guessed: the source reads as missing metadata, and no observation names it.
+      expect(result.sources[0]).toMatchObject({ dataset: "experimental", relation: journeys, metadata: "missing" });
+      expect(result.sources[0]?.observedDate).toBeNull();
+      expect(JSON.parse(observed ?? "[]")).toEqual([["sm_transformed_v2", "obt_orders"]]);
+    }
+  }
 });
 it("permission failure stays denied, does not retry a smaller schema, and does not substitute samples", async () => {
   const fake = await goLive({ submit: () => googleError(403, "accessDenied") });

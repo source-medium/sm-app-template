@@ -114,7 +114,7 @@ export function ReportHeader({
           </p>
         )}
       </div>
-      <div className="flex flex-wrap items-center gap-1">
+      <div className="-ml-2 flex flex-wrap items-center gap-1 sm:ml-0">
         <ReportPendingStatus />
         {sources.length > 0 && (
           <AboutData

@@ -7,6 +7,7 @@ import { DataRegion } from "@/components/patterns/data-region";
 import { EmptyState, ErrorState, LoadingState } from "@/components/patterns/data-states";
 import { CohortMatrix } from "@/components/patterns/cohort-matrix";
 import { SelectFilter } from "@/components/patterns/select-filter";
+import { TypedFilters } from "@/components/patterns/typed-filters";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatMonth } from "@/lib/format";
@@ -14,7 +15,14 @@ import { channelName, REPORT_FILTER_FORM_ID, single, type SearchParams } from "@
 import { WarehouseError } from "@/lib/data/warehouse-error";
 import { defaultAcquisitionChannel, getRetention, getRetentionChannels } from "./queries";
 import { RetentionCurves } from "./curves";
-import { COHORT_WINDOWS, COHORT_MONTHS, MIN_COHORT_MONTH, RETENTION_METRICS, retentionOptions } from "./filters";
+import {
+  ACQUISITION_DIMENSIONS,
+  COHORT_WINDOWS,
+  COHORT_MONTHS,
+  MIN_COHORT_MONTH,
+  RETENTION_METRICS,
+  retentionOptions,
+} from "./filters";
 import { retentionMatrix } from "./matrix";
 import { AcquisitionDimensionFilter } from "./segmentation-controls";
 import { RetentionChannelFilter, RetentionSegmentControls } from "./controls";
@@ -67,9 +75,16 @@ export default async function RetentionPage({ searchParams }: { searchParams: Pr
           <>
             <ReportControls
               keepOpen={Boolean(options.asOfIssue) || needsSegment}
-              summary={[channelName(channel), `Through ${formatMonth(`${options.asOf}-01`)}`, metricLabel]}
+              summary={[
+                channelName(channel),
+                options.dimension !== "no_filters" &&
+                  options.segment &&
+                  `${ACQUISITION_DIMENSIONS.find((item) => item.value === options.dimension)?.label}: ${options.segment}`,
+                `Through ${formatMonth(`${options.asOf}-01`)}`,
+                metricLabel,
+              ]}
             >
-              <div
+              <TypedFilters
                 role="group"
                 aria-label="Cohort observation window"
                 className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-end"
@@ -92,7 +107,7 @@ export default async function RetentionPage({ searchParams }: { searchParams: Pr
                 <Button type="submit" form={REPORT_FILTER_FORM_ID} variant="secondary">
                   Apply month
                 </Button>
-              </div>
+              </TypedFilters>
               <RetentionChannelFilter storeId={filters.storeId} asOf={options.asOf} channel={channel} />
               <AcquisitionDimensionFilter dimension={options.dimension} />
               {/* Segment options are scoped to the month, so an unusable month runs no options query either. */}

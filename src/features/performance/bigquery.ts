@@ -3,7 +3,7 @@ import "server-only";
 import { requireViewer } from "@/lib/auth/require-viewer";
 import { bq, decodeRows } from "@/lib/data/decode";
 import { z } from "zod";
-import type { PerformanceFilters } from "./queries";
+import type { ChannelSource, PerformanceFilters } from "./queries";
 import { CACHE_POLICY } from "@/lib/data/query-cache";
 import {
   BUSINESS_FIELDS,
@@ -75,19 +75,21 @@ export async function queryPlatforms(filters: PerformanceFilters) {
   });
   return decodeRows(PlatformRow, result.rows, PLATFORM_RELATION);
 }
-export async function queryPerformanceChannels(filters: PerformanceFilters) {
+export async function queryPerformanceChannels(filters: PerformanceFilters, source?: ChannelSource) {
   const { warehouse } = await requireViewer({ live: true, storeId: filters.storeId });
+  const relations =
+    !source || source === "both"
+      ? [BUSINESS_RELATION, PLATFORM_RELATION]
+      : [source === "business" ? BUSINESS_RELATION : PLATFORM_RELATION];
+  const selects = relations.map(
+    (relation) => `SELECT IFNULL(sm_channel, '(none)') AS channel FROM ${warehouse.table(relation)}
+    WHERE sm_store_id = @store_id AND date BETWEEN @start_date AND @end_date`,
+  );
   const result = await warehouse.query({
     name: "performance_channels",
     cache: CACHE_POLICY.aggregate,
     maxRows: 50,
-    sql: `SELECT DISTINCT channel FROM (
-      SELECT IFNULL(sm_channel, '(none)') AS channel FROM ${warehouse.table(BUSINESS_RELATION)}
-      WHERE sm_store_id = @store_id AND date BETWEEN @start_date AND @end_date
-      UNION ALL
-      SELECT IFNULL(sm_channel, '(none)') AS channel FROM ${warehouse.table(PLATFORM_RELATION)}
-      WHERE sm_store_id = @store_id AND date BETWEEN @start_date AND @end_date
-    ) ORDER BY channel`,
+    sql: `SELECT DISTINCT channel FROM (${selects.join("\nUNION ALL\n")}) ORDER BY channel`,
     params: params(filters).filter((p) => p.name !== "channel"),
   });
   return decodeRows(z.object({ channel: bq.string() }), result.rows, "performance_channels").map((row) => row.channel);

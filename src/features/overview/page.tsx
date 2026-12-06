@@ -29,7 +29,13 @@ import {
 import { MetricDefinition } from "@/components/patterns/metric-definition";
 import { compactHeadline, formatDateRange } from "@/lib/format";
 import { presentOverviewMeasures, type OverviewMeasureKey } from "./measures";
-import { getOverviewReport, overviewSlice, type OverviewFilters, type OverviewReport } from "./queries";
+import {
+  getOverviewChannels,
+  getOverviewReport,
+  overviewSlice,
+  type OverviewFilters,
+  type OverviewReport,
+} from "./queries";
 import { overviewOptions, SHOW_TRENDS_PARAM } from "./filters";
 import { OverviewControls } from "./controls";
 import { OverviewSummary } from "./summary";
@@ -40,6 +46,7 @@ import { ChannelChanges, OverviewHighlights } from "./highlights";
 import { SelectFilter } from "@/components/patterns/select-filter";
 import { overviewTrends, SPARKLINE_DAILY_DAYS, sparklineValues, TREND_MODES } from "./trends";
 import { ReportControls } from "@/components/shell/report-controls";
+import { SalesChannelScope } from "@/components/patterns/sales-channel-scope";
 
 export const metadata: Metadata = { title: "Overview" };
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -77,12 +84,17 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
       {({ filters, plan, timeZone, currency, dataStatus, params: applied, dates }) => {
         const selected: OverviewFilters = { ...filters, channel, grain };
         const comparisonParams = planParams(plan);
+        const roster = getOverviewChannels(selected);
+        roster.catch(() => undefined); // The picker and the summary handle its failure.
         return (
           <>
             <ReportControls
-              summary={[salesChannelLabel(channel), TREND_MODES.find((mode) => mode.value === trendMode)?.label]}
+              summary={[
+                <SalesChannelScope key="channel" selection={channel} roster={roster} />,
+                TREND_MODES.find((mode) => mode.value === trendMode)?.label,
+              ]}
             >
-              <OverviewControls filters={selected} />
+              <OverviewControls filters={selected} roster={roster} />
               <SelectFilter name="trend" label="Trend values" value={trendMode} options={[...TREND_MODES]} />
             </ReportControls>
             {dataStatus}

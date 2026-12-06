@@ -120,15 +120,18 @@ test("overview: scoped channel links fit the phone and land below its header eve
   await link.click();
   const heading = page.locator("#performance-trends h2");
   await expect(heading).toBeInViewport();
-  await expect
-    .poll(() =>
-      heading.evaluate(
-        (el) =>
-          el.getBoundingClientRect().top >=
-          (document.getElementById("report-top-bar")?.getBoundingClientRect().bottom ?? 0) - 1,
-      ),
-    )
-    .toBe(true);
+  const clearsHeader = () =>
+    heading.evaluate(
+      (el) =>
+        el.getBoundingClientRect().top >=
+        (document.getElementById("report-top-bar")?.getBoundingClientRect().bottom ?? 0) - 1,
+    );
+  await expect.poll(clearsHeader).toBe(true);
+  // A store picker can gain a second row after the browser follows the fragment.
+  await page.locator("#report-top-bar").evaluate((bar) => {
+    bar.style.minHeight = bar.getBoundingClientRect().height + 40 + "px";
+  });
+  await expect.poll(clearsHeader).toBe(true);
 });
 
 test("overview: cumulative trends and revenue highlights preserve scope and exact accessible values", async ({
@@ -826,7 +829,7 @@ test("overview: the geography link carries a multi-channel scope and Geography n
   await expect(page).toHaveURL(
     (url) => url.pathname === "/geography" && url.searchParams.get("sales_channel") === scope,
   );
-  await expect(page.getByRole("button", { name: /^Filters:.* · Amazon, Online DTC$/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Filters\b.* · Amazon, Online DTC$/ })).toBeVisible();
 });
 
 test("overview: a date preset's comparison follows the preset, even when its dates look like another's", async ({

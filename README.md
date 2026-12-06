@@ -2,13 +2,13 @@
 
 ## Start with a working dashboard. Make it yours.
 
-Ten commerce reports for your SourceMedium warehouse, ready to run, with every
+Fifteen commerce reports for your SourceMedium warehouse, ready to run, with every
 number linked to its published definition, its supporting records, and what the
 data can and cannot tell you. Use Codex or Claude Code to change a metric,
 rework a view, or build your next report. The app and its source code are yours.
 
 **[Run it locally](#run-it-locally)** ·
-[See the reports](#ten-reports-to-start-from) ·
+[See the reports](#reports) ·
 [Open the demo](https://app-demo.sourcemedium.app)
 
 <picture>
@@ -56,8 +56,10 @@ screenshots and the tour use the starter's sample data._
   single day against the same weekday last week and last year. Green and red
   follow whether more is better for that number, so rising refunds read red.
 - **A query cache.** Repeated reads are served from a private cache inside the
-  app, in memory and optionally in Cloudflare KV, with hard expiry and a Refresh
-  button that bypasses it. Warm pages run no warehouse jobs.
+  app, in memory and optionally in Cloudflare KV. A result is reused as is for
+  minutes, then shown for up to 12 hours (a day for settings such as the store
+  list), labeled with when it was queried, while one background run replaces
+  it. A Refresh button bypasses the cache.
 - **Exports with context.** CSV downloads keep raw values. A JSON export adds
   the filters, timezone, currency verification, metric identities, and
   limitations from the same request.
@@ -121,7 +123,9 @@ Open **http://127.0.0.1:3000**. Sample data works immediately, with no credentia
 database setup, or AI API key. Or give your agent the [setup prompt](docs/cloud.md#your-first-message-in-either-agent)
 and let it guide you through connecting your warehouse and hosting the app.
 
-## Ten reports to start from
+## Reports
+
+Open **Templates** and switch stores to see how reports respond to data availability. Sample Store A has all feeds. Sample Store B lacks subscriptions and fulfillment. Sample Store C has no published report data, so every store report appears under **Needs data**, with one link to connect a data source. **All stores** checks coverage across the workspace.
 
 Store selection travels between reports, and report filters live in shareable
 URLs. Period comparisons, CSV exports where available, chart-to-table views,
@@ -146,8 +150,17 @@ links product photos to scoped detail reports.
 | **Retention**          | How do customers from each cohort return over time?                                  |
 | **Orders**             | What happened with a particular order, and why was it attributed where it was?       |
 | **Geography**          | Where are valid-order sales happening, and which shipping destinations are changing? |
+| **Subscriptions**      | How are active subscriptions, starts and cancellations changing?                     |
+| **Inventory**          | Which items have the least stock, and where are the remaining units?                 |
+| **Fulfillment**        | Which outstanding Shopify orders have been waiting longest?                          |
+| **Customer service**   | When do tickets arrive, and which open tickets are oldest?                           |
+| **Attribution**        | How many eligible orders have a primary channel, conflicting evidence or no signals? |
 | **Explore your data**  | What do these metrics mean, where do they appear, and which evidence is available?   |
 | **Templates**          | Which report answers a common question, and is it ready for this store?              |
+
+Subscription counts use the provider’s published grain. Recharge bundle components can each count as a subscription. The run-rate table excludes identified components and reports the number excluded. The standardized subscription feed covers Recharge, Skio and Medusa. Stay AI is absent from this feed. Payment reports use Recharge charges. Cancellation reasons can be missing from a provider. A save rate requires recorded cancellation-flow entries and outcomes.
+
+Inventory cover uses 28 completed days of store-level variant sales. Renewal demand includes the next scheduled quantity on active subscriptions within 30 days. Fulfillment backlog counts are current snapshots. Historical timing covers orders with observed shipment events and includes the observation counts. Attribution includes valid orders with missing signals and compares journey-model credit where the store has that dataset.
 
 ### Where sales are happening
 
@@ -274,7 +287,7 @@ Your agent follows the [Cloudflare guide](docs/cloud.md) to connect the app and
 set up automatic deployments:
 
 1. **Connect your data.** An editor or admin creates an app in your SourceMedium
-   workspace's **Dashboards & Apps** page. Enter its configuration block privately.
+   workspace's **Dashboards** page. Enter its configuration block privately.
 2. **Choose who can view it.** Use a shared password for a small trusted group,
    or Cloudflare Access for individual sign-in. Your agent helps you choose.
 3. **Review, then publish.** Push a task branch for a protected preview against
@@ -286,7 +299,7 @@ optional. Workers Paid is required; see the guide for Artifacts availability and
 
 Every viewer of a deployment sees the same data. For separate store audiences,
 use separate deployments with `APP_STORE_ID`. See [sign-in and store access](docs/auth.md).
-If Dashboards & Apps says credentials are still being enabled, use sample data and
+If **Dashboards** says credentials are still being enabled, use sample data and
 [contact support](SUPPORT.md). Do not use an admin credential.
 
 ## Keep building
@@ -318,3 +331,5 @@ See [release evidence and remaining checks](docs/maintainers/release-readiness.m
 [MIT license](LICENSE) · [Security](SECURITY.md) · [Support](SUPPORT.md) · [Contributing](CONTRIBUTING.md)
 
 For a resumable local, preview and production setup, start with [the setup guide](docs/setup.md). `pnpm app:setup plan` records sign-in and live intent; `pnpm app:setup status` checks current progress. [Reconcile a reference period](docs/reconciliation.md) before treating an adapted dashboard as numerically verified.
+
+Daily backlog history starts on the first observed UTC day. Fulfillment history uses native Shopify header statuses for uncancelled, non-test orders. The current worklist also checks line eligibility. Support history uses observed open Gorgias and Richpanel tickets. A missing observation stays blank.

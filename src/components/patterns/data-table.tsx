@@ -94,8 +94,10 @@ export function DataTable({
   preservePageOnDataChange = false,
   paginate = true,
   stackOnMobile = false,
+  defaultSortLabel = "Default order",
   truncated = false,
   totals,
+  totalsFirst = false,
   actions,
 }: {
   caption: string;
@@ -107,9 +109,11 @@ export function DataTable({
   paginate?: boolean;
   /** Show each record as labelled rows on narrow screens. */
   stackOnMobile?: boolean;
+  defaultSortLabel?: string;
   truncated?: boolean;
   /** Full-query totals supplied by the server, never the visible page's sum. */
   totals?: DataTableRow;
+  totalsFirst?: boolean;
   /** Footer controls beside the row count whenever page buttons are not shown, such as cursor links. */
   actions?: React.ReactNode;
 }) {
@@ -145,21 +149,36 @@ export function DataTable({
   const firstVisible = pageIndex * rowsPerPage + 1;
   const lastVisible = Math.min(firstVisible + table.getRowModel().rows.length - 1, rows.length);
 
+  const totalRow = totals && (
+    <TableRow data-slot="query-total" className="bg-muted font-medium">
+      {columns.map((column, index) =>
+        index === 0 ? (
+          <TableHead key={column.key} scope="row">
+            {totals.cells[column.key]?.display}
+          </TableHead>
+        ) : (
+          <TableCell key={column.key} className={cn(column.align === "right" && "text-right tabular-nums")}>
+            {totals.cells[column.key]?.display}
+          </TableCell>
+        ),
+      )}
+    </TableRow>
+  );
   return (
     <div data-agent-target={caption} data-agent-component="DataTable" className="flex flex-col gap-3">
       {mobileSortColumns.length > 0 && (
-        <label className="flex items-center gap-2 text-sm font-medium sm:hidden">
+        <label className="flex items-center gap-2 text-sm font-medium whitespace-nowrap sm:hidden">
           Sort by
           <NativeSelect
             aria-label={`Sort by column in ${caption}`}
-            className="w-auto max-w-full"
+            className="min-w-0 flex-1"
             value={sorting[0] ? (sorting[0].desc ? "-" : "+") + sorting[0].id : ""}
             onChange={(event) => {
               const value = event.target.value;
               table.setSorting(value ? [{ id: value.slice(1), desc: value.startsWith("-") }] : []);
             }}
           >
-            <option value="">Default order</option>
+            <option value="">{defaultSortLabel}</option>
             {mobileSortColumns.flatMap((column) =>
               [false, true].map((desc) => (
                 <option key={column.id + desc} value={(desc ? "-" : "+") + column.id}>
@@ -228,6 +247,7 @@ export function DataTable({
               })}
             </TableRow>
           ))}
+          {totalsFirst && totalRow}
         </TableHeader>
         <TableBody>
           {table.getRowModel().rows.map((row) => (
@@ -250,23 +270,7 @@ export function DataTable({
             </TableRow>
           ))}
         </TableBody>
-        {totals && (
-          <TableFooter>
-            <TableRow>
-              {columns.map((column, index) =>
-                index === 0 ? (
-                  <TableHead key={column.key} scope="row">
-                    {totals.cells[column.key]?.display}
-                  </TableHead>
-                ) : (
-                  <TableCell key={column.key} className={cn(column.align === "right" && "text-right tabular-nums")}>
-                    {totals.cells[column.key]?.display}
-                  </TableCell>
-                ),
-              )}
-            </TableRow>
-          </TableFooter>
-        )}
+        {totalRow && !totalsFirst && <TableFooter>{totalRow}</TableFooter>}
       </Table>
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground empty:hidden">
         {(paginated || truncated) && (

@@ -33,7 +33,7 @@ it("applies only its own choice as soon as it changes, leaving drafts and the ap
     </ReportNavigationProvider>,
   );
   const select = screen.getByLabelText("Summary rows") as HTMLSelectElement;
-  // Still a field of the report form, so an explicit Apply elsewhere keeps the choice.
+  // Still a field of the report form, so a submission before scripts load keeps the choice.
   expect(select.form?.id).toBe(REPORT_FILTER_FORM_ID);
   fireEvent.change(select, { target: { value: "week" } });
   expect(onSubmit).not.toHaveBeenCalled();

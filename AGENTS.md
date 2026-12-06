@@ -19,7 +19,7 @@ Keep only UI components the app uses; add more when a view needs them.
 - `pnpm app:setup plan|status|credentials`: owner setup intent, current readiness and exact private-entry destination (docs/setup.md).
 - `pnpm reconcile <reference.json> <export.csv>`: compare a reviewed reference with a scoped live CSV (docs/reconciliation.md).
 - `pnpm dev`: checks configuration, then serves on http://127.0.0.1:3000.
-- `pnpm check`: format, lint, types, auth and store-scope coverage, skill copies, all tests. Under a minute.
+- `pnpm check`: format, lint, types, auth and store-scope coverage, skill copies, all tests, and the commerce SQL run offline on DuckDB fixtures (`tests/test_commerce_sql.py`, needs `uv`). Under a minute.
 - `pnpm schema <relation>`: a relation's columns and types (never rows).
 - `pnpm skills:sync`: run after editing anything in `.agents/skills`.
 - `pnpm template:update`: bring in the template's newer changes as one commit, keeping yours; on conflicts it commits nothing and prints how to finish (docs/managed.md#update-from-the-template).
@@ -80,10 +80,15 @@ docs/                         Guides (index below)
    BigQuery's wire format), and `page.tsx` using `ReportPage`.
 2. Add `src/app/(app)/<route>/page.tsx`: `export { default, metadata } from "@/features/<name>/page";`
 3. Add one entry to `nav` in `app.config.ts`; list the canonical metric names the view
-   presents in its `metrics` so Explore your data can link to it.
+   presents in its `metrics` so Explore your data can link to it. Name what it reads in
+   `requirement: { relation, fields }` and `dataNeeded`, so a store without that data sees
+   what is missing instead of an empty report, and the sidebar lists it under Needs data.
+   A report of independent sections declares `sections` keyed by section id instead, and
+   passes `missing={missingSection?.(key, heading)}` to each section's `DataRegion`.
 4. Wrap each data region in `<Suspense key={…the filters it reads…} fallback={<LoadingState …/>}>`
    and `<DataRegion timestamp={timeZone}>` (from the `ReportPage` context), so it
-   has loading, empty, error, and incompatible-schema states. A bounded aggregate view may opt into `maxDays={appConfig.summaryMaxDays}`; pass the same maximum to its `csvExport`. Keep detail views at the shorter default. A view with no date
+   has loading, empty, error, and incompatible-schema states. In a report of
+   several sections, wrap each in `<SectionBoundary key={…the filters it reads…} heading>` so one failure stays in its section; the key lets new filters retry it (Next resets a caught error only on a new pathname) and remounts the Suspense inside, which then needs no key of its own. A bounded aggregate view may opt into `maxDays={appConfig.summaryMaxDays}`; pass the same maximum to its `csvExport`. Keep detail views at the shorter default. A view with no date
    range (current state, such as inventory) passes `dates={false}` to `ReportPage`.
 5. Add tests beside the view: `fixture-contract.test.ts` (sample shape and
    totals), `live-contract.test.ts` (the SQL, the `store_id` and other parameters,
@@ -94,8 +99,8 @@ docs/                         Guides (index below)
 Copy `products` for a simple page (KPIs, one chart, one table; the simplest view),
 `overview` (multi-measure daily summaries, grains, comparisons, CSV),
 `performance` (business metric groups and platform comparison/detail period tables),
-`paid-marketing` (filters), `creatives` (cards), `orders` (search/detail), or
-`retention` (cohorts), all in `src/features`. See `docs/removing-the-example.md`
+`paid-marketing` (filters), `creatives` (cards), `orders` (search/detail),
+`retention` (cohorts), or `commerce` (independently gated sections), all in `src/features`. See `docs/removing-the-example.md`
 to delete any of them.
 
 ## Keep reports simple
@@ -194,10 +199,12 @@ acts for a person needs a real per-person authorization design first.
 - Pages are dynamic and private (`Cache-Control: private, no-store`); never cache
   HTML or RSC. Query results are cached only through the Warehouse's query cache
   (`src/lib/data/query-cache.server.ts`): a query opts in with
-  `cache: CACHE_POLICY.<kind>`, expiry is hard, and Orders, detail rows, evidence
-  and authorization are never cached. Add the `APP_QUERY_CACHE` KV binding to
-  share entries across isolates (docs/cloud.md#query-cache); without it the
-  cache is memory only.
+  `cache: CACHE_POLICY.<kind>`; a result past its fresh age is served, labeled
+  (a missing-data notice included) with when it was queried, only within its
+  policy's stale window while one background run replaces it, and Orders,
+  detail rows, evidence and authorization are never cached. Add the
+  `APP_QUERY_CACHE` KV binding to share entries across isolates
+  (docs/cloud.md#query-cache); without it the cache is memory only.
 
 ## Guides
 

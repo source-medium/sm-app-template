@@ -94,7 +94,7 @@
     --muted-foreground: #94a3b8;
     --accent: #1f2b4d;
     --accent-foreground: #e2e8f0;
-    --destructive: #ef4444;
+    --destructive: #f87171;
     --destructive-foreground: #ffffff;
     --border: #23314f;
     --input: #2c3b5c;
@@ -109,7 +109,7 @@
     --sidebar-foreground: #e2e8f0;
     --sidebar-primary: #a99bf8;
     --sidebar-primary-foreground: #0f172a;
-    --sidebar-accent: #1a2744;
+    --sidebar-accent: #29395a;
     --sidebar-accent-foreground: #e2e8f0;
     --sidebar-border: #23314f;
     --sidebar-ring: #a99bf8;
@@ -130,6 +130,7 @@
     --scroll-cue: rgba(226, 232, 240, 0.16);
     --segment: #2c3b5c;
     /* Primary is dark on a dark card, so the lowest values need more of it to read as shaded. */
-    --cohort-lightest: 24%;
+    --cohort-lightest: 14%;
+    --cohort-darkest: 40%;
   }
 }

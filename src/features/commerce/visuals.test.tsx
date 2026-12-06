@@ -1,0 +1,182 @@
+import { render } from "@testing-library/react";
+import { beforeEach, expect, it, vi } from "vitest";
+import { ChartCard } from "@/components/charts/chart-card";
+import { CommerceVisuals } from "./visuals";
+
+/** The selected period for sections whose rows are not dated. */
+const OCTOBER = { from: "2026-10-01", to: "2026-10-28" };
+/** A store date after every period below, so each is closed unless a test says otherwise. */
+const TODAY = "2026-11-15";
+
+// Inspect the actual series passed to the renderer without relying on measured SVG layout.
+vi.mock("@/components/charts/chart-card", () => ({ ChartCard: vi.fn(() => null) }));
+beforeEach(() => vi.mocked(ChartCard).mockClear());
+
+it("keeps both models' credit when the chart has more channels than fit", () => {
+  const rows = [
+    ["Other channels", "0", "12"],
+    ["Closing channel", "0", "9"],
+    ...Array.from({ length: 21 }, (_, i) => ["Opening channel " + i, "1", "0"]),
+  ];
+  render(
+    <CommerceVisuals section="model-comparison" rows={rows} range={OCTOBER} today={TODAY}>
+      {null}
+    </CommerceVisuals>,
+  );
+  const plotted = vi.mocked(ChartCard).mock.calls[0]?.[0].data ?? [];
+  expect(plotted).toHaveLength(10);
+  expect(new Set(plotted.map((row) => row.label)).size).toBe(10);
+  // A real channel named "Other channels" keeps its own bar; the rollup has its own name.
+  expect(plotted[0]).toMatchObject({ label: "Other channels", v1: 0, v2: 12 });
+  expect(plotted.at(-1)).toMatchObject({ label: "All other channels", v1: 14, v2: 0 });
+  expect(["v1", "v2"].map((key) => plotted.reduce((sum, row) => sum + Number(row[key]), 0))).toEqual([21, 21]);
+  expect(vi.mocked(ChartCard).mock.calls[0]?.[0].description).toContain("All other channels");
+});
+
+it("names the remaining-channels bar only when the chart has one", () => {
+  for (const section of ["model-comparison", "attribution"] as const) {
+    vi.mocked(ChartCard).mockClear();
+    render(
+      <CommerceVisuals section={section} rows={[["Email", "3", "1"]]} range={OCTOBER} today={TODAY}>
+        {null}
+      </CommerceVisuals>,
+    );
+    const chart = vi.mocked(ChartCard).mock.calls.at(-1)?.[0];
+    expect(
+      chart?.data.map((row) => row.label),
+      section,
+    ).toEqual(["Email"]);
+    expect(chart?.description, section).not.toContain("All other channels");
+  }
+});
+
+it("charts the top attribution bars, every status, and the remaining channels in one bar", () => {
+  const rows = [
+    ...Array.from({ length: 12 }, (_, i) => ["Channel " + i, String(100 - i)]),
+    ["No signals", "5"],
+    ["Conflicting primary channels", "2"],
+  ];
+  render(
+    <CommerceVisuals section="attribution" rows={rows} range={OCTOBER} today={TODAY}>
+      {null}
+    </CommerceVisuals>,
+  );
+  const plotted = vi.mocked(ChartCard).mock.calls[0]?.[0].data ?? [];
+  expect(plotted.map((row) => row.label)).toEqual([
+    ...Array.from({ length: 7 }, (_, i) => "Channel " + i),
+    "No signals",
+    "Conflicting primary channels",
+    "All other channels",
+  ]);
+  expect(plotted.at(-1)).toMatchObject({ v1: 93 + 92 + 91 + 90 + 89 });
+  expect(plotted.reduce((sum, row) => sum + Number(row.v1), 0)).toBe(
+    rows.reduce((sum, row) => sum + Number(row[1]), 0),
+  );
+});
+
+it("flags subscription totals over a missing day instead of reconciling them", () => {
+  const days = ["2026-10-05", "2026-10-03", "2026-10-02"].map((day) => [day, "100", "1", "1", "0"]);
+  const range = { from: "2026-10-02", to: "2026-10-05" };
+  const { getByText, rerender } = render(
+    <CommerceVisuals section="subscriptions" rows={days} range={range} today={TODAY}>
+      {null}
+    </CommerceVisuals>,
+  );
+  expect(
+    getByText(
+      "1 day in this period has no published record, so these totals are incomplete. Opening plus these changes does not add up to the closing balance.",
+    ),
+  ).toBeVisible();
+  rerender(
+    <CommerceVisuals section="subscriber-movement" rows={days.map((row) => [...row, "0"])} range={range} today={TODAY}>
+      {null}
+    </CommerceVisuals>,
+  );
+  expect(vi.mocked(ChartCard).mock.calls.at(-1)?.[0].description).toContain(
+    "1 day in this period has no published record, so these totals are incomplete.",
+  );
+});
+
+it("counts the selected period's unpublished first and last days, and labels the totals incomplete", () => {
+  // Published without a gap from Oct 3 to Oct 4, for a period of Oct 1 to Oct 5.
+  const days = ["2026-10-04", "2026-10-03"].map((day) => [day, "100", "1", "1", "0"]);
+  const range = { from: "2026-10-01", to: "2026-10-05" };
+  const { getAllByText, getByText, queryByText, rerender } = render(
+    <CommerceVisuals section="subscriptions" rows={days} range={range} today={TODAY}>
+      {null}
+    </CommerceVisuals>,
+  );
+  // Opening and closing name their own days, so they reconcile with the changes between them.
+  expect(getByText("3 days in this period have no published record, so these totals are incomplete.")).toBeVisible();
+  expect(queryByText(/does not add up/)).toBeNull();
+  expect(getAllByText("Incomplete period")).toHaveLength(3);
+  expect(queryByText("Selected period")).toBeNull();
+  rerender(
+    <CommerceVisuals section="subscriber-movement" rows={days.map((row) => [...row, "0"])} range={range} today={TODAY}>
+      {null}
+    </CommerceVisuals>,
+  );
+  expect(vi.mocked(ChartCard).mock.calls.at(-1)?.[0].description).toContain(
+    "3 days in this period have no published record, so these totals are incomplete.",
+  );
+  // Every day of the period published: the totals are the period's.
+  rerender(
+    <CommerceVisuals section="subscriptions" rows={days} range={{ from: "2026-10-03", to: "2026-10-04" }} today={TODAY}>
+      {null}
+    </CommerceVisuals>,
+  );
+  expect(queryByText(/no published record/)).toBeNull();
+  expect(getAllByText("Selected period")).toHaveLength(2);
+});
+
+it("counts a period in progress only through its latest published day", () => {
+  // Today is Oct 6: Oct 5 and Oct 6 are not published yet, and Oct 3 is a gap.
+  const days = ["2026-10-04", "2026-10-02", "2026-10-01"].map((day) => [day, "100", "1", "1", "0"]);
+  const { getByText } = render(
+    <CommerceVisuals
+      section="subscriptions"
+      rows={days}
+      range={{ from: "2026-10-01", to: "2026-10-06" }}
+      today="2026-10-06"
+    >
+      {null}
+    </CommerceVisuals>,
+  );
+  expect(
+    getByText(
+      "1 day in this period has no published record, so these totals are incomplete. Opening plus these changes does not add up to the closing balance.",
+    ),
+  ).toBeVisible();
+});
+
+it("says how current the open order count is", () => {
+  const { getByText } = render(
+    <CommerceVisuals
+      section="fulfillment-age"
+      rows={[["Under 1 day", "2", "2", "2026-12-01 14:40:00+00"]]}
+      range={OCTOBER}
+      today={TODAY}
+    >
+      {null}
+    </CommerceVisuals>,
+  );
+  expect(getByText("Includes Shopify updates through Dec 1, 2026, 2:40 PM UTC.")).toBeVisible();
+});
+
+it.each([
+  ["closed-tickets", ["Unknown", "0", "1"]],
+  [
+    "service-quality",
+    ["Unknown", "Unassigned", "Unknown", "0", "0", "Unknown", "Unknown", "Unknown", "0", "Unknown", "1"],
+  ],
+] as const)("shows the undated-only warning for %s without plotting a fictitious closure", (section, row) => {
+  const result = render(
+    <CommerceVisuals section={section} rows={[[...row]]} range={OCTOBER} today={TODAY}>
+      {null}
+    </CommerceVisuals>,
+  );
+  expect(
+    result.getByText("1 closed ticket created in this period has no close time and is not counted."),
+  ).toBeDefined();
+  expect(ChartCard).not.toHaveBeenCalled();
+});

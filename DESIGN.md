@@ -59,6 +59,13 @@ All colors come from `src/styles/tokens.css` through theme classes
   platform conversions with two decimals, dates with their year when the range
   spans years.
 - Copy is short and specific. Button labels are a verb and an object.
+- Copy says what the viewer is looking at ("Some numbers are from 3:04 PM"),
+  not how the app got it: caches, queries and schema snapshots belong on the
+  Connection page.
+- A hint never restates its control. A disabled control keeps its action label;
+  any reason goes beside it, never into the label.
+- A line above a heading carries a fact the heading lacks; no decorative kicker,
+  and no emoji in a control, heading or label.
 
 ## Layout
 
@@ -114,6 +121,8 @@ different behavior, not a different look.
   format, then spend and its change, then results. "New" marks a creative whose
   first spend falls in the selected dates.
 - Icons only where they say something the words do not.
+- A chip marks a state that could be otherwise and changes how the page reads
+  ("Sample data", "New"). A state that cannot change gets no chip.
 - An ad platform's mark sits before its name on creative cards and in tables
   and rankings, so a row is recognized at a glance: always with the name, never
   alone, never in menus or chart legends. Marks are SourceMedium's connector
@@ -123,4 +132,6 @@ different behavior, not a different look.
 ## Motion
 
 Functional only: short transitions on hover, focus and sheet entry. No
-page-load choreography. Respect the reduced-motion preference.
+page-load choreography. Only work in flight moves (a loading skeleton, a
+running refresh); a steady state never does. Respect the reduced-motion
+preference.

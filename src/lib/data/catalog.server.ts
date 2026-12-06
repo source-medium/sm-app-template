@@ -23,6 +23,8 @@ const DictionaryRow = z.object({
   table_description: bq.string().nullable(),
 });
 
+const DatasetRow = z.object({ dataset_name: bq.string().nullable() });
+
 const MetricRow = z.object({
   metric_name: bq.string(),
   metric_label: bq.string().nullable(),
@@ -36,7 +38,7 @@ export type CatalogMetric = z.output<typeof MetricRow>;
 /**
  * One relation's documented columns, as published for one store: at most
  * `limit` rows. To detect a longer list, ask for one more than you show, as
- * the data-dictionary route does.
+ * the data-dictionary route does. None when the relation's dataset is undocumented.
  */
 export async function readDictionary(
   warehouse: Warehouse,
@@ -45,7 +47,9 @@ export async function readDictionary(
   limit = 500,
   signal?: AbortSignal,
 ): Promise<DictionaryEntry[]> {
-  const [dataset, table] = dictionaryIdentity(warehouse, relation);
+  const identity = await dictionaryIdentity(warehouse, storeId, relation, signal);
+  if (!identity) return [];
+  const [dataset, table] = identity;
   const result = await warehouse.query(
     {
       name: "data_dictionary",
@@ -84,11 +88,59 @@ export async function readMetricCatalog(warehouse: Warehouse, limit = 500): Prom
   return decodeRows(MetricRow, result.rows, METRIC_CATALOG);
 }
 
-/** The browser's source is always a bound dictionary value, never a warehouse identifier. */
-export function dictionaryIdentity(warehouse: Warehouse, relation: string): [string, string] {
+/**
+ * The dataset SourceMedium publishes an experimental model in, as the data dictionary
+ * documents it: the single `dataset_name` listed for `table`, or null when the dictionary
+ * lists none or several. Its name follows the tenant and lane, not the transformed
+ * dataset, so it is read, never derived. A failed read throws.
+ */
+export async function experimentalDataset(
+  warehouse: Warehouse,
+  storeId: string,
+  table: string,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  const result = await warehouse.query(
+    {
+      name: "experimental_dataset",
+      cache: CACHE_POLICY.catalog,
+      maxRows: 2,
+      // Store-free: the store parameter satisfies a fixed-store deployment's check only.
+      sql: `
+      SELECT DISTINCT dataset_name FROM ${warehouse.table(DICTIONARY, "metadata")}
+      WHERE table_name = @table
+      ORDER BY dataset_name
+      LIMIT 2`,
+      params: [
+        { name: "store_id", type: "STRING", value: storeId },
+        { name: "table", type: "STRING", value: table },
+      ],
+    },
+    { signal },
+  );
+  const datasets = decodeRows(DatasetRow, result.rows, DICTIONARY).map((row) => row.dataset_name);
+  return datasets.length === 1 ? (datasets[0] ?? null) : null;
+}
+
+/**
+ * A source as the data dictionary identifies it: `[dataset, table]`. The browser's source
+ * is always a bound dictionary value, never a warehouse identifier. `experimental.obt_…`
+ * resolves through experimentalDataset(), and is null when the dictionary documents no
+ * single dataset for it; any other role or dataset resolves through `table()`.
+ */
+export async function dictionaryIdentity(
+  warehouse: Warehouse,
+  storeId: string,
+  relation: string,
+  signal?: AbortSignal,
+): Promise<[string, string] | null> {
   if (!/^(?:[A-Za-z0-9_]{1,200}\.)?[A-Za-z0-9_]{1,200}$/.test(relation)) throw new Error("Invalid dictionary source");
-  if (relation.includes(".")) return relation.split(".") as [string, string];
-  const dataset = warehouse.table("obt_orders").replaceAll("`", "").split(".")[1];
-  if (!dataset) throw new Error("Warehouse dataset unavailable");
-  return [dataset, relation];
+  const [role, name] = relation.includes(".") ? relation.split(".") : [null, relation];
+  if (role === "experimental" && name) {
+    const dataset = await experimentalDataset(warehouse, storeId, name, signal);
+    return dataset === null ? null : [dataset, name];
+  }
+  const [dataset, table] = warehouse.table(relation).replaceAll("`", "").split(".").slice(-2);
+  if (!dataset || !table) throw new Error("Warehouse dataset unavailable");
+  return [dataset, table];
 }

@@ -16,11 +16,18 @@ export type LogEvent = {
   request_id?: string | null;
   /** This app's own per-request id, shared by every line the request produced. */
   app_request_id?: string | null;
-  /** How the query cache handled a query: served (`hit`), ran (`miss`, `bypass`), or could not store (`skip`, `error`). */
-  app_cache?: "hit" | "miss" | "bypass" | "skip" | "error" | null;
+  /**
+   * How the query cache handled a query: served (`hit`, or `stale` while a background run replaces it),
+   * ran (`miss`, `bypass`, or `revalidate` for that background run, which an `app_cache` line with a
+   * `cache_tier` reports when it took another isolate's newer entry instead), or could not store (`skip`,
+   * `error`). An `app_cache` `miss` with `error_reason: wait_ended` is a caller that stopped waiting for a run.
+   */
+  app_cache?: "hit" | "stale" | "miss" | "bypass" | "revalidate" | "skip" | "error" | null;
   cache_tier?: string | null;
   job_project?: string | null;
   job_id?: string | null;
+  /** BigQuery's id for a short-query-mode answer that created no job. */
+  query_id?: string | null;
   location?: string | null;
   duration_ms?: number | null;
   bytes_billed?: string | null;
@@ -47,6 +54,7 @@ const KEYS = [
   "cache_tier",
   "job_project",
   "job_id",
+  "query_id",
   "location",
   "duration_ms",
   "bytes_billed",

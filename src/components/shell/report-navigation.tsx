@@ -3,16 +3,17 @@
 /**
  * How a report's controls change its URL. A control changes only its own keys
  * (`navigate`) over the applied report, so a draft in another field (typed
- * dates, unapplied channel checkboxes) never travels with it and never blocks
- * it. Links and form submissions built from the applied URL go through `go`,
- * which keeps any choice still on its way. Everything shares one transition, so
- * the report says it is updating whichever control started the change.
+ * dates, a search term, unapplied channel checkboxes) never travels with it and
+ * never blocks it; the dates' Apply is such a control too. Links built from the
+ * applied URL go through `go`, which keeps any choice still on its way.
+ * Everything shares one transition, so the report says it is updating whichever
+ * control started the change.
  *
  * Next.js writes the URL when the new page commits and drops a navigation a
  * newer one replaced, so the URL, Share and downloads always describe the data
  * on screen. Nothing here stores report data.
  */
-import { createContext, useContext, useEffect, useRef, useTransition } from "react";
+import { createContext, useContext, useEffect, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { LoaderCircle } from "lucide-react";
 import { REPORT_FILTER_FORM_ID } from "@/lib/filters";
@@ -33,6 +34,12 @@ type ReportNavigation = {
   pending: boolean;
   navigate: (patch: ReportPatch) => void;
   go: (href: string) => void;
+  /**
+   * Whether the report's folded filters are open. Held here, above the report body, so a store
+   * switch that remounts the body keeps the fields where the viewer left them.
+   */
+  filtersOpen: boolean;
+  setFiltersOpen: (open: boolean) => void;
 };
 
 const outsideReport = () => {
@@ -43,6 +50,8 @@ const NavigationContext = createContext<ReportNavigation>({
   pending: false,
   navigate: outsideReport,
   go: outsideReport,
+  filtersOpen: false,
+  setFiltersOpen: () => {},
 });
 
 /** The keys whose values differ between two queries: a value to set, or null to remove. */
@@ -58,8 +67,8 @@ export function changedParams(next: URLSearchParams, base: URLSearchParams): Rec
 /**
  * The report as applied: the URL, then the report form's hidden fields, which
  * name what the page applied without the URL naming it (the store it chose, the
- * measure a chart shows), as an explicit Apply submits them. A hidden field
- * that carries a draft for Apply says so with `data-draft` and is left out.
+ * measure a chart shows). A hidden field that follows a draft (the channel
+ * checkboxes) says so with `data-draft` and is left out.
  */
 function appliedParams(url: URLSearchParams): URLSearchParams {
   const applied = new URLSearchParams(url);
@@ -86,6 +95,9 @@ export function ReportNavigationProvider({ children }: { children: React.ReactNo
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [pending, startTransition] = useTransition();
+  // Open filters belong to this report: another report starts them folded.
+  const [filters, setFilters] = useState({ pathname, open: false });
+  const filtersOpen = filters.pathname === pathname && filters.open;
   // Changes since the URL last committed, so a second choice builds on the first instead of undoing it.
   const queued = useRef<Record<string, string | null>>({});
   useEffect(() => {
@@ -123,7 +135,12 @@ export function ReportNavigationProvider({ children }: { children: React.ReactNo
     change(current, changedParams(url.searchParams, current));
   }
 
-  return <NavigationContext.Provider value={{ pending, navigate, go }}>{children}</NavigationContext.Provider>;
+  const setFiltersOpen = (open: boolean) => setFilters({ pathname, open });
+  return (
+    <NavigationContext.Provider value={{ pending, navigate, go, filtersOpen, setFiltersOpen }}>
+      {children}
+    </NavigationContext.Provider>
+  );
 }
 
 export function useReportNavigation(): ReportNavigation {

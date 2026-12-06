@@ -30,7 +30,7 @@ for (const route of ["overview", "performance"]) {
     test.skip(!appConfig.nav.some((item) => item.href === `/${route}`), "Example view removed");
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`/${route}?store=sample-store-a&from=2026-09-01&to=2026-09-07`);
-    const toggle = page.getByRole("button", { name: /^Filters:/ });
+    const toggle = page.getByRole("button", { name: /^Filters\b/ });
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     const result =
       route === "overview"
@@ -54,7 +54,8 @@ for (const route of ["overview", "performance"]) {
     const channel = page.getByRole("combobox", { name: "Sales channel", exact: true });
     await expect(channel).toBeVisible();
     await page.getByText("Choose multiple channels", { exact: true }).tap();
-    await page.getByRole("checkbox", { name: "Amazon", exact: true }).check();
+    // All starts with every valid channel checked; unchecking one drafts the rest.
+    await page.getByRole("checkbox", { name: "Amazon", exact: true }).uncheck();
     await expect(channel).toHaveValue("");
     await expect(page).toHaveURL(appliedURL);
     await expect(csv).toHaveAttribute("href", appliedCSV ?? "");
@@ -64,15 +65,16 @@ for (const route of ["overview", "performance"]) {
     await toggle.tap();
     await expect(channel).toBeHidden();
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
-    // A date submission still includes the mounted channel draft, even with the panel closed.
+    // Apply sends only the dates: the unapplied channel draft does not travel with them, and the
+    // channel list reloads for the new dates with the applied choice.
     await page.getByRole("button", { name: /^Change dates/ }).tap();
     await page.getByLabel("From", { exact: true }).fill("2026-09-02");
     await page.getByRole("button", { name: "Apply", exact: true }).tap();
     await expect(page).toHaveURL(
-      (url) => url.searchParams.get("sales_channel") === "amazon" && url.searchParams.get("from") === "2026-09-02",
+      (url) => url.searchParams.get("from") === "2026-09-02" && !url.searchParams.has("sales_channel"),
     );
     await toggle.tap();
-    await expect(channel).toHaveValue("amazon");
+    await expect(channel).toHaveValue("");
     await expect(page.getByRole("status")).toHaveCount(0);
     await choose(page, "Sales channel", "online_dtc");
     await expect(page).toHaveURL(/sales_channel=online_dtc/);
@@ -333,4 +335,14 @@ test("phone: name filters fit and the element picker selects by touch", async ({
   await expect(dialog.getByLabel("Prompt")).toContainText('Component: "AdNameFilter"');
   await expect(dialog.getByLabel("Your request")).toHaveValue("Simplify this control.");
   await expect(page.getByLabel("Values, one per line")).toHaveCount(0);
+});
+
+test("mobile navigation groups subscriptions for a store without subscription data", async ({ page }) => {
+  await page.goto("/subscriptions?store=sample-store-b");
+  await expect(page.getByRole("heading", { name: "Subscription data is missing" })).toBeVisible();
+  await page.getByRole("button", { name: "Toggle navigation" }).click();
+  const group = page
+    .locator('[data-slot="sidebar-group"]')
+    .filter({ has: page.getByText("Needs data", { exact: true }) });
+  await expect(group.getByRole("link", { name: "Subscriptions" })).toBeVisible();
 });

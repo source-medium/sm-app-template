@@ -14,7 +14,7 @@ import { withParams } from "@/lib/filters";
 import type { ReportMetadata } from "@/lib/data/report-metadata.server";
 import type { Availability, SourceEvidence } from "@/lib/data/evidence";
 
-export const PRESET_GROUPS = ["Business", "Marketing", "Products", "Customers"] as const;
+export const PRESET_GROUPS = ["Business", "Marketing", "Products", "Customers", "Operations"] as const;
 
 export type Preset = {
   id: string;
@@ -43,6 +43,10 @@ const SOURCE_NAMES: Record<string, string> = {
   [PRODUCTS_RELATION]: "order lines",
   [RETENTION_RELATION]: "customer cohorts",
   [GEOGRAPHY_RELATION]: "orders",
+  rpt_subscriptions_performance_daily: "subscription health",
+  obt_inventory_positions: "inventory priorities",
+  rpt_shopify_order_fulfillment: "fulfillment queue",
+  obt_customer_support_tickets: "support queue",
 };
 
 const creativeAssets = {
@@ -85,7 +89,7 @@ export const PRESETS: readonly Preset[] = [
     question: "Which operating measures moved?",
     route: "/performance",
     params: { view: "business", range: "last-month", compare: "previous", compare2: "year" },
-    opens: "Performance tables for last month against both comparisons",
+    opens: "Performance tables for last month, with a link to the prior-year comparison in Overview",
     requires: [OVERVIEW_RELATION],
   },
   {
@@ -95,7 +99,8 @@ export const PRESETS: readonly Preset[] = [
     route: "/stores",
     params: {},
     opens: "All stores, each on its own row",
-    requires: [OVERVIEW_RELATION],
+    // The portfolio uses the whole authorized roster. Its route checks coverage across those stores.
+    requires: [],
     severalStores: true,
   },
   {
@@ -172,6 +177,63 @@ export const PRESETS: readonly Preset[] = [
     params: { range: "last-28-days" },
     opens: "Geography for the last 28 days",
     requires: [GEOGRAPHY_RELATION],
+  },
+  {
+    id: "subscription-health",
+    group: "Operations",
+    question: "Did starts outpace cancellations last week?",
+    route: "/subscriptions",
+    params: { range: "last-week" },
+    hash: "subscriptions",
+    opens: "Active subscriptions, starts and cancellations last week",
+    requires: ["rpt_subscriptions_performance_daily"],
+  },
+  {
+    id: "inventory-priorities",
+    group: "Operations",
+    question: "Which items have the fewest units available?",
+    route: "/inventory",
+    params: {},
+    hash: "inventory",
+    opens: "Current stock by item and location, lowest quantities first",
+    requires: ["obt_inventory_positions"],
+  },
+  {
+    id: "fulfillment-queue",
+    group: "Operations",
+    question: "Which Shopify orders have waited longest?",
+    route: "/fulfillment",
+    params: {},
+    hash: "fulfillment",
+    opens: "Outstanding orders, units to fulfill and time since order creation",
+    requires: ["rpt_shopify_order_fulfillment"],
+  },
+  {
+    id: "support-queue",
+    group: "Operations",
+    question: "Which open tickets should we review first?",
+    route: "/customer-service",
+    params: { range: "last-7-days" },
+    hash: "customer-service",
+    opens: "Current open tickets by age, with incoming volume for the last seven days",
+    requires: ["obt_customer_support_tickets"],
+  },
+  {
+    id: "attribution-mix",
+    group: "Operations",
+    question: "Which primary channels account for the most orders?",
+    route: "/attribution",
+    params: { range: "last-28-days" },
+    hash: "attribution",
+    opens: "Published primary channels ranked by orders during the last 28 days",
+    // Valid orders without signals count as "No signals", so the order rows are what it needs.
+    requires: [GEOGRAPHY_RELATION],
+    enhances: [
+      {
+        relation: "fct_order_attribution_signals",
+        limitation: "Orders without published attribution signals show as No signals.",
+      },
+    ],
   },
 ];
 

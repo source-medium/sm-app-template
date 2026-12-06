@@ -222,8 +222,9 @@ pnpm exec wrangler kv namespace create APP_QUERY_CACHE --env preview
 Copy each printed `id` into the matching `kv_namespaces` entry in
 `wrangler.jsonc` (the template ships them commented out) and deploy. The
 Connection page and `pnpm diagnose` report which tiers are in use. The
-namespace holds only query results keyed by a digest, with hard expiry; it is
-never shared between apps, and production and preview use separate namespaces.
+namespace holds only query results keyed by a digest, each expiring at the end
+of its policy's stale window (docs/data.md#the-query-cache); it is never shared
+between apps, and production and preview use separate namespaces.
 
 ## 4. Change, review, publish
 
@@ -332,9 +333,9 @@ replacing or revoking Development does not change Production. Already created
 an app named Preview? Reuse it as Development; the names only describe how you
 use the apps.
 
-A workspace editor or admin gets each block from **Dashboards & Apps** in their
+A workspace editor or admin gets each block from **Dashboards** in their
 SourceMedium workspace: name the app, confirm its read access, and copy the
-one-time configuration. Dashboards & Apps appears in the workspace menu once data has been
+one-time configuration. **Dashboards** appears in the workspace menu once data has been
 delivered. If the page says credentials are still being enabled, stay on sample
 data and ask SourceMedium support. An agent cannot generate a valid warehouse
 credential for you.
@@ -359,7 +360,7 @@ you enter credentials privately.
 
 1. Use the **Development** block from [Connect your data](#connect-your-data).
    If it does not exist yet, an editor or admin creates that app in
-   **SourceMedium → Dashboards & Apps** for the same warehouse. Keep the complete block
+   **SourceMedium → Dashboards** for the same warehouse. Keep the complete block
    privately so it can also be entered in your coding environment later.
 2. In Cloudflare, open **`<app>-preview` → Settings → Variables and Secrets →
    Previews Base**. Add `SM_CONNECTION` as one **Secret**, then

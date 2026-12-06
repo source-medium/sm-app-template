@@ -52,7 +52,7 @@ test("report documentation loads on demand and hands a field to the existing age
   await expect(panel.getByLabel("Search fields")).toBeVisible();
   expect(requests).toHaveLength(1);
   const relation = new URL(requests[0] ?? "").searchParams.get("relation");
-  await expect(panel).toContainText("bundled schema snapshot");
+  await expect(panel).toContainText("The field list is SourceMedium's standard one");
   if (definitions.length) {
     await panel.getByText("Report metric definitions", { exact: true }).click();
     const structured = panel.getByRole("region", { name: "Structured metric definitions" });
@@ -317,7 +317,11 @@ test("keyboard users can reach the navigation", async ({ page }) => {
   test.skip(!target || appConfig.nav.length < 2, "needs two pages");
   await page.goto(home);
   const link = page.getByRole("link", { name: target?.label ?? "", exact: true });
-  for (let index = 0; index < 12 && !(await link.evaluate((node) => node === document.activeElement)); index += 1) {
+  for (
+    let index = 0;
+    index < appConfig.nav.length + 1 && !(await link.evaluate((node) => node === document.activeElement));
+    index += 1
+  ) {
     await page.keyboard.press("Tab");
   }
   await expect(link).toBeFocused();

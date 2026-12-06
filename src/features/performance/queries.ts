@@ -16,12 +16,13 @@ export async function getPlatforms(filters: PerformanceFilters) {
   const access = await requireViewer({ storeId: filters.storeId });
   return access.mode === "live" ? queryPlatforms(filters) : samplePlatforms(filters);
 }
-export async function getPerformanceChannels(filters: PerformanceFilters) {
+export type ChannelSource = "business" | "platforms" | "both";
+export async function getPerformanceChannels(filters: PerformanceFilters, source?: ChannelSource) {
   const access = await requireViewer({ storeId: filters.storeId });
   // Sample platform channels are a subset of the summary's, so it lists every option, as the live union does.
   return sellingChannels(
     access.mode === "live"
-      ? await queryPerformanceChannels(filters)
+      ? await queryPerformanceChannels(filters, source)
       : sampleSummaryChannels(filters.storeId, filters.range),
   );
 }

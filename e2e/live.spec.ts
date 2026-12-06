@@ -37,7 +37,7 @@ test("the live dictionary opens for the selected store without a sample fallback
   const panel = page.getByRole("dialog", { name: "About this data", exact: true });
   await expect(panel.getByLabel("Search fields")).toBeVisible();
   await expect(panel).toContainText("Data freshness unknown");
-  await expect(panel).not.toContainText("bundled schema snapshot");
+  await expect(panel).not.toContainText("SourceMedium's standard one");
 });
 
 test("dates follow the store's SourceMedium time zone", async ({ page }) => {
@@ -192,7 +192,7 @@ test("channel controls apply available channels and retention renders its publis
     await page.goto(href as string);
     await expectLiveReport(page);
     const select = page.getByLabel(label as string, { exact: true });
-    await page.getByRole("button", { name: /^Filters:/ }).click();
+    await page.getByRole("button", { name: /^Filters\b/ }).click();
     await expect(select).toBeVisible({ timeout: 30000 });
     const option = select.locator('option:not([value=""])').first();
     // Stores without sales or ad delivery legitimately have no channel options.

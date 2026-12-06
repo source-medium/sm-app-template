@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { channelName, REPORT_FILTER_FORM_ID, salesChannelValues } from "@/lib/filters";
+import { allSalesChannelsOption, REPORT_FILTER_FORM_ID, salesChannelLabel } from "@/lib/filters";
 import { DataRegion } from "./data-region";
 import { LoadingState } from "./data-states";
 import { SelectFilter } from "./select-filter";
@@ -7,22 +7,18 @@ import { SelectFilter } from "./select-filter";
 type ChannelLabels = {
   name?: string;
   label?: string;
+  /** Names no selection; the default names the roster's channels, the values All covers. */
   allLabel?: string;
   /** Names each option; the default reads a carried sales-channel list as its channels. */
   optionLabel?: (value: string) => string;
 };
 
-/** A list of several channels carried from a multi-channel report reads as its channels, not as JSON. */
-function channelLabel(value: string): string {
-  return salesChannelValues(value).map(channelName).join(", ");
-}
-
 /** The channel picker. Each feature loads its own store/date-scoped channel roster for it. */
 function ChannelFilter({
   name = "sales_channel",
   label = "Sales channel",
-  allLabel = "All sales channels",
-  optionLabel = channelLabel,
+  allLabel,
+  optionLabel = salesChannelLabel,
   channels,
   value,
 }: ChannelLabels & {
@@ -35,7 +31,7 @@ function ChannelFilter({
       label={label}
       value={value ?? ""}
       options={[
-        { value: "", label: allLabel },
+        { value: "", label: allLabel ?? allSalesChannelsOption(channels) },
         ...[...new Set([...(value ? [value] : []), ...channels])].sort().map((channel) => ({
           value: channel,
           label: optionLabel(channel),

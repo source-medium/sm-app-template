@@ -3,12 +3,13 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { ReportPage } from "@/components/shell/report-page";
 import { ReportControls } from "@/components/shell/report-controls";
+import { SalesChannelScope } from "@/components/patterns/sales-channel-scope";
 import { DataRegion } from "@/components/patterns/data-region";
 import { LoadingState } from "@/components/patterns/data-states";
 import { SelectFilter } from "@/components/patterns/select-filter";
 import { MultiChannelFilter, SalesChannelFilter } from "@/components/patterns/multi-channel-filter";
 import { buttonVariants } from "@/components/ui/button";
-import { parseChoice, salesChannelLabel, withParams, type SearchParams } from "@/lib/filters";
+import { parseChoice, withParams, type SearchParams } from "@/lib/filters";
 import { TIME_GRAINS } from "@/lib/time-grain";
 import { getBusiness, getPlatforms, getPerformanceChannels, type PerformanceFilters } from "./queries";
 import { BUSINESS_RELATION, PLATFORM_RELATION } from "./rows";
@@ -51,10 +52,19 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
         },
       ]}
     >
-      {({ filters, dates, timeZone, currency, dataStatus }) => {
+      {({ filters, dates, timeZone, currency, dataStatus, missingSection }) => {
         const selected: PerformanceFilters = { ...filters, grain, channel };
         const scope = `${filters.storeId}|${filters.range.from}|${filters.range.to}|${channel}`;
         const applied = <MultiChannelFilter channels={[]} />;
+        const otherView = view === "business" ? "platforms" : "business";
+        const missing = missingSection?.(view, view === "business" ? "Business performance" : "Platform performance");
+        const otherMissing = missingSection?.(otherView, "");
+        // A relation that is not published would fail the channel union; one with no rows only adds none.
+        const channelSource = Promise.all([missing, otherMissing]).then(([mine, other]) =>
+          mine?.absent ? otherView : other?.absent ? view : "both",
+        );
+        const roster = channelSource.then((source) => getPerformanceChannels(selected, source));
+        roster.catch(() => undefined); // The picker and the summary handle its failure.
         const platformData = view === "platforms" ? getPlatforms(selected) : null;
         platformData?.catch(() => undefined); // The roster and tables handle the same query's failure.
         const appliedPlatform = <PlatformFilter platform={platform} />;
@@ -63,7 +73,6 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
             ? "Business"
             : `Platform detail: ${platform ? adPlatformLabel(platform) : "Combined platforms"}`;
         const grainLabel = TIME_GRAINS.find((item) => item.value === grain)?.label.toLowerCase();
-        const channelLabel = salesChannelLabel(channel);
         const download = (
           <a
             className={buttonVariants({ variant: "outline", size: "sm" })}
@@ -93,7 +102,13 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
         );
         return (
           <div className="flex flex-col gap-4 sm:gap-6">
-            <ReportControls summary={[`${reportLabel}, ${grainLabel}`, channelLabel]}>
+            <ReportControls
+              summary={[
+                `${reportLabel}, ${grainLabel}`,
+                view === "business" && METRIC_GROUPS.find((item) => item.value === group)?.label,
+                <SalesChannelScope key="channel" selection={channel} roster={roster} />,
+              ]}
+            >
               <SelectFilter
                 name="view"
                 label="Report"
@@ -111,7 +126,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                 <Suspense key={scope} fallback={<LoadingState variant="control" label="Loading sales channels" />}>
                   <DataRegion
                     timestamp={false}
-                    load={() => getPerformanceChannels(selected)}
+                    load={() => roster}
                     isEmpty={() => false}
                     emptyMessage="No sales channels."
                     errorContent={applied}
@@ -136,6 +151,8 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                     isEmpty={() => false}
                     emptyMessage="No platforms."
                     errorContent={appliedPlatform}
+                    // An unpublished platform table is explained below the controls, not in them.
+                    missing={missing?.then((unavailable) => unavailable && { ...unavailable, notice: appliedPlatform })}
                   >
                     {(records) => <PlatformFilter records={records} platform={platform} />}
                   </DataRegion>
@@ -151,6 +168,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                 <DataRegion
                   timestamp={timeZone}
                   load={() => getBusiness(selected)}
+                  missing={missing}
                   isEmpty={(rows) => !rows.some((row) => !row.is_total)}
                   emptyMessage="No business rows match this store, sales channel, and date range."
                   emptyAction={
@@ -182,6 +200,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                   <DataRegion
                     timestamp={timeZone}
                     load={() => platformData}
+                    missing={missing}
                     isEmpty={(rows) => !rows.some((row) => !row.is_total)}
                     emptyMessage="No platform rows match this store, sales channel, and date range."
                     emptyAction={
