@@ -37,7 +37,7 @@ test("the live dictionary opens for the selected store without a sample fallback
   const panel = page.getByRole("dialog", { name: "About this data", exact: true });
   await expect(panel.getByLabel("Search fields")).toBeVisible();
   await expect(panel).toContainText("Data freshness unknown");
-  await expect(panel).not.toContainText("bundled schema snapshot");
+  await expect(panel).not.toContainText("SourceMedium's standard one");
 });
 
 test("dates follow the store's SourceMedium time zone", async ({ page }) => {

@@ -18,10 +18,10 @@ beforeEach(() => {
   viewer.provenance = { oldestQueriedAt: null, servedFromCache: 0 };
 });
 
-it("says how old the cached results behind a missing-data notice may be", async () => {
+it("says how old the oldest numbers behind a missing-data notice may be", async () => {
   viewer.provenance = { oldestQueriedAt: "2026-10-06T02:00:00.000Z", servedFromCache: 3 };
   render(<>{await CachedResultsNote({ timeZone: "America/New_York" })}</>);
-  expect(screen.getByText(/Includes cached results queried at/)).toHaveTextContent("Oct 5, 2026, 10:00:00 PM EDT");
+  expect(screen.getByText(/Some numbers are from/)).toHaveTextContent("Oct 5, 2026, 10:00:00 PM EDT");
 });
 
 it.each([

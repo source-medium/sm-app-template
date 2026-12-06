@@ -10,6 +10,7 @@
 import { WarehouseError } from "@/lib/data/warehouse-error";
 import { requireViewer } from "@/lib/auth/require-viewer";
 import { formatInstant } from "@/lib/format";
+import { CachedFrom } from "./cached-results-note";
 import { EmptyState, WarehouseErrorState } from "./data-states";
 
 /** A report section's missing-data state, from ReportContext.missingSection. */
@@ -98,10 +99,10 @@ export async function DataRegion<T>({
             {formatInstant(completedAt, timestamp, true)}
           </time>
           {cached?.oldestQueriedAt && (
-            <span data-slot="data-cached-from">
-              {"; includes cached results queried at "}
-              <time dateTime={cached.oldestQueriedAt}>{formatInstant(cached.oldestQueriedAt, timestamp, true)}</time>
-            </span>
+            <>
+              {". "}
+              <CachedFrom at={cached.oldestQueriedAt} timeZone={timestamp} />
+            </>
           )}
         </p>
       )}
