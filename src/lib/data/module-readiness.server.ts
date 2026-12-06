@@ -196,7 +196,8 @@ export const loadModuleAvailability = cache(async (storeId: string, href?: strin
   const [metadata, schemaReads] = await Promise.all([
     Promise.all(
       Array.from({ length: Math.ceil(resolvedRelations.length / 12) }, (_, index) =>
-        loadReportMetadata(storeId, resolvedRelations.slice(index * 12, index * 12 + 12)),
+        // Readiness gates navigation on every report page, so it never waits the warehouse's full deadline.
+        loadReportMetadata(storeId, resolvedRelations.slice(index * 12, index * 12 + 12), { waitMs: 2500 }),
       ),
     ),
     Promise.all(
