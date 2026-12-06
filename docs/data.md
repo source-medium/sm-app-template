@@ -756,8 +756,8 @@ SourceMedium's ingestion pipeline. Reports do not poll or refresh automatically.
 Each `DataRegion` shows **Loaded at** only after its data loads successfully,
 including an empty result. The time is when the section finished loading, not
 when page rendering began. When the query cache served any result in that
-request, the line adds **includes cached results queried at** with the oldest
-origin time, so a cached number is never presented as newly queried. Errors get
+request, the line adds **Some numbers are from** with the oldest origin time, so
+a cached number is never presented as newly queried. Errors get
 no success timestamp. Sample mode labels the time **Sample loaded at**, since it
 runs no warehouse query.
 

@@ -110,7 +110,7 @@ describe("DataRegion", () => {
   it("says how old cached results may be when the query cache served some of this request", async () => {
     viewer.provenance = { oldestQueriedAt: "2026-10-06T11:58:00.000Z", servedFromCache: 2 };
     await renderRegion(async () => ["a"]);
-    const note = screen.getByText(/includes cached results queried at/);
+    const note = screen.getByText(/Some numbers are from/);
     expect(note).toHaveTextContent("Oct 6, 2026, 7:58:00 AM EDT");
     expect(screen.getByText(/Loaded at/)).toBeInTheDocument();
   });

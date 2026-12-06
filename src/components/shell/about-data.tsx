@@ -86,8 +86,8 @@ export function AboutData({
             </Disclosure>
             <p className="text-xs text-muted-foreground">
               {mode === "live"
-                ? "Data freshness unknown. Each report section shows when its query completed. Query time does not tell us when the warehouse last refreshed."
-                : "Synthetic sample data. Field documentation comes from the bundled schema snapshot; your warehouse may differ."}
+                ? "Data freshness unknown. Each section shows when its numbers were fetched, which is not when SourceMedium last updated them."
+                : "Sample data. The field list is SourceMedium's standard one; your connected data can differ."}
             </p>
             {bindings.length ? (
               <Disclosure summary="Report metric definitions" className="rounded-md border p-3 text-sm">
