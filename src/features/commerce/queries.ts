@@ -2,7 +2,7 @@ import "server-only";
 import { requireViewer } from "@/lib/auth/require-viewer";
 import type { ReportFilters } from "@/lib/filters";
 import { sampleCommerceRows, sampleWorklistOptions } from "./sample";
-import type { CommerceModule } from "./modules";
+import type { CommerceModule, CommerceRows } from "./modules";
 import { NO_WORKLIST_FILTERS, type Worklist, type WorklistFilters, type WorklistOption } from "./worklist-filters";
 
 import { queryCommerceRows, queryWorklistOptions } from "./bigquery";
@@ -13,10 +13,11 @@ export async function getCommerceRows(
   timeZone: string,
   today: string,
   worklist?: WorklistFilters,
-) {
+): Promise<CommerceRows> {
   const access = await requireViewer({ storeId: filters.storeId });
   const applied = worklist ?? NO_WORKLIST_FILTERS;
-  if (access.mode === "sample") return sampleCommerceRows(module, filters, today, applied);
+  // Sample lists stay within a list's length (sample.test.ts), so they are never partial.
+  if (access.mode === "sample") return { rows: sampleCommerceRows(module, filters, today, applied), truncated: false };
   return queryCommerceRows(module, filters, timeZone, applied);
 }
 

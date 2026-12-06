@@ -608,8 +608,8 @@ export const appConfig = {
   summaryMaxDays: 366,
   /**
    * Optional verified sales-channel defaults for Overview, Performance tables, Products and
-   * Geography when a link names none. Empty means all channels. Orders, a lookup, always starts
-   * with every channel.
+   * Geography when a link names none. Empty means every valid sales channel, which the filters name.
+   * Orders always starts with valid orders on every valid channel.
    */
   defaultSalesChannels: [] as string[],
 };

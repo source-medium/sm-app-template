@@ -45,7 +45,7 @@ delivered, and only a workspace editor or admin can create an app. If the page s
 credentials are still being enabled, stay on sample data and ask
 [SourceMedium support](../SUPPORT.md).
 
-An accepted organization **admin** opens **Dashboards** in their SourceMedium
+An accepted workspace **editor or admin** opens **Dashboards** in their SourceMedium
 workspace, names the app, and confirms its read access. No Google account
 or Google Cloud console setup is needed.
 The page states what the app will be able to read, then shows one

@@ -29,9 +29,9 @@ export function GeographyMap(props: MapProps) {
             <Shapes {...props} />
           </Suspense>
           <p className="text-xs text-muted-foreground">
-            Stronger blue means more valid orders. Select a destination to drill in. Natural Earth 5.1.1, public domain.
-            Simplified de facto boundaries; small or unmapped destinations remain in the table.{" "}
-            {props.country === "US" && "Alaska and Hawaii are shown in separately scaled insets."}
+            Equal-area projection, so each destination is drawn at its true relative size
+            {props.country === "US" ? ", with Alaska (scaled down) and Hawaii as insets" : ""}. Natural Earth 5.1.1,
+            public domain. Simplified de facto boundaries; small or unmapped destinations remain in the table.
           </p>
         </CardContent>
       )}

@@ -70,9 +70,20 @@ export async function confirmedMiss(
   }
 }
 
-export const loadModuleAvailability = cache(async (storeId: string): Promise<ModuleAvailability> => {
+/**
+ * What `storeId` lacks across the navigation, or, given `href`, for that one
+ * report and its sections. A report gates its own body on this, so it asks for
+ * itself alone: the whole navigation's checks run in up to six sequential
+ * waves (another report's experimental relation, the portfolio check), and a
+ * report waiting on all of them showed nothing until the last one finished.
+ * Navigation and the gallery, which wait for nothing, ask for everything.
+ * Each relation's answer is the same either way.
+ */
+export const loadModuleAvailability = cache(async (storeId: string, href?: string): Promise<ModuleAvailability> => {
   const access = await requireViewer({ storeId });
-  const reports = appConfig.nav.filter((item) => item.scope !== "all-stores" || access.storeId === null);
+  const reports = appConfig.nav.filter(
+    (item) => (href === undefined || item.href === href) && (item.scope !== "all-stores" || access.storeId === null),
+  );
   const requirements = reports.flatMap((item) => [
     ...(item.requirement
       ? [
@@ -256,14 +267,12 @@ export const loadModuleAvailability = cache(async (storeId: string): Promise<Mod
           {
             name: "module_portfolio_coverage",
             cache: CACHE_POLICY.observation,
-            sql: `SELECT EXISTS(SELECT 1 FROM ${tableOf(report.relation)} WHERE sm_store_id IN UNNEST(JSON_VALUE_ARRAY(@store_ids))) AS has_rows`,
+            sql: `SELECT 1 AS present FROM ${tableOf(report.relation)} WHERE sm_store_id IN UNNEST(JSON_VALUE_ARRAY(@store_ids)) LIMIT 1`,
             params: [{ name: "store_ids", type: "STRING", value: JSON.stringify(stores.map((s) => s.id)) }],
           },
           { signal: AbortSignal.timeout(2500) },
         );
-        const hasRows = checked.rows[0]?.has_rows;
-        if (hasRows === false || hasRows === "false") markMissing(report, emptyReason(report));
-        else if (hasRows !== true && hasRows !== "true") unknown.push(report.href);
+        if (!checked.rows.length) markMissing(report, emptyReason(report));
       } catch (error) {
         if (!(error instanceof WarehouseError)) throw error;
         unknown.push(report.href);
@@ -275,35 +284,42 @@ export const loadModuleAvailability = cache(async (storeId: string): Promise<Mod
       unobserved.set(report.relation, hrefs);
     } else if (!fields || evidence?.hasData !== true) unknown.push(report.href);
   }
-  if (unobserved.size) {
-    const sql = [...unobserved.keys()]
-      .map(
-        (relation) =>
-          `SELECT '${relation}' AS relation, EXISTS(SELECT 1 FROM ${tableOf(relation)} WHERE sm_store_id = @store_id) AS has_rows`,
-      )
-      .join("\nUNION ALL\n");
-    const checks = await warehouse
-      .query(
-        {
-          name: "module_store_coverage",
-          cache: CACHE_POLICY.observation,
-          sql,
-          params: [{ name: "store_id", type: "STRING", value: storeId }],
-        },
-        { signal: AbortSignal.timeout(2500) },
-      )
-      .catch((error) => {
-        if (!(error instanceof WarehouseError)) throw error;
-        return null;
-      });
-    for (const [relation, hrefs] of unobserved) {
-      const hasRows = checks?.rows.find((row) => row.relation === relation)?.has_rows;
-      for (const href of hrefs) {
-        if (hasRows === false || hasRows === "false") {
-          const report = resolved.find((r) => r.href === href && r.relation === relation);
-          if (report) markMissing(report, emptyReason(report));
-        } else if (hasRows !== true && hasRows !== "true") unknown.push(href);
-      }
+  // One check per relation, so a slow or failing relation leaves only its own reports unconfirmed, and
+  // reports that share a relation share its cached answer.
+  const present = new Map(
+    await Promise.all(
+      [...unobserved.keys()].map(
+        async (relation) =>
+          [
+            relation,
+            await warehouse
+              .query(
+                {
+                  name: "module_store_coverage",
+                  cache: CACHE_POLICY.observation,
+                  sql: `SELECT 1 AS present FROM ${tableOf(relation)} WHERE sm_store_id = @store_id LIMIT 1`,
+                  params: [{ name: "store_id", type: "STRING", value: storeId }],
+                },
+                { signal: AbortSignal.timeout(2500) },
+              )
+              .then(
+                (checked) => checked.rows.length > 0,
+                (error) => {
+                  if (!(error instanceof WarehouseError)) throw error;
+                  return undefined;
+                },
+              ),
+          ] as const,
+      ),
+    ),
+  );
+  for (const [relation, hrefs] of unobserved) {
+    const hasRows = present.get(relation);
+    for (const href of hrefs) {
+      if (hasRows === false) {
+        const report = resolved.find((r) => r.href === href && r.relation === relation);
+        if (report) markMissing(report, emptyReason(report));
+      } else if (hasRows === undefined) unknown.push(href);
     }
   }
   return availability();

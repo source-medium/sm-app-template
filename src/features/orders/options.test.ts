@@ -7,6 +7,10 @@ it("names each unsupported scope value instead of widening the list", () => {
   expect(ordersOptions({ date_basis: "shipped" }).scopeIssue).toBe("Choose a supported date basis.");
   expect(ordersOptions({ region: "CA" }).scopeIssue).toBe("Choose a country before a shipping region.");
   expect(ordersOptions({ population: "everything" }).scopeIssue).toBe("Choose a supported order population.");
+  // Valid orders unless a link asks for every order.
+  for (const population of [undefined, "", "valid"])
+    expect(ordersOptions({ population }), String(population)).toMatchObject({ validOnly: true, scopeIssue: null });
+  expect(ordersOptions({ population: "all" })).toMatchObject({ validOnly: false, scopeIssue: null });
   expect(ordersOptions({ date_basis: "created", population: "valid" })).toMatchObject({
     dateBasis: "created",
     validOnly: true,

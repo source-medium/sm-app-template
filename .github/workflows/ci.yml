@@ -55,9 +55,11 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
       - name: Execute the commerce sections' SQL on DuckDB
+        # A copy that removed the commerce example has no SQL to run (docs/removing-the-example.md).
+        if: hashFiles('tests/test_commerce_sql.py') != ''
         run: |
+          pnpm install --frozen-lockfile
           python3 -m venv "$RUNNER_TEMP/sql-check"
           "$RUNNER_TEMP/sql-check/bin/pip" install uv==0.13.8
           "$RUNNER_TEMP/sql-check/bin/uv" run --script tests/test_commerce_sql.py

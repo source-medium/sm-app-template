@@ -2,13 +2,13 @@
 
 ## Start with a working dashboard. Make it yours.
 
-Ten commerce reports for your SourceMedium warehouse, ready to run, with every
+Fifteen commerce reports for your SourceMedium warehouse, ready to run, with every
 number linked to its published definition, its supporting records, and what the
 data can and cannot tell you. Use Codex or Claude Code to change a metric,
 rework a view, or build your next report. The app and its source code are yours.
 
 **[Run it locally](#run-it-locally)** ·
-[See the reports](#ten-reports-to-start-from) ·
+[See the reports](#reports) ·
 [Open the demo](https://app-demo.sourcemedium.app)
 
 <picture>
@@ -56,8 +56,10 @@ screenshots and the tour use the starter's sample data._
   single day against the same weekday last week and last year. Green and red
   follow whether more is better for that number, so rising refunds read red.
 - **A query cache.** Repeated reads are served from a private cache inside the
-  app, in memory and optionally in Cloudflare KV, with hard expiry and a Refresh
-  button that bypasses it. Warm pages run no warehouse jobs.
+  app, in memory and optionally in Cloudflare KV. A result is reused as is for
+  minutes, then shown for up to 12 hours (a day for settings such as the store
+  list), labeled with when it was queried, while one background run replaces
+  it. A Refresh button bypasses the cache.
 - **Exports with context.** CSV downloads keep raw values. A JSON export adds
   the filters, timezone, currency verification, metric identities, and
   limitations from the same request.

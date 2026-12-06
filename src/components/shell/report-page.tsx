@@ -3,7 +3,8 @@ import { MissingModule } from "./missing-module";
 import { storeSourcesHref } from "@/lib/data/store-sources.server";
 import { confirmedMiss, loadModuleAvailability, type ModuleAvailability } from "@/lib/data/module-readiness.server";
 import type { RegionMissing } from "@/components/patterns/data-region";
-import { Suspense } from "react";
+import { CachedResultsNote } from "@/components/patterns/cached-results-note";
+import { Fragment, Suspense } from "react";
 import { cookies } from "next/headers";
 import type { MetricBinding } from "@/lib/metric-binding";
 import { DataStatus, PendingDataStatus } from "./data-status";
@@ -21,8 +22,10 @@ import { DataStatus, PendingDataStatus } from "./data-status";
  * trip. Otherwise the page first waits for the list.
  *
  * Whether the store publishes the report's data is checked beside those
- * queries, never before them: the page waits on the check only where a
- * confirmed miss would replace the body (see GatedBody).
+ * queries, never before them: the body's queries start with the page, and
+ * only the choice between the body and a confirmed miss waits for the check
+ * (see GatedBody). The check covers this report alone; the navigation's
+ * checks for every other report do not hold up its body.
  */
 import { EmptyState, ErrorState, WarehouseErrorState } from "@/components/patterns/data-states";
 import { isPublicDemoVisitor } from "@/lib/auth/authenticate";
@@ -47,6 +50,7 @@ import type { ReportSource } from "@/lib/report-data";
 import { ReportFilterBar } from "./report-filter-bar";
 import { ReportHeader } from "./report-header";
 import { ReportBusy, ReportNavigationProvider } from "./report-navigation";
+import { GatedBody } from "./gated-body";
 
 /**
  * `timeZone` is the store's SourceMedium time zone; `today` is its current date there.
@@ -181,24 +185,29 @@ export async function ReportPage({
   const report = appConfig.nav.find((item) => item.href === pathname);
   const checked = Boolean(report?.requirement || report?.sections);
   // Started now and never awaited by the frame. A failed check leaves availability unconfirmed, not the report blank.
+  // Only this report's checks: the body waits for this, and the rest of the navigation is not its business.
   const availability: Promise<ModuleAvailability> = checked
-    ? loadModuleAvailability(storeId).catch(() => ({ missing: {}, unknown: [pathname] }))
+    ? loadModuleAvailability(storeId, pathname).catch(() => ({ missing: {}, unknown: [pathname] }))
     : Promise.resolve({ missing: {}, unknown: [] });
   const storeName = roster.then(
     (stores) => stores.find((item) => item.id === storeId)?.label ?? storeId,
     () => storeId,
   );
+  // A missing-data state may rest on cached answers, so it says how old they may be.
+  const noticeZone = store.status === "ready" ? store.timeZone : "UTC";
   const missingNotice = async (reason: string, heading?: string, dataNeeded?: string) => (
-    <MissingModule
-      key={heading ?? pathname}
-      pathname={pathname}
-      reason={reason}
-      heading={heading}
-      dataNeeded={dataNeeded}
-      storeName={await storeName}
-      sample={access.mode === "sample"}
-      sourcesHref={storeSourcesHref(storeId, access)}
-    />
+    <Fragment key={heading ?? pathname}>
+      <MissingModule
+        pathname={pathname}
+        reason={reason}
+        heading={heading}
+        dataNeeded={dataNeeded}
+        storeName={await storeName}
+        sample={access.mode === "sample"}
+        sourcesHref={storeSourcesHref(storeId, access)}
+      />
+      <CachedResultsNote timeZone={noticeZone} />
+    </Fragment>
   );
   /** The whole-view missing state, once confirmed: by the warehouse or sample feeds, or by the view's own empty queries. */
   const viewMiss = (confirm?: () => Promise<boolean>) =>
@@ -271,7 +280,10 @@ export async function ReportPage({
       return {
         absent: ready.absent?.includes(href) ?? false,
         notice: report?.sections?.[key]?.waitsForObservation ? (
-          <EmptyState message={title + ". " + reason} />
+          <>
+            <EmptyState message={title + ". " + reason} />
+            <CachedResultsNote timeZone={noticeZone} />
+          </>
         ) : (
           await missingNotice(reason, source ? title : title + " needs data", source)
         ),
@@ -365,8 +377,6 @@ export async function ReportPage({
         />
         <ReportBusy>
           {checked ? (
-            // In the page's own stream, not a boundary of its own: a body that streamed in later could be
-            // client-rendered beside its server copy when the layout updates during hydration (the phone sidebar).
             <GatedBody miss={viewMiss(issue || !confirmEmpty ? undefined : () => confirmEmpty(context))}>
               {body}
             </GatedBody>
@@ -377,15 +387,6 @@ export async function ReportPage({
       </div>
     </ReportNavigationProvider>
   );
-}
-
-/**
- * The report body, or what replaces it once a miss is confirmed, decided on the server. The check
- * started before the store's other reads, and views that read their sections through a per-request
- * cache start those reads while building the body, so waiting here overlaps both.
- */
-async function GatedBody({ miss, children }: { miss: Promise<React.ReactNode>; children: React.ReactNode }) {
-  return (await miss) ?? children;
 }
 
 /** Renders a server-side promise of content inside its own Suspense boundary. */

@@ -70,6 +70,8 @@ Avoid:
 - Decorative charts, gradients, glows, oversized hero numbers or icon-per-heading
   layouts that add nothing the words do not say.
 - Raw table names, column keys or warehouse errors in the default view.
+- Copy about the app's machinery (cached results, query times, schema
+  snapshots) where the viewer's numbers belong.
 - A change colored only by its sign: a rise in cost or spend is not good news.
 - Controls loose between sections, or repeated dates, currency and sample status
   on every card.

@@ -30,6 +30,24 @@ it("keeps both models' credit when the chart has more channels than fit", () => 
   expect(plotted[0]).toMatchObject({ label: "Other channels", v1: 0, v2: 12 });
   expect(plotted.at(-1)).toMatchObject({ label: "All other channels", v1: 14, v2: 0 });
   expect(["v1", "v2"].map((key) => plotted.reduce((sum, row) => sum + Number(row[key]), 0))).toEqual([21, 21]);
+  expect(vi.mocked(ChartCard).mock.calls[0]?.[0].description).toContain("All other channels");
+});
+
+it("names the remaining-channels bar only when the chart has one", () => {
+  for (const section of ["model-comparison", "attribution"] as const) {
+    vi.mocked(ChartCard).mockClear();
+    render(
+      <CommerceVisuals section={section} rows={[["Email", "3", "1"]]} range={OCTOBER} today={TODAY}>
+        {null}
+      </CommerceVisuals>,
+    );
+    const chart = vi.mocked(ChartCard).mock.calls.at(-1)?.[0];
+    expect(
+      chart?.data.map((row) => row.label),
+      section,
+    ).toEqual(["Email"]);
+    expect(chart?.description, section).not.toContain("All other channels");
+  }
 });
 
 it("charts the top attribution bars, every status, and the remaining channels in one bar", () => {
@@ -143,4 +161,22 @@ it("says how current the open order count is", () => {
     </CommerceVisuals>,
   );
   expect(getByText("Includes Shopify updates through Dec 1, 2026, 2:40 PM UTC.")).toBeVisible();
+});
+
+it.each([
+  ["closed-tickets", ["Unknown", "0", "1"]],
+  [
+    "service-quality",
+    ["Unknown", "Unassigned", "Unknown", "0", "0", "Unknown", "Unknown", "Unknown", "0", "Unknown", "1"],
+  ],
+] as const)("shows the undated-only warning for %s without plotting a fictitious closure", (section, row) => {
+  const result = render(
+    <CommerceVisuals section={section} rows={[[...row]]} range={OCTOBER} today={TODAY}>
+      {null}
+    </CommerceVisuals>,
+  );
+  expect(
+    result.getByText("1 closed ticket created in this period has no close time and is not counted."),
+  ).toBeDefined();
+  expect(ChartCard).not.toHaveBeenCalled();
 });

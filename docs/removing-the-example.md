@@ -6,15 +6,18 @@ on it. To remove a view, for example Creatives:
 1. Delete `src/features/creatives/` (its unit and end-to-end tests go with it).
 2. Delete `src/app/(app)/creatives/`.
 3. Remove its entry from `nav` in `app.config.ts`, and its icon from the
-   `lucide-react` import at the top of that file.
+   `lucide-react` import at the top of that file. Remove any template that
+   opens it from `src/features/templates/presets.ts`.
 4. Run `pnpm check`.
 
 The home page redirects to the first `nav` entry, so removing Overview just
-makes the next entry the home page. Keep at least one entry, or replace
-`src/app/(app)/page.tsx` with your own home page.
+makes the next entry the home page. Keep at least one entry, or make your own
+home page: delete `src/app/page.tsx` and add `src/app/(app)/page.tsx`, which
+renders inside the app shell. The redirect sits outside the shell so it
+answers before the shell's reads.
 
-To remove all ten, repeat the steps for `overview`, `performance`, `stores`, `paid-marketing`,
-`creatives`, `products`, `retention`, `orders`, `geography`, and `data`, and add your own page first. Keep the shell
+To remove them all, repeat the steps for `overview`, `performance`, `stores`, `paid-marketing`,
+`creatives`, `products`, `retention`, `orders`, `geography`, `data`, `commerce` and `templates`, and add your own page first. Keep the shell
 (`src/components/shell`), the patterns (`src/components/patterns`,
 `src/components/charts`), and `src/lib`; they are what new pages use.
 
@@ -28,7 +31,7 @@ Then point the guidance that names example views at your own pages:
   "copy the closest example view".
 - `docs/data.md`: the relations table and the sections describing each example,
   such as comparisons copying Overview's `getOverviewReport`.
-- `README.md`: the "Reports to make your own" table.
+- `README.md`: the Reports table.
 
 The store picker reads `dim_stores` (`src/lib/data/store-roster.server.ts`),
 not a report relation, so it keeps working without Overview.
@@ -47,3 +50,10 @@ delete `contracts/demo-media-v1/` and `tests/static/demo-media.test.ts` too.
 `performance` owns its business/platform queries, fixtures, tables and CSV route. Remove `src/app/(app)/performance` and its feature and navigation entry together. Summary date bounds and multi-channel controls are shared with Overview and remain useful without Performance.
 
 `geography` owns its maps, provenance, export and tests. Removing it also removes the guarded Overview geography link when its nav entry is removed. `data` owns its source allowlist and example tabs. Shared metadata/binding helpers and AboutData do not import either feature. Keep the vendored metric fixture while any remaining example uses it.
+
+`commerce` owns Subscriptions, Inventory, Fulfillment, Customer service and Attribution: five
+routes over one feature folder. Remove `src/features/commerce/`, the five route folders, their
+`nav` entries, `tests/unit/commerce-*.test.ts`, `tests/helpers/commerce-statements.ts` and
+`tests/test_commerce_sql.py` together (CI and `pnpm check` skip the SQL run once that file is gone).
+`src/lib/data/module-readiness.test.ts` and `e2e/phone.spec.ts` use these entries as examples of
+gated sections; point them at your own gated report.

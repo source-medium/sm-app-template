@@ -50,11 +50,14 @@ Ad spend and sessions are not order validity and count every row, so MER divides
 by all spend. The summary reports apply the same rule to every order measure through
 `summaryMeasure()` in `src/lib/data/channel-sql.ts`, using the explicit column classification in
 `src/lib/summary-measures.ts` shared with sample data; a test checks its predicate against the vendored
-catalog definition. **Sales channel** defaults to **All sales channels**; select one to narrow
-KPIs, trends, comparisons, summaries and CSV to it. Selecting a non-valid channel shows its spend
-and no sales. The options are queried for the selected store and dates. The Looker template may
-open on `online_dtc`, so match its channel before comparing numbers. This is an implementation
-match, not an independent numerical reconciliation. Overview's Orders are published order measures
+catalog definition. **Sales channel** defaults to every valid channel, named by the store's own:
+the Filters summary lists them (for example "Amazon, Online DTC"), the picker offers them as
+"All (Amazon, Online DTC)" and shows each one checked, and checking every one again returns to All
+rather than a list, so spend and sessions keep counting every row. Select fewer to narrow KPIs,
+trends, comparisons, summaries and CSV to them. A link that names a non-valid channel still applies
+it and shows its spend and no sales. The options are queried for the selected store and dates.
+The Looker template may open on `online_dtc`, so match its channel before comparing numbers.
+This is an implementation match, not an independent numerical reconciliation. Overview's Orders are published order measures
 and can differ from valid orders in `obt_orders`. Reports that count valid orders say so, and each
 card defines its count; do not present revenue per order as valid-order AOV without reconciling the definitions,
 dates and store.
@@ -620,8 +623,17 @@ sales channels are different domains; navigation does not silently carry one int
 another view.
 
 The default is all channels except Retention, which keeps acquisition channels
-separate. Options come from the selected store and date range, before top-N
-limits, pagination or search. Missing warehouse sales channels appear as `(none)`.
+separate. Every report opens on valid sales channels only: Overview and Performance
+tables drop the summary relation's other rows from their options (`sellingChannels()` in
+`src/lib/sales-channels.ts`); Products, Retention and Orders read valid orders, whose
+channels are the valid ones. With none selected, each report names the channels its options
+hold, as `SalesChannelScope` and `allSalesChannelsOption()` do, so the summary and the picker
+show the same values; while they load or if they fail it reads **All sales channels**. Orders
+opens on **Valid orders**; **All orders** (`?population=all`) adds the orders SourceMedium
+does not count as valid, such as draft, exchanged and excluded ones, with their channels, and
+is what a search that finds no valid order offers next. Options come from the selected store
+and date range, before top-N limits, pagination or search. Missing warehouse sales channels
+appear as `(none)`.
 Unknown URL choices remain visible with an empty result and can be reset.
 Filters use typed SQL parameters and affect Products' comparison period, ranking,
 shares and totals together. Orders keeps the channel through search and paging;
@@ -744,8 +756,8 @@ SourceMedium's ingestion pipeline. Reports do not poll or refresh automatically.
 Each `DataRegion` shows **Loaded at** only after its data loads successfully,
 including an empty result. The time is when the section finished loading, not
 when page rendering began. When the query cache served any result in that
-request, the line adds **includes cached results queried at** with the oldest
-origin time, so a cached number is never presented as newly queried. Errors get
+request, the line adds **Some numbers are from** with the oldest origin time, so
+a cached number is never presented as newly queried. Errors get
 no success timestamp. Sample mode labels the time **Sample loaded at**, since it
 runs no warehouse query.
 
@@ -780,35 +792,58 @@ No field means the query runs on every request, which is the right default for
 anything that lists individual orders, customers or evidence rows; `pnpm check`
 fails if `src/features/orders` ever sets one. The policies are in one place:
 
-| Policy          | Age  | Used by                                                          |
-| --------------- | ---- | ---------------------------------------------------------------- |
-| `schema`        | 60 m | The metadata capability probe                                    |
-| `storeTimeZone` | 60 m | A store's order offset when `dim_stores` has no zone             |
-| `catalog`       | 15 m | Metric definitions, field documentation                          |
-| `roster`        | 5 m  | The store list                                                   |
-| `aggregate`     | 5 m  | Period totals, series, rankings and the option lists beside them |
-| `observation`   | 60 s | The dictionary's per-store observations behind the status strip  |
+| Policy          | Fresh | Then, while refreshing | Used by                                                          |
+| --------------- | ----- | ---------------------- | ---------------------------------------------------------------- |
+| `schema`        | 60 m  | up to 1 day            | The metadata capability probe                                    |
+| `storeTimeZone` | 60 m  | up to 1 day            | A store's order offset when `dim_stores` has no zone             |
+| `catalog`       | 15 m  | up to 1 day            | Metric definitions, field documentation                          |
+| `roster`        | 5 m   | up to 1 day            | The store list                                                   |
+| `aggregate`     | 5 m   | up to 12 hours         | Period totals, series, rankings and the option lists beside them |
+| `observation`   | 60 s  | up to 12 hours         | Per-store dictionary observations and readiness row checks       |
 
-Expiry is hard: nothing stale is served and nothing revalidates in the
-background. Entries hold rows in BigQuery's wire format, so decoders run after
-the cache and exact decimals survive it. Errors are never stored; a truncated
-result is stored only when the query declared `partial`. Results over 256 KiB
-serialized are served but not stored. The key is a digest of the deployment
-environment, app, project, datasets, query name, SQL, typed parameters and
-bounds, never a viewer or token: every signed-in viewer of a deployment sees
-the same data, and the checks that decide who is signed in and which store they
-may see run before the cache.
+A fresh result is served as is. Past its fresh age, and only within the policy's
+stale window, it is still served at once while one background run replaces it
+(single-flight with any concurrent miss; on Workers it finishes under
+`waitUntil`), so the first view after a quiet spell does not wait for the
+warehouse. The region's "Loaded at" line names when every cached result it used
+was queried, so an older result is never presented as new; an empty result is
+no exception, and a missing-data notice carries the same "includes cached
+results queried at" line. A failed background run leaves the entry in place and
+logs its own warning line; past both windows a request waits for the warehouse.
+**Refresh data** reads nothing stored before it, and its own identical reads
+share one run. Entries hold rows in
+BigQuery's wire format, so decoders run after the cache and exact decimals
+survive it. Errors are never stored; a truncated result is stored only when the
+query declared `partial`. Results over 256 KiB serialized are served but not
+stored, and the entry such a result replaces is dropped from both tiers, so the
+next request reads the warehouse. The key is a digest of the deployment
+environment, app, project, datasets, query name, SQL, the typed parameters the
+SQL reads, and bounds (a store-free read is one entry for every store), never a
+viewer or token: every signed-in viewer of a deployment sees the same data, and
+the checks that decide who is signed in and which store they may see run before
+the cache.
+
+A warehouse run belongs to no caller's wait. It runs within the deadline of the
+caller that started it, as an uncached query would. Each caller waits for it
+only within its own signal: one that stops waiting fails as an uncached query
+would and logs an `app_cache` warning with `error_reason: wait_ended`, while the
+run finishes (on Workers under `waitUntil`) and stores its result for the next
+request. A caller that joins a run never inherits another caller's signal.
 
 Two tiers share that key. Memory (this isolate, bounded, with single-flight so
 concurrent identical requests run one job) is always on. The `APP_QUERY_CACHE`
 KV binding, when the Worker has one, keeps entries across isolate restarts and
-locations; see [docs/cloud.md](cloud.md#query-cache). Without it the Connection
-page says the cache is memory only. A KV failure logs a warning and the
-warehouse answers as before.
+locations; see [docs/cloud.md](cloud.md#query-cache). A background run first
+takes an entry another isolate already replaced, without a job. Without the
+binding, the Connection page says the cache is memory only. A KV failure logs a
+warning and the warehouse answers as before.
 
 Every query line in the logs carries `app_request_id` (one per request) and
-`app_cache` (`miss` or `bypass` when the warehouse ran; a separate `app_cache`
-event records `hit`, `skip` and `error`). Count warehouse jobs and
+`app_cache` (`miss`, `bypass`, or `revalidate` for a background run when the
+warehouse ran; a separate `app_cache` event records `hit`, `stale`, `skip`,
+`error`, `revalidate` with `cache_tier: kv` for a background run that found a
+newer shared entry, and `miss` with `error_reason: wait_ended` for a caller that
+stopped waiting). Count warehouse jobs and
 `app_cache` values to see what the cache saves; BigQuery's `cache_hit` is its
 own layer.
 
@@ -1053,6 +1088,9 @@ comparison transitions are explained before opening selected-period details.
 Maps are local Natural Earth 5.1.1 public-domain SVG paths, with provenance,
 checksums, projection and code crosswalks in the feature's `assets/provenance.json`.
 Only country maps and US state maps ship. Other countries use regional tables.
+Both are equal-area (Equal Earth without Antarctica; USGS Albers with Alaska and
+Hawaii insets), so a destination is drawn in its true shape and relative size.
+Shading runs from 0 to the busiest destination drawn, as the legend states.
 Geometry loads only within Geography, and only after opting in on mobile. Table
 links provide equivalent keyboard selection. Regenerate reviewed assets with
 `scripts/build-geography-maps.py`; see its arguments and the provenance sources.

@@ -207,6 +207,13 @@ class CommerceSql(unittest.TestCase):
         self.assertEqual(self.query("closed-tickets"), [])
         self.assertEqual(self.query("service-quality"), [])
 
+    def test_only_undated_closures_preserve_the_gap_count(self):
+        self.insert("obt_customer_support_tickets", [dict(sm_ticket_key="undated", ticket_status="closed",
+                    ticket_created_at_local_datetime=datetime(2026, 11, 10))])
+        for key in ("closed-tickets", "service-quality"):
+            row, = self.query(key)
+            self.assertEqual((row["closed_count"], row["closed_without_close_time"]), (0, 1))
+
     def test_closed_tickets_and_agent_handled_resolution(self):
         def ticket(key, status, created, closed=None, **extra):
             created = datetime(2026, 11, 10, *created, tzinfo=timezone.utc) if isinstance(created, tuple) else created
@@ -408,7 +415,8 @@ class CommerceSql(unittest.TestCase):
             {"currency": "USD", "billing_type": "recurring", "settlements": 1, "collected": Decimal("30.00")}])
 
     def test_worklist_filters_reach_every_open_record(self):
-        # 150 open orders: the filters narrow all of them on the server, not the 100 the list shows.
+        # 150 open orders: the filters narrow all of them on the server, not the 100 the list shows. The statement
+        # reads one row past the list (modules.ts LIST_ROWS), so the page can tell the list is partial.
         # Order #10nn is nn hours old, so the oldest is #1149; every third one is partially fulfilled.
         self.insert("rpt_shopify_order_fulfillment", [
             dict(order_id=str(1000 + n), order_name=f"#{1000 + n}", fulfillable_quantity=1,
@@ -416,7 +424,7 @@ class CommerceSql(unittest.TestCase):
                  order_created_at=NOW - timedelta(hours=n, minutes=30), orders_synced_at=NOW,
                  order_admin_url=f"https://admin.shopify.com/store/demo/orders/{1000 + n}") for n in range(150)])
         everything = self.query("fulfillment")
-        self.assertEqual((len(everything), everything[0]["matching_records"]), (100, 150))
+        self.assertEqual((len(everything), everything[0]["matching_records"]), (101, 150))
         self.assertEqual(everything[0]["order_admin_url"], "https://admin.shopify.com/store/demo/orders/1149")
         # Partial and 24 to 48 hours old: #1024, #1027 … #1045. A name search keeps those starting #104.
         band = dict(status="partial", age_from=24, age_below=48)

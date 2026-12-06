@@ -126,3 +126,29 @@ it("drills into one SKU's stock and leaves unreported quantities blank", () => {
   // Every match is listed, unfiltered: no count to state.
   expect(screen.queryByText(/matching/)).toBeNull();
 });
+
+it("says when a list had more rows than it shows, and only then", () => {
+  const row = ["Unknown", "Product", "Variant", "Monthly", "3"];
+  const { rerender } = render(<CommerceWorklist section="cancel-reasons" rows={[row]} truncated />);
+  expect(screen.getByText("Showing the first 1; the rest are not listed.")).toBeVisible();
+  rerender(<CommerceWorklist section="cancel-reasons" rows={[row]} />);
+  expect(screen.queryByText(/the rest are not listed/)).toBeNull();
+});
+
+it("states the exact total when the worklist counts its matches, instead of saying the rest are not listed", () => {
+  const ticket = [
+    "11",
+    "Refund for order",
+    "open",
+    "30",
+    "high",
+    "Unknown",
+    "email",
+    "Alex Rivera",
+    "240",
+    "https://acme.gorgias.com/app/ticket/11",
+  ];
+  render(<CommerceWorklist section="customer-service" rows={[ticket]} filtered truncated />);
+  expect(screen.getByText("Showing the oldest 1 of 240 matching open tickets.")).toBeVisible();
+  expect(screen.queryByText(/the rest are not listed/)).toBeNull();
+});

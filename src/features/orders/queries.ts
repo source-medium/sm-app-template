@@ -119,7 +119,8 @@ export function ordersOptions(params: SearchParams) {
   const basisParam = single(params, "date_basis");
   const dateBasis: OrderDateBasis | null = basisParam === "created" || basisParam === "processed" ? basisParam : null;
   const population = single(params, "population");
-  const validOnly = population === "valid";
+  // Valid orders, as every other report counts, unless a link asks for every order.
+  const validOnly = population !== "all";
   const { country, region } = parseShippingDestination(params);
   const candidateCursor = decodeRef(single(params, "cursor"));
   return {
@@ -132,7 +133,7 @@ export function ordersOptions(params: SearchParams) {
     scopeIssue:
       (basisParam && !dateBasis ? "Choose a supported date basis." : null) ??
       (region && !country ? "Choose a country before a shipping region." : null) ??
-      (population && !validOnly ? "Choose a supported order population." : null),
+      (population && population !== "valid" && population !== "all" ? "Choose a supported order population." : null),
     // A cursor from another date basis would page a different ordering.
     cursor: (candidateCursor?.dateBasis ?? null) === dateBasis ? candidateCursor : null,
     selected: decodeRef(single(params, "order")),

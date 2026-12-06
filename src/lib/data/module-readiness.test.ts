@@ -1,5 +1,6 @@
 import { assert, beforeEach, expect, it, vi } from "vitest";
 import { appConfig } from "@/app.config";
+import { CACHE_POLICY } from "./query-cache";
 import { WarehouseError } from "./warehouse-error";
 import { confirmedMiss, loadModuleAvailability } from "./module-readiness.server";
 const { query, guard, metadata, stores, documented } = vi.hoisted(() => ({
@@ -72,6 +73,36 @@ it("uses confirmed store coverage and checks section fields separately", async (
   expect(unavailableCheck.missing["/subscriptions"]).toBeUndefined();
 });
 
+it("a report asks for itself alone: the same answer for it, and none of another report's reads", async () => {
+  // Org-wide, so the navigation includes the all-stores portfolio report; no dictionary evidence, so every
+  // report falls to a coverage check, which finds no rows for this store and rows across the portfolio.
+  guard.mockResolvedValue(live(null));
+  metadata.mockResolvedValue({ sources: [] });
+  query.mockImplementation(async (request: { name: string; sql: string }) => {
+    if (request.name === "module_columns") return { rows: allColumns };
+    if (request.name === "module_portfolio_coverage") return { rows: [{ present: 1 }] };
+    return { rows: [] };
+  });
+  const names = () => query.mock.calls.map(([request]) => (request as { name: string }).name);
+  const everything = await loadModuleAvailability("store");
+  expect(everything.missing["/overview"]).toBeTruthy();
+  expect(names()).toContain("module_portfolio_coverage");
+  expect(documented).toHaveBeenCalled();
+
+  query.mockClear();
+  metadata.mockClear();
+  documented.mockClear();
+  const own = await loadModuleAvailability("store", "/overview");
+  expect(own.missing["/overview"]).toBe(everything.missing["/overview"]);
+  expect(Object.keys(own.missing).every((key) => key === "/overview" || key.startsWith("/overview#"))).toBe(true);
+  // Another report's experimental relation and the portfolio check are not this report's waves.
+  expect(documented).not.toHaveBeenCalled();
+  expect(names()).not.toContain("module_portfolio_coverage");
+  const overview = appConfig.nav.find((item) => item.href === "/overview")?.requirement;
+  assert.isDefined(overview);
+  expect(metadata.mock.calls.map(([, relations]) => relations)).toEqual([[relationOf(overview)]]);
+});
+
 it("names an unpublished relation as unpublished and only a missing column as a field problem", async () => {
   guard.mockResolvedValue(live());
   metadata.mockResolvedValue({ sources: [] });
@@ -138,6 +169,8 @@ it.each([
     const reads: string[] = [];
     query.mockImplementation(async (request) => {
       reads.push(request.sql + JSON.stringify(request.params));
+      // Every published relation has this store's rows; only the model is in question.
+      if (request.name.endsWith("_coverage")) return { rows: [{ present: 1 }] };
       return { rows: request.name === "module_columns" ? allColumns : [] };
     });
     const ready = await loadModuleAvailability("store");
@@ -177,12 +210,7 @@ it("marks a miss the dictionary alone observed as unconfirmed, and a row check's
   }));
   query.mockImplementation(async (request) => {
     if (request.name === "module_columns") return { rows: allColumns };
-    return {
-      rows: [...request.sql.matchAll(/SELECT '([^']+)' AS relation/g)].map(([, relation]) => ({
-        relation,
-        has_rows: false,
-      })),
-    };
+    return { rows: [] };
   });
   const ready = await loadModuleAvailability("store");
   expect(ready.missing["/fulfillment"]).toBeTruthy();
@@ -190,6 +218,41 @@ it("marks a miss the dictionary alone observed as unconfirmed, and a row check's
   expect(ready.unconfirmed).toContain("/fulfillment#fulfillment");
   expect(ready.missing["/subscriptions"]).toBeTruthy();
   expect(ready.unconfirmed ?? []).not.toContain("/subscriptions");
+});
+
+it("checks each unobserved relation on its own, cached as an observation, so a failed check leaves only its reports unconfirmed", async () => {
+  const failing = "rpt_subscriptions_performance_daily";
+  guard.mockResolvedValue(live());
+  metadata.mockResolvedValue({ sources: [] });
+  query.mockImplementation(async (request: { name: string; sql: string }) => {
+    if (request.name === "module_columns") return { rows: allColumns };
+    if (request.name === "module_store_coverage" && request.sql.includes(table(failing)))
+      throw new WarehouseError("deadline_exceeded");
+    return { rows: [] };
+  });
+  query.mockClear();
+  const ready = await loadModuleAvailability("store");
+  const checks = query.mock.calls
+    .map(([request]) => request as { name: string; sql: string; cache?: unknown })
+    .filter((request) => request.name === "module_store_coverage");
+  expect(checks.length).toBeGreaterThan(1);
+  expect(new Set(checks.map((check) => check.sql)).size).toBe(checks.length);
+  for (const check of checks) {
+    expect(check.sql.match(/`[^`]+`/g), check.sql).toHaveLength(1);
+    expect(check.cache).toBe(CACHE_POLICY.observation);
+  }
+  const reading = appConfig.nav.flatMap((item) => [
+    ...(item.requirement?.relation === failing ? [item.href] : []),
+    ...Object.entries(item.sections ?? {}).flatMap(([key, source]) =>
+      source.relation === failing ? [item.href + "#" + key] : [],
+    ),
+  ]);
+  expect(reading.length).toBeGreaterThan(0);
+  for (const href of reading) {
+    expect(ready.unknown, href).toContain(href);
+    expect(ready.missing[href], href).toBeUndefined();
+  }
+  expect(ready.missing["/fulfillment"]).toBeTruthy();
 });
 
 it("hides data only on a confirmed miss", async () => {
@@ -228,7 +291,7 @@ it("distinguishes store coverage from open orders before the dictionary observes
     if (request.name === "module_columns") return { rows: columns };
     expect(request.sql).toContain("WHERE sm_store_id = @store_id");
     expect(request.sql).not.toContain("WHERE order_fulfillment_status");
-    return { rows: [{ relation: report.relation, has_rows: request.params[0].value === "fulfilled-store" }] };
+    return { rows: request.params[0].value === "fulfilled-store" ? [{ present: 1 }] : [] };
   });
   expect((await loadModuleAvailability("fulfilled-store")).missing["/fulfillment"]).toBeUndefined();
   const noFeed = await loadModuleAvailability("no-feed");
@@ -262,8 +325,10 @@ it("checks every data-backed report for the authorized store and keeps a covered
     if (request.name === "module_columns") return { rows: allColumns };
     if (request.name === "module_store_coverage") return { rows: [] };
     expect(request.name).toBe("module_portfolio_coverage");
+    // A roster-wide answer is almost always yes: cached, it costs the navigation nothing while it refreshes.
+    expect(request.cache).toBe(CACHE_POLICY.observation);
     expect(JSON.parse(request.params[0].value)).toEqual(["full", "empty"]);
-    return { rows: [{ has_rows: true }] };
+    return { rows: [{ present: 1 }] };
   });
   expect((await loadModuleAvailability("full")).missing).toEqual({});
   const empty = await loadModuleAvailability("empty");
@@ -276,7 +341,7 @@ it("checks every data-backed report for the authorized store and keeps a covered
   expect(partial.missing["/subscriptions#subscriptions"]).toBeTruthy();
   expect(partial.missing["/subscriptions#subscription-list"]).toBeUndefined();
   query.mockImplementation(async (request) => ({
-    rows: request.name === "module_columns" ? allColumns : [{ has_rows: false }],
+    rows: request.name === "module_columns" ? allColumns : [],
   }));
   expect((await loadModuleAvailability("empty-portfolio")).missing["/stores"]).toBeTruthy();
 });
@@ -320,12 +385,7 @@ it("checks only the published fields of a relation a section reads without needi
   query.mockImplementation(async (request) => {
     if (request.name === "module_columns") return { rows: allColumns };
     rowChecks.push(request.sql);
-    return {
-      rows: [...request.sql.matchAll(/SELECT '([^']+)' AS relation/g)].map(([, relation]) => ({
-        relation,
-        has_rows: false,
-      })),
-    };
+    return { rows: [] };
   });
   const ready = await loadModuleAvailability("store");
   expect(ready.missing["/attribution#attribution"]).toBeUndefined();

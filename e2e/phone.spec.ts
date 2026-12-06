@@ -30,7 +30,7 @@ for (const route of ["overview", "performance"]) {
     test.skip(!appConfig.nav.some((item) => item.href === `/${route}`), "Example view removed");
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`/${route}?store=sample-store-a&from=2026-09-01&to=2026-09-07`);
-    const toggle = page.getByRole("button", { name: /^Filters:/ });
+    const toggle = page.getByRole("button", { name: /^Filters\b/ });
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     const result =
       route === "overview"
@@ -54,7 +54,8 @@ for (const route of ["overview", "performance"]) {
     const channel = page.getByRole("combobox", { name: "Sales channel", exact: true });
     await expect(channel).toBeVisible();
     await page.getByText("Choose multiple channels", { exact: true }).tap();
-    await page.getByRole("checkbox", { name: "Amazon", exact: true }).check();
+    // All starts with every valid channel checked; unchecking one drafts the rest.
+    await page.getByRole("checkbox", { name: "Amazon", exact: true }).uncheck();
     await expect(channel).toHaveValue("");
     await expect(page).toHaveURL(appliedURL);
     await expect(csv).toHaveAttribute("href", appliedCSV ?? "");

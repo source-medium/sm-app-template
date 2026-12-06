@@ -75,11 +75,72 @@ describe("BigQuery REST protocol", () => {
       location: "US",
       maximumBytesBilled: String(1024 ** 3),
       labels: { sm_app: TEST_APP_ID, sm_query: "overview_daily" },
+      jobCreationMode: "JOB_CREATION_OPTIONAL",
       parameterMode: "NAMED",
       queryParameters: [{ name: "store_id", parameterType: { type: "STRING" }, parameterValue: { value: "store-1" } }],
       formatOptions: { useInt64Timestamp: true },
     });
     expect(Number((submit?.body as { jobTimeoutMs: string }).jobTimeoutMs)).toBeGreaterThan(0);
+  });
+
+  it("reads a short-query-mode answer that created no job, without polling", async () => {
+    const { client, fake } = await clientFor({
+      submit: () => Response.json(queryResponse({ jobReference: undefined, queryId: "query_short_1" })),
+    });
+    const result = await runQuery(client, REQUEST);
+    expect(result.rows).toEqual([{ date: "2026-10-01", sessions: "12" }]);
+    expect(result.job).toBeNull();
+    expect(fake.count("submit")).toBe(1);
+    expect(fake.count("poll")).toBe(0);
+    expect(JSON.parse(logs[0] ?? "{}")).toMatchObject({ job_id: null, query_id: "query_short_1" });
+  });
+
+  it("runs a jobless answer with more pages once more with a job, then pages that job", async () => {
+    let submits = 0;
+    const { client, fake } = await clientFor({
+      submit: () => {
+        submits += 1;
+        return Response.json(
+          submits === 1
+            ? queryResponse({ jobReference: undefined, queryId: "query_short_2", pageToken: "p2" })
+            : queryResponse({ pageToken: "p2" }),
+        );
+      },
+      poll: () => Response.json(queryResponse({ rows: wireRows([["2026-10-02", "5"]]), pageToken: undefined })),
+    });
+    const result = await runQuery(client, REQUEST);
+    expect(result.rows).toEqual([
+      { date: "2026-10-01", sessions: "12" },
+      { date: "2026-10-02", sessions: "5" },
+    ]);
+    expect(fake.count("submit")).toBe(2);
+    expect(
+      fake.calls
+        .filter((call) => call.kind === "submit")
+        .map((call) => (call.body as { jobCreationMode: string }).jobCreationMode),
+    ).toEqual(["JOB_CREATION_OPTIONAL", "JOB_CREATION_REQUIRED"]);
+    expect(fake.calls.find((call) => call.kind === "poll")?.url.pathname).toBe(
+      `/bigquery/v2/projects/${JOB.projectId}/queries/${JOB.jobId}`,
+    );
+  });
+
+  it("does not rerun a jobless answer whose first page already reaches the row bound", async () => {
+    const { client, fake } = await clientFor({
+      submit: () =>
+        Response.json(queryResponse({ jobReference: undefined, queryId: "query_short_3", pageToken: "p2" })),
+    });
+    const result = await runQuery(client, { ...REQUEST, maxRows: 1, partial: true });
+    expect(result.truncated).toBe(true);
+    expect(fake.count("submit")).toBe(1);
+  });
+
+  it("reports an unfinished answer without a job as invalid instead of submitting again", async () => {
+    const { client, fake } = await clientFor({
+      submit: () => Response.json(queryResponse({ jobReference: undefined, jobComplete: false, rows: undefined })),
+    });
+    const error = await failure(runQuery(client, REQUEST));
+    expect(error.kind).toBe("response_invalid");
+    expect(fake.count("submit")).toBe(1);
   });
 
   it("uses Google's fixed token endpoint, never the URL inside the key", async () => {

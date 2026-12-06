@@ -143,7 +143,7 @@ export function CommercePage({ module, params }: { module: keyof typeof sections
         .map((key) => ({ relation: relationOf(key), scope: modules[key].heading }))}
       confirmEmpty={({ filters, timeZone, today }) =>
         Promise.all(panels.map((key) => rowsFor(key, filters, timeZone, today, worklistOf(key)))).then(
-          (results) => results.every((rows) => !rows.length),
+          (results) => results.every(({ rows }) => !rows.length),
           () => false,
         )
       }
@@ -205,7 +205,9 @@ export function CommercePage({ module, params }: { module: keyof typeof sections
                               : "min-w-0 xl:col-span-12"
                       }
                     >
-                      <SectionBoundary heading={section.heading}>
+                      {/* Keyed by the filters: Next resets a caught error only on a new pathname, not new search params.
+                          The worklist's own filters key the Suspense instead, so its controls above keep focus. */}
+                      <SectionBoundary key={JSON.stringify(filters)} heading={section.heading}>
                         {/* A worklist's filters sit in its header, outside the list's region, so an empty result can be refined. */}
                         {list && (
                           <div className="mb-3 space-y-3">
@@ -228,14 +230,14 @@ export function CommercePage({ module, params }: { module: keyof typeof sections
                           </div>
                         )}
                         <Suspense
-                          key={JSON.stringify([filters, worklistOf(key)])}
+                          key={JSON.stringify(worklistOf(key))}
                           fallback={<LoadingState variant="table" label="Loading report" />}
                         >
                           <DataRegion
                             load={() => rowsFor(key, filters, timeZone, today, worklistOf(key))}
                             missing={missingSection?.(key, section.heading)}
                             heading={list ? undefined : section.heading}
-                            isEmpty={(rows) => !rows.length}
+                            isEmpty={({ rows }) => !rows.length}
                             emptyAction={
                               filtered && clearHref ? { href: clearHref, label: "Clear filters" } : undefined
                             }
@@ -280,11 +282,12 @@ export function CommercePage({ module, params }: { module: keyof typeof sections
                             timestamp={timeZone}
                             showSampleTimestamp={key === last}
                           >
-                            {(rows) => (
+                            {({ rows, truncated }) => (
                               <CommerceVisuals section={key} rows={rows} range={filters.range} today={today}>
                                 <CommerceWorklist
                                   section={key}
                                   rows={rows}
+                                  truncated={truncated}
                                   header={!list}
                                   filtered={list !== null && filtered}
                                   skuHref={

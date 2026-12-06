@@ -1,4 +1,6 @@
 import { expect, it } from "vitest";
+import { SAMPLE_STORES } from "@/lib/sample/stores";
+import { LIST_ROWS, modules, type CommerceModule } from "./modules";
 import { sampleCommerceRows } from "./sample";
 const today = "2026-11-28";
 const filters = { storeId: "sample-store-a", range: { from: "2026-11-01", to: today } };
@@ -62,4 +64,13 @@ it("keeps the sample queues, billing totals and close-time gaps consistent acros
   const quality = sampleCommerceRows("service-quality", filters, today);
   expect(new Set([...closed.map((row) => row[2]), ...quality.map((row) => row[10])]).size).toBe(1);
   expect(quality.every((row) => row.length === 11)).toBe(true);
+});
+
+it("keeps every sample list within a list's length, so sample data is never partial", () => {
+  for (const store of SAMPLE_STORES)
+    for (const key of Object.keys(modules) as CommerceModule[])
+      if ("list" in modules[key])
+        expect(sampleCommerceRows(key, { ...filters, storeId: store.id }, today).length, key).toBeLessThanOrEqual(
+          LIST_ROWS,
+        );
 });

@@ -190,12 +190,15 @@ export function worklistSummary(section: CommerceModule) {
 export function CommerceWorklist({
   section,
   rows,
+  truncated = false,
   filtered = false,
   skuHref,
   header = true,
 }: {
   section: CommerceModule;
   rows: string[][];
+  /** The section had more rows than it lists (a `list` section, modules.ts). */
+  truncated?: boolean;
   /** The worklist's own filters narrowed these rows. */
   filtered?: boolean;
   /** The inventory drilldown: the report showing one SKU's stock at every location. */
@@ -316,7 +319,9 @@ export function CommerceWorklist({
     section === "billing-queue"
       ? billingTotals(rows)
       : [
-          matchingRecords(section, rows, filtered),
+          // A worklist that counts its matches says how many; any other list says only that it was cut short.
+          matchingRecords(section, rows, filtered) ??
+            (truncated ? `Showing the first ${formatCount(rows.length)}; the rest are not listed.` : undefined),
           shopifyUpdatesThrough(rows[0]?.[labels.indexOf("Shopify updates through (UTC)")]),
           closedWithoutCloseTime(rows[0]?.[labels.indexOf("Closed without close time")]),
         ].filter((note) => note !== undefined);
