@@ -1,9 +1,14 @@
 import { expect, it } from "vitest";
 import { SAMPLE_STORES } from "@/lib/sample/stores";
 import { LIST_ROWS, modules, type CommerceModule } from "./modules";
-import { sampleCommerceRows } from "./sample";
+import { sampleCommerceRows, sampleWorklistOptions } from "./sample";
+import { NO_VALUE, NO_WORKLIST_FILTERS, type Worklist, type WorklistFilters } from "./worklist-filters";
 const today = "2026-11-28";
 const filters = { storeId: "sample-store-a", range: { from: "2026-11-01", to: today } };
+/** A worklist's sample rows under its own filters, and the index of one of its columns by header. */
+const worklist = (key: Worklist, applied: Partial<WorklistFilters> = {}) =>
+  sampleCommerceRows(key, filters, today, { ...NO_WORKLIST_FILTERS, ...applied });
+const column = (key: Worklist, header: string) => (modules[key].headers as readonly string[]).indexOf(header);
 
 it("reconciles active subscriptions and keeps overlapping dates stable", () => {
   const days = sampleCommerceRows("subscriptions", filters, today);
@@ -73,4 +78,70 @@ it("keeps every sample list within a list's length, so sample data is never part
         expect(sampleCommerceRows(key, { ...filters, storeId: store.id }, today).length, key).toBeLessThanOrEqual(
           LIST_ROWS,
         );
+});
+
+it("narrows the sample fulfillment queue by status, waiting band and order name, as the warehouse filters do", () => {
+  const all = worklist("fulfillment");
+  const [status, waiting, order, matching] = ["Fulfillment status", "Waiting time", "Order", "Matching records"].map(
+    (header) => column("fulfillment", header),
+  ) as [number, number, number, number];
+  const partial = worklist("fulfillment", { status: "partial" });
+  expect(partial.length).toBeGreaterThan(0);
+  expect(partial.length).toBeLessThan(all.length);
+  expect(partial.every((row) => row[status] === "Partially fulfilled")).toBe(true);
+  const week = worklist("fulfillment", { age: "3-7-days" });
+  expect(week.length).toBeGreaterThan(0);
+  expect(week.every((row) => Number(row[waiting]) >= 72 && Number(row[waiting]) < 168)).toBe(true);
+  // A name matches from its start, with or without the #; every row says how many matched.
+  const first = all[0]?.[order] ?? "";
+  const typed = first.replace(/^#/, "").slice(0, 3);
+  const found = worklist("fulfillment", { search: typed });
+  expect(found.map((row) => row[order])).toContain(first);
+  expect(found.every((row) => (row[order] ?? "").replace(/^#/, "").toLowerCase().startsWith(typed.toLowerCase()))).toBe(
+    true,
+  );
+  expect(found.every((row) => row[matching] === String(found.length))).toBe(true);
+  // The sample holds no order without an age.
+  expect(worklist("fulfillment", { age: "age-unknown" })).toEqual([]);
+});
+
+it("narrows the sample ticket queue by team, priority and subject", () => {
+  const all = worklist("customer-service");
+  const [team, priority, subject] = ["Team", "Priority", "Subject"].map((header) =>
+    column("customer-service", header),
+  ) as [number, number, number];
+  const unassigned = worklist("customer-service", { team: NO_VALUE });
+  expect(unassigned.length).toBeGreaterThan(0);
+  expect(unassigned.every((row) => row[team] === "Unknown")).toBe(true);
+  const high = worklist("customer-service", { priority: "high" });
+  expect(high.length).toBeGreaterThan(0);
+  expect(high.every((row) => row[priority] === "high")).toBe(true);
+  const word = (all[0]?.[subject] ?? "").split(" ")[0] ?? "";
+  const found = worklist("customer-service", { search: word.toUpperCase() });
+  expect(found.length).toBeGreaterThan(0);
+  expect(found.every((row) => (row[subject] ?? "").toLowerCase().includes(word.toLowerCase()))).toBe(true);
+});
+
+it("narrows the sample stock to one location or one SKU's positions", () => {
+  const all = worklist("inventory");
+  const [sku, location] = ["SKU", "Location"].map((header) => column("inventory", header)) as [number, number];
+  const place = all[0]?.[location] ?? "";
+  const here = worklist("inventory", { location: place });
+  expect(here.length).toBeGreaterThan(0);
+  expect(here.every((row) => row[location] === place)).toBe(true);
+  const one = all[0]?.[sku] ?? "";
+  const drilldown = worklist("inventory", { sku: one });
+  expect(drilldown.length).toBeGreaterThan(0);
+  expect(drilldown.every((row) => row[sku] === one)).toBe(true);
+});
+
+it("counts each sample filter option as the records that filtering by it returns", () => {
+  for (const key of ["customer-service", "inventory"] as const) {
+    const options = sampleWorklistOptions(key, filters, today);
+    expect(options.length, key).toBeGreaterThan(0);
+    for (const { roster, value, records } of options) {
+      const rows = worklist(key, { [roster]: value ?? NO_VALUE });
+      expect(Number(rows[0]?.[column(key, "Matching records")]), `${key} ${roster} ${value}`).toBe(Number(records));
+    }
+  }
 });

@@ -1,4 +1,5 @@
 import { SALES_CHANNEL_PREDICATE } from "@/lib/data/channel-sql";
+import { orderSearchSql } from "@/lib/data/order-search-sql";
 /**
  * Orders, live. One bounded query per page: newest first by processed time
  * (store-local), then by order key, starting after the cursor. Filtering on
@@ -50,11 +51,7 @@ export async function queryOrders(filters: OrdersFilters): Promise<OrdersPage> {
   }
   if (filters.search) {
     params.push({ name: "search", type: "STRING", value: filters.search });
-    predicates.push(`(
-      STARTS_WITH(LOWER(order_name), LOWER(@search))
-      OR STARTS_WITH(LOWER(order_name), CONCAT('#', LOWER(@search)))
-      OR order_number = @search
-      OR order_id = @search)`);
+    predicates.push(orderSearchSql(["order_number", "order_id"]));
   }
   if (filters.cursor) {
     params.push({ name: "cursor_at", type: "DATETIME", value: filters.cursor.processedLocal });

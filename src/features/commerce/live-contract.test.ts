@@ -135,3 +135,28 @@ it("binds worklist filters as parameters and scopes the roster reads to the stor
     expect(query.queryParameters.map((param) => param.name)).toEqual(["store_id"]);
   }
 });
+
+it("serves a repeat view's filter lists from the query cache and reads the records themselves every time", async () => {
+  const fake = await goLive({ submit: () => rowsResponse([], []) });
+  const filters = { storeId: "a", range: { from: "2026-10-01", to: "2026-10-28" } };
+  resetQueryCache();
+  setQueryCacheEnabled(true);
+  try {
+    for (const list of ["customer-service", "inventory"] as const) {
+      const before = fake.submitted().length;
+      await getWorklistOptions(list, filters, filters.range.to);
+      await getWorklistOptions(list, filters, filters.range.to);
+      const options = fake.submitted().slice(before);
+      expect(options, list).toHaveLength(1);
+      // A cached answer is kept by its store, not by the day, so nothing in it may count back from today.
+      expect(options[0]?.query, list).not.toMatch(/CURRENT_(DATE|TIMESTAMP)/);
+      // A filter click re-reads only the list: records are never stored.
+      await getCommerceRows(list, filters, "America/New_York", filters.range.to);
+      await getCommerceRows(list, filters, "America/New_York", filters.range.to);
+      expect(fake.submitted().slice(before), list).toHaveLength(3);
+    }
+  } finally {
+    setQueryCacheEnabled(false);
+    resetQueryCache();
+  }
+});

@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import { expect, it } from "vitest";
-import { CommerceWorklist } from "./worklist";
+import { CommerceWorklist, matchingRecords } from "./worklist";
 
 const header = (name: string) => screen.queryByRole("columnheader", { name: new RegExp("^" + name) });
 
@@ -151,4 +151,29 @@ it("states the exact total when the worklist counts its matches, instead of sayi
   render(<CommerceWorklist section="customer-service" rows={[ticket]} filtered truncated />);
   expect(screen.getByText("Showing the oldest 1 of 240 matching open tickets.")).toBeVisible();
   expect(screen.queryByText(/the rest are not listed/)).toBeNull();
+});
+
+it("words the match count by whether the list is filtered, and says nothing when every record is listed", () => {
+  const ticket = (matching: string) => [
+    "11",
+    "Refund for order",
+    "open",
+    "30",
+    "high",
+    "Unknown",
+    "email",
+    "Alex Rivera",
+    matching,
+    "https://acme.gorgias.com/app/ticket/11",
+  ];
+  expect(matchingRecords("customer-service", [ticket("240")], false)).toBe("Showing the oldest 1 of 240 open tickets.");
+  expect(matchingRecords("customer-service", [ticket("240")], true)).toBe(
+    "Showing the oldest 1 of 240 matching open tickets.",
+  );
+  expect(matchingRecords("customer-service", [ticket("1")], false)).toBeUndefined();
+  expect(matchingRecords("customer-service", [ticket("1")], true)).toBe("1 matching open ticket.");
+  // No rows, a count that is not a number and a section that does not count its matches say nothing.
+  expect(matchingRecords("customer-service", [], true)).toBeUndefined();
+  expect(matchingRecords("customer-service", [ticket("many")], true)).toBeUndefined();
+  expect(matchingRecords("billing-queue", [ticket("240")], true)).toBeUndefined();
 });

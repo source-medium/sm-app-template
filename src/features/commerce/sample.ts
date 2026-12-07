@@ -2,7 +2,7 @@ import { addDays, datesInRange, type ReportFilters } from "@/lib/filters";
 import { sampleOrderRowsForDay } from "@/lib/sample/orders";
 import { randomInt, seededRandom } from "@/lib/sample/random";
 import { sampleHasSource, SAMPLE_STORE_SCALE } from "@/lib/sample/stores";
-import { modules, type CommerceModule } from "./modules";
+import { LIST_ROWS, modules, type CommerceModule } from "./modules";
 import {
   AGE_BANDS,
   AGE_UNKNOWN,
@@ -157,9 +157,9 @@ function sampleWorklist(worklist: Worklist, rows: string[][], filters: WorklistF
   });
 }
 
-/** The first 100 matching records, each with the match count and, for a queue, its source link (none in samples). */
+/** The first list's length of matching records, each with the match count and, for a queue, its source link (none in samples). */
 function worklistPage(rows: string[][], link: boolean) {
-  return rows.slice(0, 100).map((row) => [...row, String(rows.length), ...(link ? ["Unknown"] : [])]);
+  return rows.slice(0, LIST_ROWS).map((row) => [...row, String(rows.length), ...(link ? ["Unknown"] : [])]);
 }
 
 /** The sample's team, channel, priority and location values, as queryWorklistOptions counts them. */

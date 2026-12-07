@@ -4,6 +4,7 @@ import { appConfig } from "@/app.config";
 import { requireViewer } from "@/lib/auth/require-viewer";
 import { sampleHasSource, SAMPLE_STORES } from "@/lib/sample/stores";
 import { dictionaryIdentity } from "./catalog.server";
+import { METADATA_WAIT_MS } from "./evidence";
 import { CACHE_POLICY } from "./query-cache";
 import { loadReportMetadata } from "./report-metadata.server";
 import { loadStores } from "./stores.server";
@@ -197,7 +198,7 @@ export const loadModuleAvailability = cache(async (storeId: string, href?: strin
     Promise.all(
       Array.from({ length: Math.ceil(resolvedRelations.length / 12) }, (_, index) =>
         // Readiness gates navigation on every report page, so it never waits the warehouse's full deadline.
-        loadReportMetadata(storeId, resolvedRelations.slice(index * 12, index * 12 + 12), { waitMs: 2500 }),
+        loadReportMetadata(storeId, resolvedRelations.slice(index * 12, index * 12 + 12), { waitMs: METADATA_WAIT_MS }),
       ),
     ),
     Promise.all(
@@ -221,7 +222,7 @@ export const loadModuleAvailability = cache(async (storeId: string, href?: strin
                 { name: "fields", type: "STRING", value: fieldNames },
               ],
             },
-            { signal: AbortSignal.timeout(2500) },
+            { signal: AbortSignal.timeout(METADATA_WAIT_MS) },
           )
           .then(
             (result) => [dataset, result.rows] as const,
@@ -271,7 +272,7 @@ export const loadModuleAvailability = cache(async (storeId: string, href?: strin
             sql: `SELECT 1 AS present FROM ${tableOf(report.relation)} WHERE sm_store_id IN UNNEST(JSON_VALUE_ARRAY(@store_ids)) LIMIT 1`,
             params: [{ name: "store_ids", type: "STRING", value: JSON.stringify(stores.map((s) => s.id)) }],
           },
-          { signal: AbortSignal.timeout(2500) },
+          { signal: AbortSignal.timeout(METADATA_WAIT_MS) },
         );
         if (!checked.rows.length) markMissing(report, emptyReason(report));
       } catch (error) {
@@ -301,7 +302,7 @@ export const loadModuleAvailability = cache(async (storeId: string, href?: strin
                   sql: `SELECT 1 AS present FROM ${tableOf(relation)} WHERE sm_store_id = @store_id LIMIT 1`,
                   params: [{ name: "store_id", type: "STRING", value: storeId }],
                 },
-                { signal: AbortSignal.timeout(2500) },
+                { signal: AbortSignal.timeout(METADATA_WAIT_MS) },
               )
               .then(
                 (checked) => checked.rows.length > 0,

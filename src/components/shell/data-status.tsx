@@ -1,13 +1,11 @@
 import { loadReportMetadata } from "@/lib/data/report-metadata.server";
 import { metricCompatibility, type MetricBinding } from "@/lib/metric-binding";
 import type { ReportSource } from "@/lib/report-data";
-import type { SourceEvidence } from "@/lib/data/evidence";
+import { METADATA_WAIT_MS, type SourceEvidence } from "@/lib/data/evidence";
 import { formatDate } from "@/lib/format";
 import { Disclosure } from "@/components/ui/disclosure";
 
 const frame = "text-sm text-muted-foreground";
-/** How long the status line waits for metadata before it reports it unknown. */
-const STATUS_WAIT_MS = 2500;
 
 export function PendingDataStatus() {
   return (
@@ -47,7 +45,7 @@ export async function DataStatus({
     storeId,
     sources.map((source) => source.relation),
     // A status line beside report data never waits the warehouse's full deadline.
-    { waitMs: STATUS_WAIT_MS },
+    { waitMs: METADATA_WAIT_MS },
   );
   if (data.mode === "sample") return null;
   const findings = bindings.flatMap((binding) =>

@@ -1,5 +1,6 @@
 import { assert, beforeEach, expect, it, vi } from "vitest";
 import { appConfig } from "@/app.config";
+import { METADATA_WAIT_MS } from "./evidence";
 import { CACHE_POLICY } from "./query-cache";
 import { WarehouseError } from "./warehouse-error";
 import { confirmedMiss, loadModuleAvailability } from "./module-readiness.server";
@@ -79,7 +80,7 @@ it("never waits the warehouse's full deadline for metadata: every metadata read 
   metadata.mockResolvedValue({ sources: [] });
   await loadModuleAvailability("connected");
   expect(metadata).toHaveBeenCalled();
-  for (const [, , options] of metadata.mock.calls) expect(options).toEqual({ waitMs: 2500 });
+  for (const [, , options] of metadata.mock.calls) expect(options).toEqual({ waitMs: METADATA_WAIT_MS });
 });
 it("a report asks for itself alone: the same answer for it, and none of another report's reads", async () => {
   // Org-wide, so the navigation includes the all-stores portfolio report; no dictionary evidence, so every
