@@ -1,5 +1,11 @@
 /** Metadata observations are not pipeline completion or business-result evidence. */
 export type Availability = "accessible" | "missing" | "denied" | "incompatible" | "unknown";
+/**
+ * How long a view that only annotates or gates report data waits for evidence about it before it
+ * reports the sources unknown: the status line's `loadReportMetadata` `waitMs` and every readiness
+ * check. A page whose content is the evidence (Templates, Explore) does not use it and waits for the answer.
+ */
+export const METADATA_WAIT_MS = 2500;
 export type DictionaryObservation = {
   dataset: string;
   relation: string;

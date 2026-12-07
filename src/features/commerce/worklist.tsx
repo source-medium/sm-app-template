@@ -119,11 +119,15 @@ const summaryColumns = new Set([
   "Shopify updates through (UTC)",
   "Matching records",
 ]);
-/** A record's page in its source system, linked from the column that names the record. */
-const recordLinks: Partial<Record<CommerceModule, { column: string; opens: string }>> = {
+type HeaderOf<K extends CommerceModule> = (typeof modules)[K]["headers"][number];
+/**
+ * A record's page in its source system, linked from the column that names the record. A header
+ * renamed in modules.ts stops compiling here rather than silently dropping the links.
+ */
+const recordLinks = {
   fulfillment: { column: "Shopify admin link", opens: "Order" },
   "customer-service": { column: "Help desk link", opens: "Ticket" },
-};
+} as const satisfies { [K in "fulfillment" | "customer-service"]: { column: HeaderOf<K>; opens: HeaderOf<K> } };
 const matchingNouns: Partial<Record<CommerceModule, [one: string, many: string, first: string]>> = {
   fulfillment: ["open order", "open orders", "oldest"],
   "customer-service": ["open ticket", "open tickets", "oldest"],
@@ -182,9 +186,11 @@ function billingTotals(rows: string[][]) {
     return [parts.join(" · ")];
   });
 }
+/** A section's description by sentence: what it shows first, then how it is measured. */
+const sentences = (section: CommerceModule) => (descriptions[section] ?? "").split(/(?<=\.) /);
 /** A section's one-sentence summary, the first sentence of its description. */
 export function worklistSummary(section: CommerceModule) {
-  return (descriptions[section] ?? "").split(/(?<=\.) /)[0] ?? "";
+  return sentences(section)[0] ?? "";
 }
 
 export function CommerceWorklist({
@@ -208,8 +214,8 @@ export function CommerceWorklist({
 }) {
   const { heading, headers } = modules[section];
   const labels: readonly string[] = headers;
-  const [summary, ...method] = (descriptions[section] ?? "").split(/(?<=\.) /);
-  const link = recordLinks[section];
+  const [summary, ...method] = sentences(section);
+  const link = section === "fulfillment" || section === "customer-service" ? recordLinks[section] : undefined;
   const columns: DataTableColumn[] = headers.map((header) => ({
     key: header,
     header,

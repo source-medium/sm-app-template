@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { DataStatus } from "@/components/shell/data-status";
-import type { SourceEvidence } from "@/lib/data/evidence";
+import { METADATA_WAIT_MS, type SourceEvidence } from "@/lib/data/evidence";
 
 const load = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/data/report-metadata.server", () => ({ loadReportMetadata: load }));
@@ -39,6 +39,12 @@ it("shows nothing on sample data, where the mode chip and footer already say wha
   load.mockResolvedValue({ mode: "sample" });
   const { container } = await status();
   expect(container).toBeEmptyDOMElement();
+});
+
+it("asks for its metadata under the status wait, never the warehouse's full deadline", async () => {
+  load.mockResolvedValue(live([source("orders")]));
+  await status();
+  expect(load).toHaveBeenCalledWith("a", ["orders"], { waitMs: METADATA_WAIT_MS });
 });
 
 it("names one published date when every source agrees, and keeps table names behind the line", async () => {

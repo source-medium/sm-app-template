@@ -1,6 +1,7 @@
 import "server-only";
 import { requireViewer } from "@/lib/auth/require-viewer";
 import { experimentalDataset } from "@/lib/data/catalog.server";
+import { orderSearchSql } from "@/lib/data/order-search-sql";
 import { CACHE_POLICY } from "@/lib/data/query-cache";
 import { WarehouseError } from "@/lib/data/warehouse-error";
 import { rangeLength, type ReportFilters } from "@/lib/filters";
@@ -93,10 +94,8 @@ function worklistWhere(worklist: Worklist, filters: WorklistFilters) {
         clauses.push("age_hours < @age_below");
       }
     }
-    // As the Orders search reads a name: its start, with or without the leading #, or the exact number.
-    if (search !== null)
-      clauses.push(`(STARTS_WITH(LOWER(order_name), LOWER(@search))
-   OR STARTS_WITH(LOWER(order_name), CONCAT('#', LOWER(@search))) OR order_id = @search)`);
+    // The Orders search, over the columns this relation has (it carries no separate order number).
+    if (search !== null) clauses.push(orderSearchSql(["order_id"]));
   } else if (worklist === "customer-service") {
     clauses.push(
       ...valueClause("ticket_priority", "priority", filters.priority, params),
@@ -430,6 +429,8 @@ QUALIFY ROW_NUMBER() OVER (PARTITION BY roster ORDER BY records DESC, option_val
 ORDER BY roster, records DESC, option_value`,
     params: [{ name: "store_id", type: "STRING", value: filters.storeId }],
     maxRows: 400,
+    // Counts per value, never records, and no time in the SQL: a filter click re-reads only the list.
+    cache: CACHE_POLICY.aggregate,
   });
   return result.rows.map((row) => ({
     roster: String(row.roster) as WorklistRoster,

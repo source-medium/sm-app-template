@@ -510,6 +510,7 @@ export const appConfig = {
             "ticket_communication_channel",
             "ticket_assignee_full_name",
             "is_ticket_spam",
+            // Required although only a link: see order_admin_url under Fulfillment.
             "ticket_url",
           ],
         },
@@ -572,6 +573,8 @@ export const appConfig = {
             "order_fulfillment_status",
             "fulfillable_quantity",
             "orders_synced_at",
+            // Required although only a link: the worklist SQL selects it by name, so a warehouse without it
+            // is reported as missing this field here, not as a failed query.
             "order_admin_url",
           ],
           emptyReason:
