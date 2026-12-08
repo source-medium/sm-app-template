@@ -317,6 +317,8 @@ const CHANNEL_NAMES: Record<string, string> = {
   retail: "Retail",
   wholesale: "Wholesale",
   tiktok_shop: "TikTok Shop",
+  "walmart.com": "Walmart.com",
+  "target.com": "Target.com",
   amazon_via_shopify: "Amazon via Shopify",
   tiktok_shop_via_shopify: "TikTok Shop via Shopify",
   mirakl: "Mirakl",

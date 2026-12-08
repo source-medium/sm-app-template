@@ -14,6 +14,8 @@ it("counts summary order measures on the catalog's valid sales channels and spen
     expect(published(name)?.has_filter).toBe(false);
   expect(summaryMeasure("order_count")).toBe(`IF(${VALID_SALES_CHANNEL_SQL}, order_count, 0)`);
   expect(isValidSalesChannel("tiktok_shop")).toBe(true);
+  expect(isValidSalesChannel("walmart.com")).toBe(true);
+  expect(isValidSalesChannel("target.com")).toBe(true);
   expect(isValidSalesChannel("tiktok_shop_via_shopify")).toBe(false);
   expect(isValidSalesChannel(null)).toBe(false);
 });
@@ -84,6 +86,8 @@ it("names a channel scope by its actual channels, without printing its URL encod
   expect(salesChannelLabel('["online_dtc","amazon"]')).toBe("Amazon, Online DTC");
   // A documented key reads in words; a store's own channel, a name or a marker stays as published, never guessed.
   expect(channelName("tiktok_shop")).toBe("TikTok Shop");
+  expect(channelName("walmart.com")).toBe("Walmart.com");
+  expect(channelName("target.com")).toBe("Target.com");
   expect(channelName("partners_/_affiliates")).toBe("Partners and affiliates");
   expect(channelName("b2b_portal")).toBe("b2b_portal");
   expect(channelName("Wholesale EU")).toBe("Wholesale EU");

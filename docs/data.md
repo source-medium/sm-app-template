@@ -44,8 +44,9 @@ platform-reported revenue ÷ spend. Overview implements the catalog's Executive 
 (`order_net_revenue_summary`, `order_count_summary`, `total_ad_spend_summary`). The relation
 publishes a row for every `sm_channel`, including `draft_orders`, `exchanged`, `excluded` and
 `*_via_shopify` rows. Those are not sales, and `*_via_shopify` repeats orders already counted in
-their direct channel, so the catalog's order count and net revenue filter to the five channels
-SourceMedium counts as valid (`online_dtc`, `amazon`, `retail`, `wholesale`, `tiktok_shop`).
+their direct channel, so the catalog's order count and net revenue filter to the seven channels
+SourceMedium counts as valid (`online_dtc`, `amazon`, `retail`, `wholesale`, `tiktok_shop`,
+`walmart.com`, `target.com`).
 Ad spend and sessions are not order validity and count every row, so MER divides valid revenue
 by all spend. The summary reports apply the same rule to every order measure through
 `summaryMeasure()` in `src/lib/data/channel-sql.ts`, using the explicit column classification in
