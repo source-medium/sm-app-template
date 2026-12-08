@@ -137,7 +137,7 @@ A viewer should see the numbers before anything else. When you add or change a r
 - Dates are each store's calendar dates in its SourceMedium time zone. Take
   today and times from `ReportContext.today` and `timeZone` (or `resolveReportStore()`), never
   the server clock's date or UTC.
-- Show "Loaded at" (with the origin time of any cached result) and "Data freshness unknown"; never claim freshness from `MAX(date)`.
+- Show "Loaded at" (with the origin time of any cached data result) and "Data freshness unknown"; never claim freshness from `MAX(date)`.
 
 ## UI
 

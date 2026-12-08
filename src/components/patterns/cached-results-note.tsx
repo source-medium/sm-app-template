@@ -21,7 +21,11 @@ export function CachedFrom({ at, timeZone }: { at: string; timeZone: string }) {
  */
 export async function CachedResultsNote({ timeZone }: { timeZone: string }) {
   const access = await requireViewer();
-  const queriedAt = access.mode === "live" ? access.request.provenance.oldestQueriedAt : null;
+  const provenance = access.mode === "live" ? access.request.provenance : null;
+  // A missing-data state may rest on cached configuration (columns, definitions) as well as data.
+  const queriedAt = [provenance?.oldestQueriedAt, provenance?.oldestConfigurationQueriedAt]
+    .filter((at): at is string => Boolean(at))
+    .sort()[0];
   if (!queriedAt) return null;
   return (
     <p className="mt-2 text-xs text-muted-foreground">

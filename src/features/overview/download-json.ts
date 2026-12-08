@@ -57,7 +57,7 @@ export async function GET(request: Request): Promise<Response> {
           query: {
             startedAt,
             queriedAt,
-            // Set when the query cache served any result in this request: the oldest one's origin time.
+            // Set when the query cache served any data result in this request: the oldest one's origin time.
             cachedResultsQueriedAt: access.request.provenance.oldestQueriedAt,
             immutableSnapshot: false,
           },

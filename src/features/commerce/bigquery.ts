@@ -107,7 +107,8 @@ function worklistWhere(worklist: Worklist, filters: WorklistFilters) {
     clauses.push(...valueClause("inventory_location_name", "location", filters.location, params));
     if (filters.sku !== null) {
       params.push({ name: "sku", type: "STRING", value: filters.sku });
-      clauses.push("sku = @sku");
+      // The link's value arrives trimmed (worklist-filters.ts), so a SKU stored with spaces around it must match too.
+      clauses.push("TRIM(sku) = @sku");
     }
     if (search !== null)
       clauses.push(`(STRPOS(LOWER(sku), LOWER(@search)) > 0 OR STRPOS(LOWER(product_title), LOWER(@search)) > 0
@@ -429,7 +430,8 @@ QUALIFY ROW_NUMBER() OVER (PARTITION BY roster ORDER BY records DESC, option_val
 ORDER BY roster, records DESC, option_value`,
     params: [{ name: "store_id", type: "STRING", value: filters.storeId }],
     maxRows: 400,
-    // Counts per value, never records, and no time in the SQL: a filter click re-reads only the list.
+    // Counts per value, never records, and no time in the SQL, so a filter click reuses them.
+    // The page's other uncached sections still re-read.
     cache: CACHE_POLICY.aggregate,
   });
   return result.rows.map((row) => ({

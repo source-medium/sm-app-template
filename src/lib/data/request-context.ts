@@ -10,8 +10,10 @@
 import { supportRequestId } from "./warehouse-error";
 
 export type CacheProvenance = {
-  /** Origin completion time of the oldest cached result served in this request, or null. */
+  /** Origin completion time of the oldest cached data result served in this request, or null. */
   oldestQueriedAt: string | null;
+  /** The same for configuration (the store list, columns, definitions), once the cache served any. */
+  oldestConfigurationQueriedAt?: string;
   servedFromCache: number;
 };
 
@@ -32,9 +34,13 @@ export function newRequestContext(gatewayRequestId?: string | null): RequestCont
   };
 }
 
-/** Records that a cached result was served, keeping the oldest origin time. */
-export function recordCachedResult(context: RequestContext, queriedAt: string): void {
-  context.provenance.servedFromCache += 1;
-  if (context.provenance.oldestQueriedAt === null || queriedAt < context.provenance.oldestQueriedAt)
-    context.provenance.oldestQueriedAt = queriedAt;
+/** Records that a cached result was served, keeping the oldest origin time of data and of configuration. */
+export function recordCachedResult(context: RequestContext, queriedAt: string, configuration: boolean): void {
+  const provenance = context.provenance;
+  provenance.servedFromCache += 1;
+  if (configuration) {
+    if (!provenance.oldestConfigurationQueriedAt || queriedAt < provenance.oldestConfigurationQueriedAt)
+      provenance.oldestConfigurationQueriedAt = queriedAt;
+  } else if (provenance.oldestQueriedAt === null || queriedAt < provenance.oldestQueriedAt)
+    provenance.oldestQueriedAt = queriedAt;
 }
