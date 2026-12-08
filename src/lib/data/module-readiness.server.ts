@@ -13,14 +13,15 @@ import { WarehouseError } from "./warehouse-error";
 /**
  * Keys are a report's href, or `href#section`. Navigation and the template
  * gallery read `missing` as is. A report hides data only on a confirmed miss:
- * a key in `unconfirmed` rests on the data dictionary's observation alone,
- * which can trail a delivery, so the report's own queries decide.
+ * a key in `unconfirmed` rests on an observation that can trail a delivery (the
+ * data dictionary's, or a cached row check served past its fresh age), so the
+ * report's own queries decide.
  */
 export type ModuleAvailability = {
   missing: Record<string, string>;
   unknown: string[];
   missingSources?: Record<string, string>;
-  /** Missing only because the dictionary observed no rows for this store. */
+  /** Missing only because the dictionary, or a stale cached row check, observed no rows for this store. */
   unconfirmed?: string[];
   /** The relation is not published, or lacks a required field, so no query against it can succeed. */
   absent?: string[];
@@ -52,8 +53,8 @@ const tableName = (relation: string) => relation.split(".").at(-1) ?? relation;
 
 /**
  * The reason `href` shows its missing-data state in place of its data, or null to render it.
- * A miss the warehouse proved stands; one the dictionary alone observed stands only when the
- * caller's own queries also came back empty.
+ * A miss the warehouse proved stands; one only the dictionary or a stale cached check observed
+ * stands only when the caller's own queries also came back empty.
  */
 export async function confirmedMiss(
   ready: ModuleAvailability,
@@ -113,7 +114,7 @@ export const loadModuleAvailability = cache(async (storeId: string, href?: strin
   const relations = [...new Set(requirements.map((r) => r.relation))];
   const missing = new Map<string, string>();
   const unknown: string[] = [];
-  /** Misses proven by the warehouse itself (or the sample's own feeds), not only by the dictionary. */
+  /** Misses the warehouse itself (or the sample's own feeds) proved, not the dictionary or a stale cached answer alone. */
   const confirmed = new Set<string>();
   const absent = new Set<string>();
   const missingSources: Record<string, string> = {};
@@ -274,7 +275,8 @@ export const loadModuleAvailability = cache(async (storeId: string, href?: strin
           },
           { signal: AbortSignal.timeout(METADATA_WAIT_MS) },
         );
-        if (!checked.rows.length) markMissing(report, emptyReason(report));
+        // A stale answer can predate the roster's first delivery, so it proves nothing on its own.
+        if (!checked.rows.length) markMissing(report, emptyReason(report), !checked.stale);
       } catch (error) {
         if (!(error instanceof WarehouseError)) throw error;
         unknown.push(report.href);
@@ -288,7 +290,7 @@ export const loadModuleAvailability = cache(async (storeId: string, href?: strin
   }
   // One check per relation, so a slow or failing relation leaves only its own reports unconfirmed, and
   // reports that share a relation share its cached answer.
-  const present = new Map(
+  const coverage = new Map(
     await Promise.all(
       [...unobserved.keys()].map(
         async (relation) =>
@@ -304,24 +306,22 @@ export const loadModuleAvailability = cache(async (storeId: string, href?: strin
                 },
                 { signal: AbortSignal.timeout(METADATA_WAIT_MS) },
               )
-              .then(
-                (checked) => checked.rows.length > 0,
-                (error) => {
-                  if (!(error instanceof WarehouseError)) throw error;
-                  return undefined;
-                },
-              ),
+              .catch((error) => {
+                if (!(error instanceof WarehouseError)) throw error;
+                return undefined;
+              }),
           ] as const,
       ),
     ),
   );
   for (const [relation, hrefs] of unobserved) {
-    const hasRows = present.get(relation);
+    const checked = coverage.get(relation);
     for (const href of hrefs) {
-      if (hasRows === false) {
+      if (checked && !checked.rows.length) {
         const report = resolved.find((r) => r.href === href && r.relation === relation);
-        if (report) markMissing(report, emptyReason(report));
-      } else if (hasRows === undefined) unknown.push(href);
+        // A stale answer can predate the store's first delivery, so the report's own queries decide.
+        if (report) markMissing(report, emptyReason(report), !checked.stale);
+      } else if (!checked) unknown.push(href);
     }
   }
   return availability();

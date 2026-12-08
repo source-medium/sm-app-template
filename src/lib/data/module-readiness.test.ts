@@ -229,6 +229,30 @@ it("marks a miss the dictionary alone observed as unconfirmed, and a row check's
   expect(ready.unconfirmed ?? []).not.toContain("/subscriptions");
 });
 
+it("leaves a row check's miss unconfirmed while the cache serves it stale, so the report's own queries decide", async () => {
+  // Org-wide, with no dictionary evidence: every report falls to a row check, the portfolio's included, and the
+  // cache answers each one empty, as it stored them before the store's first delivery.
+  guard.mockResolvedValue(live(null));
+  metadata.mockResolvedValue({ sources: [] });
+  let stale = true;
+  query.mockImplementation(async (request: { name: string }) =>
+    request.name === "module_columns"
+      ? { rows: allColumns }
+      : { rows: [], servedFrom: "app-cache", ...(stale ? { stale: true } : {}) },
+  );
+  const cached = await loadModuleAvailability("store");
+  for (const href of ["/overview", "/stores"]) {
+    expect(cached.missing[href], href).toBeTruthy();
+    expect(cached.unconfirmed, href).toContain(href);
+  }
+  expect(await confirmedMiss(cached, "/overview")).toBeNull();
+  expect(await confirmedMiss(cached, "/overview", async () => true)).toBe(cached.missing["/overview"]);
+  // Within its fresh age the same empty answer is the warehouse's own.
+  stale = false;
+  const fresh = await loadModuleAvailability("store");
+  for (const href of ["/overview", "/stores"]) expect(fresh.unconfirmed ?? [], href).not.toContain(href);
+});
+
 it("checks each unobserved relation on its own, cached as an observation, so a failed check leaves only its reports unconfirmed", async () => {
   const failing = "rpt_subscriptions_performance_daily";
   guard.mockResolvedValue(live());

@@ -240,7 +240,9 @@ it("serves a fresh entry as is, a stale one while one background run replaces it
   // Fresh: as is, no job.
   vi.setSystemTime(new Date("2026-10-24T12:04:59Z"));
   nextViewerRequest();
-  expect((await (await warehouse()).query(aggregate())).servedFrom).toBe("app-cache");
+  const hit = await (await warehouse()).query(aggregate());
+  expect(hit.servedFrom).toBe("app-cache");
+  expect(hit.stale).toBeUndefined();
   expect(submits()).toBe(1);
   // Stale: served at once with its own queriedAt, and one background run replaces it,
   // however many requests read it meanwhile.
@@ -249,7 +251,12 @@ it("serves a fresh entry as is, a stale one while one background run replaces it
   nextViewerRequest();
   const access = await requireViewer({ live: true });
   const [stale, again] = await Promise.all([access.warehouse.query(aggregate()), access.warehouse.query(aggregate())]);
-  expect(stale).toMatchObject({ servedFrom: "app-cache", queriedAt: first.queriedAt, rows: [{ total: "1" }] });
+  expect(stale).toMatchObject({
+    servedFrom: "app-cache",
+    stale: true,
+    queriedAt: first.queriedAt,
+    rows: [{ total: "1" }],
+  });
   // The second read may already find the replacement, which is fine; neither waits for a job.
   expect(again.servedFrom).toBe("app-cache");
   expect(access.request.provenance.oldestQueriedAt).toBe(first.queriedAt);
