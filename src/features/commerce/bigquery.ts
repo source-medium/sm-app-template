@@ -107,9 +107,9 @@ function worklistWhere(worklist: Worklist, filters: WorklistFilters) {
     clauses.push(...valueClause("inventory_location_name", "location", filters.location, params));
     if (filters.sku !== null) {
       params.push({ name: "sku", type: "STRING", value: filters.sku });
-      // The warehouse stores SKUs trimmed and lowercased, and the link's value arrives trimmed
-      // (worklist-filters.ts), so a SKU typed as the store shows it matches too.
-      clauses.push("sku = LOWER(@sku)");
+      // Production stores SKUs trimmed and lowercased, and legacy or demo copies can keep
+      // raw store casing, so normalize both sides.
+      clauses.push("LOWER(TRIM(sku)) = LOWER(TRIM(@sku))");
     }
     if (search !== null)
       clauses.push(`(STRPOS(LOWER(sku), LOWER(@search)) > 0 OR STRPOS(LOWER(product_title), LOWER(@search)) > 0

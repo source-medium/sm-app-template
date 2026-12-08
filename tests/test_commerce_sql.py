@@ -463,20 +463,23 @@ class CommerceSql(unittest.TestCase):
         position = dict(source_system="shopify", inventory_location_type="warehouse", is_inventory_default_total_eligible=True,
                         is_inventory_quantity_eligible=True, product_title="Everyday Tote")
         self.insert("obt_inventory_positions", [
-            # The warehouse stores SKUs trimmed and lowercased; a link edited to the SKU as the store shows it still finds them.
+            # Production stores SKUs trimmed and lowercased; legacy or demo tables can keep store casing and padding.
             dict(position, sm_inventory_position_key="1", sku="sku-1", inventory_location_name=None,
                  inventory_quantity_available=3, inventory_quantity_on_hand=5, inventory_quantity_committed=2),
             dict(position, sm_inventory_position_key="2", sku="sku-1", inventory_location_name="Austin",
                  inventory_quantity_available=0),
-            dict(position, sm_inventory_position_key="3", sku="sku-2", inventory_location_name=None,
+            dict(position, sm_inventory_position_key="3", sku=" F0C ", inventory_location_name=None,
                  inventory_quantity_available=1),
         ])
         rows = self.query("inventory")
-        self.assertEqual([(r["sku"], r["matching_records"]) for r in rows], [("sku-1", 3), ("sku-2", 3), ("sku-1", 3)])
-        for sku in ("sku-1", "SKU-1"):
+        self.assertEqual([(r["sku"], r["matching_records"]) for r in rows], [("sku-1", 3), (" F0C ", 3), ("sku-1", 3)])
+        for sku in ("sku-1", "SKU-1", " sku-1 "):
             matched = self.query("inventory|filtered", sku=sku, search="tote")
             self.assertEqual([(r["inventory_quantity_available"], r["inventory_quantity_on_hand"],
                                r["inventory_quantity_committed"]) for r in matched], [(3, 5, 2)])
+        for sku in ("f0c", "F0C", " F0C "):
+            matched = self.query("inventory|filtered", sku=sku, search="tote")
+            self.assertEqual([(r["sku"], r["inventory_quantity_available"]) for r in matched], [(" F0C ", 1)])
         options = {(r["roster"], r["option_value"]): r["records"] for r in self.query("inventory|options")}
         self.assertEqual(options, {("location", None): 2, ("location", "Austin"): 1})
 

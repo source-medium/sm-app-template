@@ -149,9 +149,10 @@ function sampleWorklist(worklist: Worklist, rows: string[][], filters: WorklistF
         matches(row[6], filters.channel) &&
         (search === null || row[0] === filters.search || (row[1] ?? "").toLowerCase().includes(search))
       );
+    const sku = filters.sku?.trim().toLowerCase() ?? null;
     return (
       matches(row[2], filters.location) &&
-      (filters.sku === null || row[0]?.trim() === filters.sku) &&
+      (sku === null || (row[0]?.trim().toLowerCase() ?? "") === sku) &&
       (search === null || [row[0], row[1]].some((text) => (text ?? "").toLowerCase().includes(search)))
     );
   });
