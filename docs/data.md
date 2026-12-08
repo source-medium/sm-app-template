@@ -288,8 +288,9 @@ Existing `app.config.ts` customizations remain explicit overrides: a store's
 which otherwise defaults to the metadata code. A null per-store override leaves
 that store unlabeled. Neither metadata nor an override performs FX conversion.
 Synthetic sample amounts stay in USD. A store's currency is reused with its
-time zone for up to an hour ([speed and cost](#speed-and-cost)); Refresh data
-rereads both.
+time zone for an hour at a time ([speed and cost](#speed-and-cost)), and the
+store list behind both may be up to a day old while it refreshes
+([the query cache](#the-query-cache)); Refresh data rereads both.
 
 A recognized code must be a real ISO 4217 code the runtime publishes (`isCurrency`
 in `src/lib/format.ts`). Formatting respects minor units (JPY has none, BHD has
@@ -755,8 +756,9 @@ SourceMedium's ingestion pipeline. Reports do not poll or refresh automatically.
 
 Each `DataRegion` shows **Loaded at** only after its data loads successfully,
 including an empty result. The time is when the section finished loading, not
-when page rendering began. When the query cache served any result in that
-request, the line adds **Some numbers are from** with the oldest origin time, so
+when page rendering began. When the query cache served any data result in that
+request (configuration such as the store list does not count), the line adds
+**Some numbers are from** with the oldest origin time, so
 a cached number is never presented as newly queried. Errors get
 no success timestamp. Sample mode labels the time **Sample loaded at**, since it
 runs no warehouse query.
@@ -805,11 +807,13 @@ A fresh result is served as is. Past its fresh age, and only within the policy's
 stale window, it is still served at once while one background run replaces it
 (single-flight with any concurrent miss; on Workers it finishes under
 `waitUntil`), so the first view after a quiet spell does not wait for the
-warehouse. The region's "Loaded at" line names when every cached result it used
-was queried, so an older result is never presented as new; an empty result is
-no exception, and a missing-data notice carries the same "includes cached
-results queried at" line. A failed background run leaves the entry in place and
-logs its own warning line; past both windows a request waits for the warehouse.
+warehouse. The region's "Loaded at" line adds "Some numbers are from" with the
+oldest time a cached data result of that request was queried, so an older result
+is never presented as new; an empty result is no exception, and a missing-data
+notice carries the same "Some numbers are from" line, counting the cached
+configuration (columns, definitions) it may rest on too. A failed background run
+leaves the entry in place and logs its own warning line; past both windows a
+request waits for the warehouse.
 **Refresh data** reads nothing stored before it, and its own identical reads
 share one run. Entries hold rows in
 BigQuery's wire format, so decoders run after the cache and exact decimals

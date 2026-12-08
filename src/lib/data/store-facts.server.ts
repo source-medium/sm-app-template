@@ -2,10 +2,12 @@
  * Store zones and currencies this server has resolved, keyed by app and store.
  * These are store configuration, not viewer data. Reusing them for an hour
  * lets a report whose link names its store start its queries without waiting
- * for the store list, while a changed zone, currency or daylight-saving change
- * in an order offset still applies within the hour, and Refresh data rereads
- * them (src/lib/data/stores.server.ts). The roster and offset queries
- * themselves go through the query cache (CACHE_POLICY.roster and storeTimeZone).
+ * for the store list. Refresh data rereads them (src/lib/data/stores.server.ts).
+ * The roster and offset queries themselves go through the query cache
+ * (CACHE_POLICY.roster and storeTimeZone), which may serve a result up to a day
+ * old once while it refreshes; facts read from such a result are remembered for
+ * the hour like any other, so a changed zone, currency or order offset can take
+ * up to a day and an hour to apply without a Refresh.
  */
 import "server-only";
 import { CACHE_POLICY } from "./query-cache";

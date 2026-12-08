@@ -107,6 +107,20 @@ it("serves a repeat of a cached query from memory with zero new jobs, and keeps 
   expect(access.request.provenance).toEqual({ oldestQueriedAt: first.queriedAt, servedFromCache: 1 });
 });
 
+it("dates a page's numbers by cached data only, and keeps a cached store list for missing-data notices", async () => {
+  await goLive({ submit: () => rowsResponse(fields, [{ total: "1" }]) });
+  const roster = { ...aggregate(), cache: CACHE_POLICY.roster };
+  const first = await (await warehouse()).query(roster);
+  requestHeaders.current = new Headers({ authorization: `Basic ${btoa(`viewer:${TEST_PASSWORD}`)}` });
+  const access = await requireViewer({ live: true });
+  expect((await access.warehouse.query(roster)).servedFrom).toBe("app-cache");
+  expect(access.request.provenance).toEqual({
+    oldestQueriedAt: null,
+    oldestConfigurationQueriedAt: first.queriedAt,
+    servedFromCache: 1,
+  });
+});
+
 it("runs a query without a cache policy every time, and never stores an error", async () => {
   let failNext = false;
   const fake = await goLive({

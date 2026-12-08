@@ -282,7 +282,8 @@ export async function cachedQuery(
     });
   const serve = (result: QueryResult, tier: CacheTier, stale = false): QueryResult => {
     // A shared in-flight query completes during this request, so it is no older than the page.
-    if (result.queriedAt && tier !== "inflight") recordCachedResult(context, result.queriedAt);
+    if (result.queriedAt && tier !== "inflight")
+      recordCachedResult(context, result.queriedAt, policy.configuration === true);
     logCache({
       level: "info",
       app_cache: stale ? "stale" : "hit",

@@ -151,7 +151,7 @@ function sampleWorklist(worklist: Worklist, rows: string[][], filters: WorklistF
       );
     return (
       matches(row[2], filters.location) &&
-      (filters.sku === null || row[0] === filters.sku) &&
+      (filters.sku === null || row[0]?.trim() === filters.sku) &&
       (search === null || [row[0], row[1]].some((text) => (text ?? "").toLowerCase().includes(search)))
     );
   });

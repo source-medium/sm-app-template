@@ -20,20 +20,25 @@
  * hosted apps are visited in sessions hours apart: a one-hour window left most
  * first views after a quiet spell waiting on a cold render.
  */
-export type CachePolicy = { maxAgeSeconds: number; staleSeconds: number };
+export type CachePolicy = {
+  maxAgeSeconds: number;
+  staleSeconds: number;
+  /** Configuration, not numbers: a region's "Loaded at" line leaves its age out; a missing-data notice counts it. */
+  configuration?: true;
+};
 
 const DAY = 86_400;
 const HOUR = 3600;
 
 export const CACHE_POLICY = {
   /** Which columns a metadata relation has. Changes only with a SourceMedium release. */
-  schema: { maxAgeSeconds: 3600, staleSeconds: DAY },
+  schema: { maxAgeSeconds: 3600, staleSeconds: DAY, configuration: true },
   /** A store's SourceMedium time zone, read from its orders when dim_stores has none. */
-  storeTimeZone: { maxAgeSeconds: 3600, staleSeconds: DAY },
+  storeTimeZone: { maxAgeSeconds: 3600, staleSeconds: DAY, configuration: true },
   /** Published metric definitions and field documentation. */
-  catalog: { maxAgeSeconds: 900, staleSeconds: DAY },
+  catalog: { maxAgeSeconds: 900, staleSeconds: DAY, configuration: true },
   /** The store roster: names, logos, time zones. */
-  roster: { maxAgeSeconds: 300, staleSeconds: DAY },
+  roster: { maxAgeSeconds: 300, staleSeconds: DAY, configuration: true },
   /** Period totals, daily series, ranked breakdowns and the option lists beside them. */
   aggregate: { maxAgeSeconds: 300, staleSeconds: 12 * HOUR },
   /** The dictionary's per-store observations (has data, last data date). */
