@@ -102,6 +102,8 @@ export type QueryResult = {
   /** Set by the Warehouse: whether this result came from the app's query cache, and when its query completed. */
   servedFrom?: "warehouse" | "app-cache";
   queriedAt?: string;
+  /** Served from the app's query cache past its fresh age, while a background run replaces it. */
+  stale?: true;
 };
 
 type QueryResponse = {

@@ -130,9 +130,11 @@ it("narrows the sample stock to one location or one SKU's positions", () => {
   expect(here.length).toBeGreaterThan(0);
   expect(here.every((row) => row[location] === place)).toBe(true);
   const one = all[0]?.[sku] ?? "";
-  const drilldown = worklist("inventory", { sku: one });
-  expect(drilldown.length).toBeGreaterThan(0);
-  expect(drilldown.every((row) => row[sku] === one)).toBe(true);
+  for (const typed of [one, one.toLowerCase(), ` ${one.toLowerCase()} `]) {
+    const drilldown = worklist("inventory", { sku: typed });
+    expect(drilldown.length).toBeGreaterThan(0);
+    expect(drilldown.every((row) => row[sku] === one)).toBe(true);
+  }
 });
 
 it("counts each sample filter option as the records that filtering by it returns", () => {

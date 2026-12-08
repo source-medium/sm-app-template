@@ -187,6 +187,8 @@ acts for a person needs a real per-person authorization design first.
   `wrangler.jsonc`); only `/_next/static` skips the Worker. The ASSETS binding
   answers them whole, so `worker.ts` answers byte ranges (Safari plays no video
   without them). Keep that entry's name: hosting deploys the bundled `worker.js`.
+  It reads the whole file for each range, so keep `public/` media small (the largest
+  is 1.5 MB) and put larger video in R2, outside the viewer guard.
 - DemoCo's public demo names files in `public/sample-creatives` and
   `public/sample-products` by URL (contract demo-media-v1). Changing one changes
   its hash in `contracts/demo-media-v1/media.json` (the test prints it), and

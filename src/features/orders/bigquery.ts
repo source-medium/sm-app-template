@@ -111,7 +111,7 @@ export async function queryOrderDetail(storeId: string, ref: OrderRef): Promise<
   return row ? toOrderDetail(row) : null;
 }
 
-/** Options span the date range before search and pagination; Orders intentionally includes invalid orders too. */
+/** Options span the date range and order population (valid orders unless the link asks for all) before search and pagination. */
 export async function queryOrderChannels(
   filters: ReportFilters & Pick<OrdersFilters, "dateBasis" | "validOnly" | "country" | "region">,
 ): Promise<string[]> {

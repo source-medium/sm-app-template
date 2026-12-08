@@ -294,7 +294,7 @@ export async function cachedQuery(
       truncated: result.truncated,
       duration_ms: now() - started,
     });
-    return { ...result, servedFrom: "app-cache" };
+    return { ...result, servedFrom: "app-cache", ...(stale ? { stale: true as const } : {}) };
   };
 
   /** The shared tier's entry while it may still be served, or null; a failed read logs and counts as none. */
