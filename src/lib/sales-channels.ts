@@ -12,6 +12,9 @@ export const VALID_SALES_CHANNELS: readonly string[] = [
   "tiktok_shop",
   "walmart.com",
   "target.com",
+  "ebay",
+  "etsy",
+  "shopify_marketplace_connect_unknown_marketplace",
 ];
 
 export function isValidSalesChannel(channel: string | null): boolean {

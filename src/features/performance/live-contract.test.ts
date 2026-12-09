@@ -72,7 +72,7 @@ it.each(["business", "platforms"] as const)(
     expect(body.query).not.toContain(filters.channel);
     if (kind === "business") {
       expect(body.query).toContain(
-        "IF(sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com'), order_count, 0) AS orders",
+        "IF(sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace'), order_count, 0) AS orders",
       );
       expect(body.query).toContain("ad_spend AS spend");
       expect(body.query).toContain("website_sessions AS sessions");

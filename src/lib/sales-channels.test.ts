@@ -16,6 +16,9 @@ it("counts summary order measures on the catalog's valid sales channels and spen
   expect(isValidSalesChannel("tiktok_shop")).toBe(true);
   expect(isValidSalesChannel("walmart.com")).toBe(true);
   expect(isValidSalesChannel("target.com")).toBe(true);
+  expect(isValidSalesChannel("ebay")).toBe(true);
+  expect(isValidSalesChannel("etsy")).toBe(true);
+  expect(isValidSalesChannel("shopify_marketplace_connect_unknown_marketplace")).toBe(true);
   expect(isValidSalesChannel("tiktok_shop_via_shopify")).toBe(false);
   expect(isValidSalesChannel(null)).toBe(false);
 });
@@ -88,6 +91,11 @@ it("names a channel scope by its actual channels, without printing its URL encod
   expect(channelName("tiktok_shop")).toBe("TikTok Shop");
   expect(channelName("walmart.com")).toBe("Walmart.com");
   expect(channelName("target.com")).toBe("Target.com");
+  expect(channelName("ebay")).toBe("eBay");
+  expect(channelName("etsy")).toBe("Etsy");
+  expect(channelName("shopify_marketplace_connect_unknown_marketplace")).toBe(
+    "Shopify Marketplace Connect (unknown marketplace)",
+  );
   expect(channelName("partners_/_affiliates")).toBe("Partners and affiliates");
   expect(channelName("b2b_portal")).toBe("b2b_portal");
   expect(channelName("Wholesale EU")).toBe("Wholesale EU");
