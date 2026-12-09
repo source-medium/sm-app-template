@@ -16,8 +16,6 @@ import { root } from "./lib/environment";
 import { sampleEnvironment } from "./lib/sample-env";
 import { liveEnv, makeServiceAccountKey } from "../tests/helpers/service-account";
 
-const PORT = 8791;
-const BASE = `http://127.0.0.1:${PORT}`;
 const PASSWORD = "SmokeTestPassword0123456789abc";
 const signedIn = { Authorization: `Basic ${btoa(`viewer:${PASSWORD}`)}` };
 const FIRST = appConfig.nav[0]?.href ?? "/";
@@ -42,7 +40,13 @@ type Mode = {
   env: string;
   workerEnv?: "preview";
   /** Path, request, status, text the body contains, headers the response carries. */
-  checks: [string, { method?: string; headers?: Record<string, string> }, number, string?, Record<string, string>?][];
+  checks: [
+    string,
+    { method?: string; sameOrigin?: boolean; headers?: Record<string, string> },
+    number,
+    string?,
+    Record<string, string>?,
+  ][];
 };
 const modes: Mode[] = [
   {
@@ -51,7 +55,7 @@ const modes: Mode[] = [
     checks: [
       ["/healthz", {}, 200],
       ["/connection", {}, 200, "Check connection"],
-      ["/connection/check", { method: "POST", headers: { origin: BASE } }, 200, "sample"],
+      ["/connection/check", { method: "POST", sameOrigin: true }, 200, "sample"],
       ["/connection/check", { method: "POST", headers: { origin: "https://other.example" } }, 403],
       ["/data-dictionary?store=sample-store-a&relation=obt_orders", {}, 200, '"fields":'],
       [FIRST, {}, 200, "Sample data"],
@@ -76,7 +80,7 @@ const modes: Mode[] = [
     checks: [
       [FIRST, {}, 401],
       ["/connection", {}, 401],
-      ["/connection/check", { method: "POST", headers: { origin: BASE } }, 401],
+      ["/connection/check", { method: "POST", sameOrigin: true }, 401],
       ["/data-dictionary?store=sample-store-a&relation=obt_orders", {}, 401],
       [FIRST, { headers: { RSC: "1" } }, 401],
       [FIRST, { headers: { RSC: "1", "Next-Router-Prefetch": "1" } }, 401],
@@ -251,9 +255,10 @@ try {
       Object.entries(values).map(([key, value]) => [key, bindings.text(value ?? "")]),
     );
     await worker.update({ workers: [{ projectDir: project, envOverrides }] });
-    await worker.listen();
-    for (const [path, init, status, text, headers = {}] of mode.checks) {
-      const response = await worker.fetch(`${BASE}${path}`, init);
+    const { url } = await worker.listen();
+    for (const [path, { sameOrigin, ...init }, status, text, headers = {}] of mode.checks) {
+      if (sameOrigin) init.headers = { ...init.headers, origin: url.origin };
+      const response = await worker.fetch(new URL(path, url), init);
       const body = await response.text();
       const ok =
         response.status === status &&
