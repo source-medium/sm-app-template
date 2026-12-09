@@ -10,7 +10,7 @@
  * The scan also checks injected environment credentials and local env files,
  * which `next build` reads (a NEXT_PUBLIC_ copy would be inlined).
  *
- * Builds into .next and .open-next, so stop `pnpm dev` first. Browser and
+ * Builds into .next and .cloudflare/output/v1, so stop `pnpm dev` first. Browser and
  * Worker tests reuse these outputs; deployment uploads the checked artifact.
  */
 import { spawnSync } from "node:child_process";
@@ -71,7 +71,7 @@ const scan = (label: string, text: string) => {
 };
 
 console.log("Building with sentinel credentials in the build environment...");
-const build = spawnSync("pnpm", ["build:cloudflare"], {
+const build = spawnSync("pnpm", ["build:cloudflare", ...process.argv.slice(2)], {
   cwd: root,
   env: { ...process.env, ...cleared, ...connectionEnv },
   stdio: "inherit",
@@ -80,8 +80,17 @@ const build = spawnSync("pnpm", ["build:cloudflare"], {
 if (build.error) throw build.error;
 if (build.status !== 0) process.exit(build.status ?? 1);
 
+// Browser checks also exercise the supported standalone Next.js server.
+const nextBuild = spawnSync(process.execPath, [nextCli, "build"], {
+  cwd: root,
+  env: { ...process.env, ...cleared, ...connectionEnv },
+  stdio: "inherit",
+});
+if (nextBuild.error) throw nextBuild.error;
+if (nextBuild.status !== 0) process.exit(nextBuild.status ?? 1);
+
 const outputs = [
-  ...buildFiles(join(root, ".open-next")),
+  ...buildFiles(join(root, ".cloudflare/output/v1")),
   ...buildFiles(join(root, ".next/static")).filter((path) => /\.(js|css|map|json)$/.test(path)),
   ...buildFiles(join(root, ".next/server/app")).filter((path) => /\.(html|rsc|body|meta|map)$/.test(path)),
 ];

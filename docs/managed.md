@@ -90,7 +90,7 @@ the GitHub App, that workflow sends nothing; delete it, or run
 SourceMedium builds with `pnpm install --frozen-lockfile` and
 `pnpm build:cloudflare` on the Node and pnpm versions this template pins, with
 only the npm registry reachable. Keep `pnpm-lock.yaml` committed, and keep
-`scripts/lib/build-id.ts` and `compatibility_flags` in `wrangler.jsonc` as the
+`scripts/lib/build-id.ts` and `compatibilityFlags` in `cloudflare.config.ts` as the
 template has them; a build that changes them is refused with the reason. To
 work against real data on your computer, use a developer token
 ([Local development](#local-development)).

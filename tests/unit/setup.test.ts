@@ -3,7 +3,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import ts from "typescript";
 import {
   credentialInstructions,
   EMPTY_PLAN,
@@ -16,17 +15,15 @@ import { parseConfig } from "@/lib/config/env.server";
 
 describe("owner setup", () => {
   it.each([
-    '{ "name": "customer-app", "env": {"preview": {"vars": {"APP_REQUIRE_LIVE": "true"}}} }',
-    '{ "name": "customer-app", // preserve this comment\n"vars": {"APP_ENVIRONMENT":"production", "APP_REQUIRE_LIVE":"false", "EXISTING": "keep"}, "keep_vars":true }',
+    '{ "name": "customer-app", "preview": {"vars": {"APP_REQUIRE_LIVE": "true"}} }',
+    '{ "name": "customer-app", "vars": {"APP_ENVIRONMENT":"production", "APP_REQUIRE_LIVE":"false", "EXISTING": "keep"} }',
   ])("writes live intent without touching unrelated config or previews", (source) => {
     const changed = requireProductionLive(source);
-    const parsed = ts.parseConfigFileTextToJson("wrangler.jsonc", changed);
-    expect(parsed.error).toBeUndefined();
-    const expected = ts.parseConfigFileTextToJson("wrangler.jsonc", source).config;
-    expect(parsed.config).toEqual({ ...expected, vars: { ...expected.vars, APP_REQUIRE_LIVE: "true" } });
+    const parsed = JSON.parse(changed);
+    const expected = JSON.parse(source);
+    expect(parsed).toEqual({ ...expected, vars: { ...expected.vars, APP_REQUIRE_LIVE: "true" } });
     expect(requireProductionLive(changed)).toBe(changed);
-    expect(parseConfig(parsed.config.vars)).toMatchObject({ status: "error" });
-    if (source.includes("// preserve")) expect(changed).toContain("// preserve this comment");
+    expect(parseConfig(parsed.vars)).toMatchObject({ status: "error" });
   });
   it("requires a sign-in choice and root APP_REQUIRE_LIVE=true for live intent only", () => {
     const required = { vars: { APP_REQUIRE_LIVE: "true" } };

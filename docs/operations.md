@@ -34,7 +34,7 @@ When replacing Development credentials or tightening viewer/store access, have
 the agent prepare a reset of the **preview Worker only**. Keep the replacement
 block privately before approving deletion. Delete that Worker, verify its old
 branch and immutable URLs no longer serve the app, then recreate it, reconnect
-its Builds settings, and enter the current block and store restriction in Base.
+its Builds settings, enter the current credential in Base and verify the store restriction in `worker-settings.json` under `preview.vars`.
 Recreate active previews and verify the new settings and retired URLs again.
 Cloudflare can report deletion before old URLs stop responding. Wait for both
 URL forms to stop serving the app; a successful API response is not proof of
@@ -122,7 +122,7 @@ Prefer reverting the code on a task branch, reviewing its preview, and pushing
 the approved revert to `main` on the connected remote. Deploy with the **current
 runtime settings**, especially after replacing a password or tightening store
 access. A pull request is optional when using GitHub. Review any reverted
-`wrangler.jsonc` settings before publishing.
+`worker-settings.json` and `cloudflare.config.ts` settings before publishing.
 
 A [Cloudflare version rollback](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/)
 restores that version's code, variables, and secret bindings. It can restore an

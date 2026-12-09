@@ -10,8 +10,9 @@ export default tseslint.config(
   {
     ignores: [
       ".next/**",
-      ".open-next/**",
-      ".wrangler/**",
+      ".cloudflare/**",
+      ".vinext/**",
+      "dist/**",
       "node_modules/**",
       ".pnpm-store/**",
       "playwright-report/**",

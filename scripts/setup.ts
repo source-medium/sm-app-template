@@ -16,7 +16,7 @@ import {
 } from "./lib/setup";
 
 const file = join(root, "setup.json");
-const workerFile = join(root, "wrangler.jsonc");
+const workerFile = join(root, "worker-settings.json");
 const [command = "status", ...args] = process.argv.slice(2);
 if (["help", "--help", "-h"].includes(command)) {
   console.log(
@@ -83,7 +83,7 @@ try {
     console.log(`Intent: ${plan.data} data; sign-in: ${plan.auth ?? "not chosen"}. Worker: ${worker.name}.`);
     if (liveIntentGaps(plan, worker).requireLive)
       throw new Error(
-        "Live intent requires root vars.APP_REQUIRE_LIVE=true in wrangler.jsonc. Rerun setup plan --data live.",
+        "Live intent requires root vars.APP_REQUIRE_LIVE=true in worker-settings.json. Rerun setup plan --data live.",
       );
     console.log(
       `Workspace: ${plan.workspace ?? "not recorded"}; ${plan.viewers.length} allowed viewer emails recorded. Verify the actual Access policy privately.`,

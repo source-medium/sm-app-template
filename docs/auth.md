@@ -9,7 +9,7 @@ authorization design that this starter does not provide.
 ## One deployment per store
 
 For a few stores with different audiences, deploy the same code separately
-for each store. Set the optional runtime variable `APP_STORE_ID` to its exact
+for each store. Set `APP_STORE_ID` in the matching `worker-settings.json` environment to its exact
 `sm_store_id`, and give that deployment its own viewer guard:
 
 - With Cloudflare Access, create a separate application and audience (AUD) for
@@ -34,8 +34,7 @@ service-account grants. Only trusted maintainers should hold the app key or
 change the code/configuration. New data queries must keep the store predicate
 described in [data.md](data.md#store-scope).
 
-To widen access deliberately, delete `APP_STORE_ID` from the Worker's runtime
-settings and apply the change. Ordinary code deploys preserve it. Before
+To widen access deliberately, set `APP_STORE_ID` to an empty string in that environment and deploy the reviewed change. Before
 sharing a restricted deployment, test an allowed request and an authenticated
 request with another store id, including a CSV URL. The latter must return 403.
 
@@ -131,13 +130,13 @@ database to build in this app.
 4. Set the application's **session duration** to one hour.
 5. Copy your **team domain** (`yourteam.cloudflareaccess.com`) and the
    application's **Audience (AUD) tag**.
-6. In your Worker's variables, set `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD`,
+6. In the matching environment in `worker-settings.json`, set `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD`,
    **remove `APP_BASIC_AUTH`** (both guards at once is a configuration error),
    and redeploy.
 7. Cover every hostname that reaches the Worker, including its exact
    `your-worker.your-account.workers.dev` hostname. If you use only a custom
-   domain, set `workers_dev` to `false` in `wrangler.jsonc` and redeploy instead.
-   Keep production's `preview_urls` set to `false` too; the separate protected
+   domain, set `workersDev` to `false` in `cloudflare.config.ts` and redeploy instead.
+   Keep production's `previewUrls` set to `false` too; the separate protected
    preview Worker in [cloud.md](cloud.md#3-connect-cloudflare-once) turns it on.
    See [preview sign-in](#preview-sign-in) for its hostnames. Disabling workers.dev only in the
    dashboard can be undone by your next deploy; see

@@ -72,7 +72,7 @@ choose an unused offset, for example
 `SM_TEST_PORT_OFFSET=20000 pnpm check:deploy`. This moves every local test
 server together: the browser servers to ports 23105, 23106, 23108 and 23109,
 and secret isolation to 23107. Neither reuses another checkout's server. The
-Worker smoke lets wrangler pick its ports at run time, so it needs no offset.
+Worker smoke lets workerd pick its ports at run time, so it needs no offset.
 The default offset is zero; hosted checks use no local ports.
 
 Record the commit, dependency versions, commands and results in the release
@@ -82,11 +82,7 @@ Scan tracked files and history for credentials, customer identifiers and
 private URLs. Keep the MIT license and working support/security links.
 
 After deployment-config changes, redeploy a sample Worker with the documented
-`pnpm run deploy` command. Its existing password and plaintext `APP_STORE_ID`
-must survive without command-line `--keep-vars` or resupplying either value;
-verify allowed-store pages and exports and denied other-store requests.
-Existing template copies need `keep_vars: true` in `wrangler.jsonc` before
-their next deploy to preserve dashboard variables.
+`pnpm run deploy` command. Verify the encrypted password and the store declared in `worker-settings.json` by exercising allowed-store pages and exports and checking denied other-store requests.
 
 The hydration backport covers Next's stable and experimental DOM bundles,
 including profiling. Its regression tests exercise the installed replay code.
@@ -421,7 +417,7 @@ to its renamed package, `@cloudflare/vitest-plugin`. The PostCSS, sharp, undici
 and glob overrides were removed because the new parents ship the fixed
 versions; [SECURITY.md](../../SECURITY.md#dependency-review-2026-11-17) lists
 the advisories that remain. OpenNext 1.20.16 and later require assets served
-only at their exact path when the Worker runs first, so `wrangler.jsonc` sets
+only at their exact path when the Worker runs first, so `cloudflare.config.ts` sets
 `html_handling` and `not_found_handling` to `none`.
 
 axe-core 4.14 turned on `label-content-name-mismatch` (WCAG 2.5.3). The

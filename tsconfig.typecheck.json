@@ -5,8 +5,9 @@
   "exclude": [
     "node_modules",
     ".next",
-    ".open-next",
-    ".wrangler",
+    ".cloudflare",
+    ".vinext",
+    "dist",
     "playwright-report",
     "test-results",
     ".claude/worktrees"

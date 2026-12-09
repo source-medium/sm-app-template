@@ -86,7 +86,15 @@ export default defineConfig({
   testDir: ".",
   outputDir: process.env.SM_TEST_OUTPUT_DIR ?? "test-results",
   // An agent worktree under .claude/ is a second checkout with its own node_modules.
-  testIgnore: ["**/node_modules/**", ".pnpm-store/**", ".next/**", ".open-next/**", "**/.claude/worktrees/**"],
+  testIgnore: [
+    "**/node_modules/**",
+    ".pnpm-store/**",
+    ".next/**",
+    ".cloudflare/**",
+    ".vinext/**",
+    "dist/**",
+    "**/.claude/worktrees/**",
+  ],
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,

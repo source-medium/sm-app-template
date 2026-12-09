@@ -2,8 +2,6 @@
 node_modules
 .pnpm-store
 .next
-.open-next
-.wrangler
 *.tsbuildinfo
 next-env.d.ts
 .eslintcache
@@ -33,3 +31,6 @@ coverage
 
 # Reproducible cloud-agent tool downloads (no credentials).
 /.agent-tools/
+/dist/
+.vinext/
+.cloudflare/

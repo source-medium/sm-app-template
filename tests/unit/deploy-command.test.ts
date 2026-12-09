@@ -24,14 +24,14 @@ function deploy(script: "deploy" | "deploy:preview", failure = "", args = "") {
     const { spawnSync } = require('node:child_process');
     const [command, ...args] = process.argv.slice(2);
     if (command === 'pnpm' && args[0] === 'check:deploy') {
-      const result = spawnSync(${JSON.stringify(`"${process.execPath}" "${resolve("scripts/check-deploy.mjs")}"`)}, { shell: true, stdio: 'inherit' });
+      const result = spawnSync(${JSON.stringify(`"${process.execPath}" "${resolve("scripts/check-deploy.mjs")}"`)} + (args.includes('--preview') ? ' --preview' : ''), { shell: true, stdio: 'inherit' });
       process.exit(result.status ?? 1);
     }
     appendFileSync(${JSON.stringify(log)}, JSON.stringify([command, ...args]) + String.fromCharCode(10));
     process.exit(command === 'pnpm' && args.join(' ') === ${JSON.stringify(failure)} ? 37 : 0);
   `,
   );
-  for (const command of ["pnpm", "opennextjs-cloudflare", "wrangler"]) {
+  for (const command of ["pnpm", "cf"]) {
     const shim = join(dir, command + (process.platform === "win32" ? ".cmd" : ""));
     const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
     writeFileSync(
@@ -69,12 +69,12 @@ describe("deployment release gate", () => {
     );
   });
 
-  it("publishes the checked artifact and forwards the persistent environment after all checks", () => {
-    const result = deploy("deploy", "", " --env preview");
+  it("publishes the checked artifact", () => {
+    const result = deploy("deploy");
     expect(result.status, result.stderr).toBe(0);
     expect(result.calls).toEqual([
       ...checks.map((step) => ["pnpm", ...step.split(" ")]),
-      ["opennextjs-cloudflare", "deploy", "--env", "preview"],
+      ["cf", "deploy", "--prebuilt"],
     ]);
   });
 
@@ -83,14 +83,14 @@ describe("deployment release gate", () => {
     expect(failed.status, failed.stderr).toBe(37);
     expect(failed.calls).toEqual([
       ["pnpm", "check"],
-      ["pnpm", "test:secrets"],
+      ["pnpm", "test:secrets", "--preview"],
       ["pnpm", "test:browser"],
     ]);
     const passed = deploy("deploy:preview");
     expect(passed.status, passed.stderr).toBe(0);
     expect(passed.calls).toEqual([
-      ...checks.map((step) => ["pnpm", ...step.split(" ")]),
-      ["wrangler", "preview", "--env", "preview"],
+      ...checks.map((step) => ["pnpm", step, ...(step === "test:secrets" ? ["--preview"] : [])]),
+      ["cf", "previews", "deploy", "--mode", "preview", "--prebuilt"],
     ]);
   });
 });

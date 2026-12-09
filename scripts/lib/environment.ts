@@ -13,7 +13,7 @@ export function loadLocalEnvironment(): void {
 /**
  * KEY=value lines in dotenv style (Node's `parseEnv`): optional export prefix
  * and quotes, inline comments, no interpolation. A leading byte-order mark, as
- * some Windows editors write, is dropped as dotenv and Wrangler drop it.
+ * some Windows editors write, is dropped as dotenv and cf drop it.
  */
 export function parseDotenv(text: string): Record<string, string> {
   return { ...parseEnv(text.replace(/^\uFEFF/, "")) } as Record<string, string>;
@@ -21,7 +21,7 @@ export function parseDotenv(text: string): Record<string, string> {
 
 /**
  * The runtime values a local Worker preview serves: `.dev.vars` alone, as
- * `wrangler dev` reads it, never `.env.local`. Null when the file is absent.
+ * `cf dev` reads it, never `.env.local`. Null when the file is absent.
  */
 export function readDevVars(directory = root): Record<string, string> | null {
   const path = join(directory, ".dev.vars");
@@ -67,7 +67,7 @@ export function configuredSecretValues(
 
 /**
  * Every file under a build output `dir`, for the secret scans. Follows symlinks, as
- * bundlers do (OpenNext links its pnpm packages). Empty when `dir` is absent.
+ * bundlers do. Empty when `dir` is absent.
  */
 export function buildFiles(dir: string): string[] {
   if (!existsSync(dir)) return [];

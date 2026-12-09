@@ -34,7 +34,6 @@
  * they may see run before this code.
  */
 import "server-only";
-import { getCloudflareContext } from "@opennextjs/cloudflare/cloudflare-context";
 import type { BigQueryField, JobReference, QueryOptions, QueryRequest, QueryResult } from "./bigquery-rest.server";
 import { logEvent, type LogEvent } from "./log";
 import { CACHE_MAX_ENTRY_BYTES } from "./query-cache";
@@ -134,16 +133,11 @@ export function kvCacheStore(binding: KvBinding): CacheStore {
 /** The Worker's KV binding as a store, and its waitUntil; outside Workers, neither. */
 function resolveRuntime(): Runtime {
   if (runtimeOverride) return runtimeOverride;
-  let env: Record<string, unknown>;
-  let waitUntil: Runtime["waitUntil"];
-  try {
-    const context = getCloudflareContext();
-    env = context.env as unknown as Record<string, unknown>;
-    waitUntil = context.ctx?.waitUntil?.bind(context.ctx);
-  } catch {
-    // Not running under OpenNext on Workers (local Node, tests): memory only.
-    return { store: null };
-  }
+  // Node owner tools return undefined for this workerd built-in.
+  const workers = process.getBuiltinModule("cloudflare:workers") as
+    { env: Record<string, unknown>; waitUntil: Runtime["waitUntil"] } | undefined;
+  if (!workers) return { store: null };
+  const { env, waitUntil } = workers;
   const binding = env[QUERY_CACHE_BINDING] as KvBinding | undefined;
   if (!binding || typeof binding.get !== "function" || typeof binding.put !== "function")
     return { store: null, waitUntil };

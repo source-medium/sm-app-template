@@ -82,7 +82,7 @@ in [release readiness](docs/maintainers/release-readiness.md) before claiming v1
 Releases will be GitHub releases with semantic version tags. The release notes
 list every changed file that carries a "Template version" header, any change
 to configuration or the deploy flow, and the tested versions of Node.js,
-Next.js, the OpenNext adapter, Wrangler, and the Workers compatibility date.
+Next.js, vinext, cf, and the Workers compatibility date.
 Before a release: `pnpm check`, `pnpm test:e2e`, `pnpm test:secrets`,
 `pnpm build:cloudflare && pnpm smoke:worker`, and a scan of the repository for
 private URLs, customer identifiers, values, and credentials.

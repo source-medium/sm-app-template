@@ -43,7 +43,7 @@ src/lib/auth/                 requireViewer(), Basic and Cloudflare Access guard
 src/lib/config/env.server.ts  The only configuration parser
 src/lib/data/                 BigQuery client, decoders, errors, catalog, store roster
 src/lib/filters.ts, format.ts URL filters; server-side number and date formatting
-worker.ts                     Worker entry: OpenNext's handler plus byte ranges for files
+worker.ts                     Worker entry: vinext's handler plus byte ranges for files
 contracts/demo-media-v1/      The public demo's files in public/, by hash (tests/static/demo-media.test.ts)
 docs/                         Guides (index below)
 ```
@@ -180,13 +180,13 @@ acts for a person needs a real per-person authorization design first.
 
 ## Runtime constraints (Cloudflare Workers, tested)
 
-- Runs on workerd via OpenNext with `nodejs_compat` (Workers Paid plan: a page
+- Runs on workerd via vinext with `nodejs_compat` (Workers Paid plan: a page
   needs more than the Free plan's 10 ms of CPU). WebCrypto, `fetch`, and `jose`
   work; there is no file system at runtime.
-- Files in `public/` pass the viewer guard like pages (`run_worker_first` in
-  `wrangler.jsonc`); only `/_next/static` skips the Worker. The ASSETS binding
+- Files in `public/` pass the viewer guard like pages (`runWorkerFirst` in
+  `cloudflare.config.ts`); only `/_next/static` skips the Worker. The ASSETS binding
   answers them whole, so `worker.ts` answers byte ranges (Safari plays no video
-  without them). Keep that entry's name: hosting deploys the bundled `worker.js`.
+  without them). Hosting packages the cf build under its stable `worker.js` entry.
   It reads the whole file for each range, so keep `public/` media small (the largest
   is 1.5 MB) and put larger video in R2, outside the viewer guard.
 - DemoCo's public demo names files in `public/sample-creatives` and

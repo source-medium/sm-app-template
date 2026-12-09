@@ -1,5 +1,4 @@
 /** Owner tooling only. This file never enters the reporting app's runtime. */
-import ts from "typescript";
 import { z } from "zod";
 
 const hostedURL = z
@@ -42,20 +41,19 @@ export const EMPTY_PLAN: SetupPlan = {
 };
 
 export function readWorkerConfig(text: string): { name: string; vars?: Record<string, string> } {
-  const result = ts.parseConfigFileTextToJson("wrangler.jsonc", text);
-  if (
-    result.error ||
-    !result.config ||
-    typeof result.config.name !== "string" ||
-    !/^[a-z0-9][a-z0-9-]*$/.test(result.config.name)
-  )
-    throw new Error("Check the Worker name and JSON syntax in wrangler.jsonc.");
-  return result.config;
+  const result = z
+    .object({
+      name: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
+      vars: z.record(z.string(), z.string()).optional(),
+    })
+    .passthrough()
+    .parse(JSON.parse(text));
+  return result;
 }
 
 /**
  * What live intent still lacks: a sign-in choice, and root vars.APP_REQUIRE_LIVE=true
- * in `worker` (wrangler.jsonc; lacking when not given). Sample intent lacks neither.
+ * in `worker` (worker-settings.json; lacking when not given). Sample intent lacks neither.
  */
 export function liveIntentGaps(
   plan: Pick<SetupPlan, "data" | "auth">,
@@ -108,25 +106,11 @@ export function sourcePushStatus(git: GitRunner): { head: string | null; line: s
   }
 }
 
-/** Edit only the root live intent, preserving the customer's JSONC and every other setting. */
+/** Setup changes only the production live requirement. */
 export function requireProductionLive(text: string): string {
-  readWorkerConfig(text);
-  const source = ts.parseJsonText("wrangler.jsonc", text);
-  const object = (source.statements[0] as ts.ExpressionStatement).expression as ts.ObjectLiteralExpression;
-  const vars = object.properties.find((p) => p.name && ts.isStringLiteral(p.name) && p.name.text === "vars");
-  if (vars && ts.isPropertyAssignment(vars) && ts.isObjectLiteralExpression(vars.initializer)) {
-    const live = vars.initializer.properties.find(
-      (p) => p.name && ts.isStringLiteral(p.name) && p.name.text === "APP_REQUIRE_LIVE",
-    );
-    if (live && ts.isPropertyAssignment(live)) {
-      return text.slice(0, live.initializer.getStart(source)) + '"true"' + text.slice(live.initializer.end);
-    }
-    const position = vars.initializer.getStart(source) + 1;
-    return text.slice(0, position) + '\n      "APP_REQUIRE_LIVE": "true",' + text.slice(position);
-  }
-  if (vars) throw new Error("The root vars setting must be a JSON object.");
-  const position = object.getStart(source) + 1;
-  return text.slice(0, position) + '\n  "vars": { "APP_REQUIRE_LIVE": "true" },' + text.slice(position);
+  const config = readWorkerConfig(text);
+  if (config.vars?.APP_REQUIRE_LIVE === "true") return text;
+  return JSON.stringify({ ...config, vars: { ...config.vars, APP_REQUIRE_LIVE: "true" } }, null, 2) + "\n";
 }
 
 export function credentialInstructions(
@@ -147,7 +131,7 @@ export function credentialInstructions(
     ...(auth === "access" && target !== "local"
       ? [
           "Add SM_CONNECTION as an encrypted secret, using only its value from the issued block.",
-          "Keep CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD from your Access application. Remove APP_BASIC_AUTH if present.",
+          "Set CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD from your Access application in worker-settings.json. Remove APP_BASIC_AUTH if present.",
           "Do not paste the whole issued block: its shared password conflicts with Access.",
         ]
       : ["Enter SM_CONNECTION and APP_BASIC_AUTH privately from the issued block."]),

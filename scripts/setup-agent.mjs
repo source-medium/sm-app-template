@@ -11,10 +11,14 @@ if (claudeHook && process.env.CLAUDE_CODE_REMOTE !== "true") process.exit(0);
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-const minimum = pkg.engines.node.replace(/^>=/, "").split(".").map(Number);
-const current = process.versions.node.split(".").map(Number);
-const firstDifference = current.findIndex((part, index) => part !== minimum[index]);
-if (firstDifference !== -1 && current[firstDifference] < minimum[firstDifference]) {
+const [major, minor, patch] = process.versions.node.split(".").map(Number);
+// The bootstrap runs before dependencies are installed. cf supports selected
+// Node majors, each with its own minimum patch release.
+const supported = pkg.engines.node.split(" || ").some((range) => {
+  const [requiredMajor, requiredMinor, requiredPatch] = range.slice(1).split(".").map(Number);
+  return major === requiredMajor && (minor > requiredMinor || (minor === requiredMinor && patch >= requiredPatch));
+});
+if (!supported) {
   // Claude's image can lag our dependencies. Use an npm-cached runtime only
   // in its cloud hook; do not replace the person's local Node installation.
   if (claudeHook && !process.argv.includes("--runtime-retry")) {
