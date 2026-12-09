@@ -420,10 +420,10 @@ test("comparison previews enlarge images and video without moving the metrics", 
     await page.goto(url);
     const table = page.getByRole("table", { name: "Selected creatives" });
     const open = table.getByRole("button", { name: /Preview Back in stock/ });
-    await expect(open.locator("img")).toBeVisible();
-    const thumb = await open.locator("img").boundingBox();
-    expect(thumb?.width).toBeGreaterThan(90);
-    const isContained = await open.locator("img").evaluate((image) => {
+    const thumbnail = open.locator("img");
+    await open.scrollIntoViewIfNeeded();
+    await expect.poll(async () => (await thumbnail.boundingBox())?.width ?? 0).toBeGreaterThan(90);
+    const isContained = await thumbnail.evaluate((image) => {
       const cover = image.getBoundingClientRect();
       const frame = image.parentElement?.getBoundingClientRect();
       return frame && cover.top >= frame.top && cover.bottom <= frame.bottom + 1;
