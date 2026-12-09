@@ -226,7 +226,7 @@ export const loadModuleAvailability = cache(async (storeId: string, href?: strin
             { signal: AbortSignal.timeout(METADATA_WAIT_MS) },
           )
           .then(
-            (result) => [dataset, result.rows] as const,
+            (result) => [dataset, result] as const,
             (error) => {
               if (!(error instanceof WarehouseError)) throw error;
               return [dataset, null] as const;
@@ -235,12 +235,7 @@ export const loadModuleAvailability = cache(async (storeId: string, href?: strin
       ),
     ),
   ]);
-  const schemaRows = new Map(schemaReads);
-  const columnsOf = (relation: string) => {
-    const place = located.get(relation);
-    const rows = place && schemaRows.get(place.dataset);
-    return rows ? new Set(rows.filter((c) => c.table_name === place.table).map((c) => String(c.column_name))) : null;
-  };
+  const schemas = new Map(schemaReads);
   const sources = metadata.flatMap((m) => m.sources);
   // A newly delivered table can precede its first dictionary observation.
   // Check store coverage once per unknown relation, separately from any report filters.
@@ -248,9 +243,17 @@ export const loadModuleAvailability = cache(async (storeId: string, href?: strin
   for (const report of resolved) {
     const [dataset, table] = identities.get(report.relation) ?? [];
     const evidence = sources.find((s) => s.dataset === dataset && s.relation === table);
-    const fields = columnsOf(report.relation);
+    const place = located.get(report.relation);
+    const schema = place && schemas.get(place.dataset);
+    const fields =
+      schema && new Set(schema.rows.filter((c) => c.table_name === place.table).map((c) => String(c.column_name)));
     const missingFields = fields && ["sm_store_id", ...(report.fields ?? [])].filter((f) => !fields.has(f));
     if (missingFields?.length) {
+      // The table or field may have been delivered after this schema was cached.
+      if (schema?.stale) {
+        unknown.push(report.href);
+        continue;
+      }
       absent.add(report.href);
       // A relation the schema does not list is unpublished, whatever the cause; a denied read never reaches here.
       markMissing(

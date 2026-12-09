@@ -140,6 +140,27 @@ it("names an unpublished relation as unpublished and only a missing column as a 
   expect(ready.unconfirmed ?? []).not.toContain("/attribution#model-comparison");
 });
 
+it.each(["no columns", "only the store ID", "all required columns"])(
+  "lets Overview load when its stale schema lists %s",
+  async (listed) => {
+    const overview = appConfig.nav.find((item) => item.href === "/overview")?.requirement;
+    assert.isDefined(overview);
+    guard.mockResolvedValue(live());
+    metadata.mockResolvedValue({ sources: [{ dataset: "dataset", relation: overview.relation, hasData: true }] });
+    const rows = allColumns.filter(
+      (column) =>
+        column.table_name === overview.relation &&
+        (listed === "all required columns" || (listed === "only the store ID" && column.column_name === "sm_store_id")),
+    );
+    query.mockResolvedValue({ rows, servedFrom: "app-cache", stale: true });
+    const ready = await loadModuleAvailability("store", "/overview");
+    expect(ready.unknown.includes("/overview")).toBe(listed !== "all required columns");
+    expect(ready.absent).not.toContain("/overview");
+    // Even a genuinely empty report does not prove the table or column is missing.
+    expect(await confirmedMiss(ready, "/overview", async () => true)).toBeNull();
+  },
+);
+
 it("reads each relation's columns from the dataset its section declares", async () => {
   const declared = requirements.filter((r) => "dataset" in r && r.dataset);
   expect(declared.length).toBeGreaterThan(0);
