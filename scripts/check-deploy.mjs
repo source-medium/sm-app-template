@@ -1,4 +1,8 @@
-/** One artifact, every release check, and stage durations. Never skip a stage on a cache hit. */
+/**
+ * Every release check with stage durations, then upload of the checked Worker build.
+ * Browser tests run on a separate Next.js build (scripts/check-secret-isolation.ts);
+ * the Worker smoke test runs the build that uploads. Never skip a stage on a cache hit.
+ */
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { activeBindingProblems, activeBindings, cfBin, cfJson } from "./lib/active-bindings.mjs";

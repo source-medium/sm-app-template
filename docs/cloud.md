@@ -146,8 +146,11 @@ dependency list and Ubuntu's signed package repositories. Packages are extracted
 to a temporary directory for the test process, then removed; no root access,
 system changes, or extra build variables are needed. Both deployment
 commands build the Worker in a private temporary directory and run the **`pnpm check:deploy`** stages: format/lint/types/guardrails/unit
-checks, one sanitized Cloudflare build, secret isolation, browser tests, and
-Worker smoke tests. All tests reuse that build; only a passing gate uploads it. The
+checks, a sanitized Cloudflare build of the Worker and a standalone Next.js
+build, secret isolation across both, browser tests, and Worker smoke tests.
+Browser tests run on the Next.js build (`next start`); the Worker smoke tests
+run the Worker build in workerd. Only that checked Worker build is uploaded,
+and only after the whole gate passes. The
 same gate runs for local deployment, so GitHub CI is never the release gate.
 Missing browser dependencies or failed checks stop the deploy; fix the cause
 instead of bypassing the command. No live warehouse credentials belong in Builds.
