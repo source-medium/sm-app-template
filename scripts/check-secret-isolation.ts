@@ -15,7 +15,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { appConfig } from "../app.config";
 import { buildFiles, configuredSecretValues, root, workerProject } from "./lib/environment";
 import { sampleEnvironment as cleared } from "./lib/sample-env";
@@ -89,12 +89,21 @@ const nextBuild = spawnSync(process.execPath, [nextCli, "build"], {
 if (nextBuild.error) throw nextBuild.error;
 if (nextBuild.status !== 0) process.exit(nextBuild.status ?? 1);
 
-const outputs = [
-  ...buildFiles(join(workerProject, ".cloudflare/output/v1")),
-  ...buildFiles(join(root, ".next/static")).filter((path) => /\.(js|css|map|json)$/.test(path)),
-  ...buildFiles(join(root, ".next/server/app")).filter((path) => /\.(html|rsc|body|meta|map)$/.test(path)),
+const outputs: [string, string][] = [
+  ...buildFiles(join(workerProject, ".cloudflare/output/v1")).map((filePath): [string, string] => [
+    workerProject,
+    filePath,
+  ]),
+  ...buildFiles(join(root, ".next/static"))
+    .filter((filePath) => /\.(js|css|map|json)$/.test(filePath))
+    .map((filePath): [string, string] => [root, filePath]),
+  ...buildFiles(join(root, ".next/server/app"))
+    .filter((filePath) => /\.(html|rsc|body|meta|map)$/.test(filePath))
+    .map((filePath): [string, string] => [root, filePath]),
 ];
-for (const path of outputs) scan(path.slice(root.length + 1), readFileSync(path, "utf8"));
+for (const [base, filePath] of outputs) {
+  scan(relative(base, filePath), readFileSync(filePath, "utf8"));
+}
 console.log(`Scanned ${outputs.length} build files.`);
 
 const base = `http://127.0.0.1:${PORT}`;

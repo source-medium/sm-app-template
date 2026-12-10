@@ -415,10 +415,11 @@ The template now pins Next 16.4.6, React 19.3.1, OpenNext Cloudflare 1.20.17
 package at its newest release within its major. The Cloudflare test pool moved
 to its renamed package, `@cloudflare/vitest-plugin`. The PostCSS, sharp, undici
 and glob overrides were removed because the new parents ship the fixed
-versions; [SECURITY.md](../../SECURITY.md#dependency-review-2026-11-17) lists
-the advisories that remain. OpenNext 1.20.16 and later require assets served
-only at their exact path when the Worker runs first, so `cloudflare.config.ts` sets
-`html_handling` and `not_found_handling` to `none`.
+versions; [SECURITY.md](../../SECURITY.md#dependency-review-2026-12-10) lists
+the current advisories that remain. OpenNext 1.20.16 and later required assets
+served only at their exact path when the Worker runs first, so `wrangler.jsonc`
+set `html_handling` and `not_found_handling` to `none` (carried forward as
+`htmlHandling` and `notFoundHandling` in `cloudflare.config.ts`).
 
 axe-core 4.14 turned on `label-content-name-mismatch` (WCAG 2.5.3). The
 Appearance, Filters, store, Change dates and Use this field controls now carry
