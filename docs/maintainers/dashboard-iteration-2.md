@@ -59,8 +59,9 @@ this work.
   workspace-wide data API context field was removed. It is not needed for
   per-store reporting labels.
 - Create the `APP_QUERY_CACHE` KV namespaces for the demo and managed deploys
-  (`pnpm exec cf kv namespaces create --title APP_QUERY_CACHE`, once per Worker)
-  and paste the ids into `cloudflare.config.ts`. Without them the cache is memory only.
+  (`pnpm exec cf kv namespaces create --title <worker-name>-query-cache`, once per
+  Worker; titles are unique within an account, so a shared title fails on the
+  second Worker) and paste the ids into `cloudflare.config.ts`. Without them the cache is memory only.
 
 ## Verification
 
