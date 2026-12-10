@@ -97,7 +97,7 @@ const steps: Step[] = [
       if (!existsSync(join(root, "setup.json"))) return [];
       try {
         const intent = SetupPlan.parse(JSON.parse(readFileSync(join(root, "setup.json"), "utf8")));
-        const worker = readWorkerConfig(readFileSync(join(root, "wrangler.jsonc"), "utf8"));
+        const worker = readWorkerConfig(readFileSync(join(root, "worker-settings.json"), "utf8"));
         const gaps = liveIntentGaps(intent, worker);
         if (gaps.auth || gaps.requireLive)
           return [

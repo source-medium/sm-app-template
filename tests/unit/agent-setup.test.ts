@@ -24,7 +24,7 @@ function fixture({
   installExit = 0,
   browserInstallExit = 0,
   repairBrowser = true,
-  minimum = ">=22.22.1",
+  minimum = "^22.23.0 || ^24.22.0 || ^26.12.0",
   runtimeInstallExit = 0,
   libraries = true,
 } = {}) {
@@ -58,7 +58,7 @@ function fixture({
       // Simulate downloading a supported Node by lowering only this fixture's
       // artificial minimum before launching the real bootstrap again.
       const pkgPath = ${JSON.stringify(join(dir, "package.json"))};
-      const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')); pkg.engines.node = '>=22.22.1'; fs.writeFileSync(pkgPath, JSON.stringify(pkg));
+      const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')); pkg.engines.node = '^22.23.0 || ^24.22.0 || ^26.12.0'; fs.writeFileSync(pkgPath, JSON.stringify(pkg));
       const result = require('node:child_process').spawnSync(process.execPath, process.argv.slice(process.argv.indexOf('--') + 2), { stdio: 'inherit', env: process.env });
       process.exit(result.status ?? 1);
     }
@@ -159,15 +159,15 @@ describe("cloud agent bootstrap", () => {
   });
 
   it("rejects an unsupported local runtime before installing", () => {
-    const project = fixture({ minimum: ">=99.0.0" });
+    const project = fixture({ minimum: "^99.0.0" });
     const result = project.run(false, false);
     expect(result.status).toBe(1);
     expect(project.calls()).toEqual([]);
-    expect(result.stderr).toContain("Use Node >=99.0.0");
+    expect(result.stderr).toContain("Use Node ^99.0.0");
   });
 
   it("repairs an old cloud runtime without a global install and persists it for subsequent commands", () => {
-    const project = fixture({ minimum: ">=99.0.0" });
+    const project = fixture({ minimum: "^99.0.0" });
     const result = project.run(true);
     expect(result.status, result.stderr).toBe(0);
     expect(project.calls().map((call) => call.args[2])).toEqual(["--package=node@24", "--package=pnpm@10.34.5"]);
@@ -176,7 +176,7 @@ describe("cloud agent bootstrap", () => {
   });
 
   it("fails clearly when the cloud runtime download is blocked", () => {
-    const project = fixture({ minimum: ">=99.0.0", runtimeInstallExit: 19 });
+    const project = fixture({ minimum: "^99.0.0", runtimeInstallExit: 19 });
     const result = project.run(true);
     expect(result.status).toBe(19);
     expect(project.calls()).toHaveLength(1);

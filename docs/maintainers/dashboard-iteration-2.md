@@ -12,7 +12,7 @@ this work.
 | Stage | Scope                                                                                                                                                                                                                                                                                               | State                                                           |
 | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
 | S1    | Request ids and completed-job statistics on every query line; the query cache adapter (memory tier, single-flight, hard expiry); metadata split into schema, catalog and observation reads with their own policies; Refresh bypass in the Refresh action's own render; "Loaded at" provenance; docs | Implemented and tested                                          |
-| S2    | KV tier behind the `APP_QUERY_CACHE` binding, resolved through OpenNext's Cloudflare context; Connection page and `pnpm diagnose` name the tiers; `wrangler.jsonc` ships the binding commented with the create command                                                                              | Implemented; KV exercised on Miniflare in `tests/workerd`       |
+| S2    | KV tier behind the `APP_QUERY_CACHE` binding, resolved through the Worker binding; Connection page and `pnpm diagnose` name the tiers; `docs/cloud.md` describes the optional binding                                                                                                               | Implemented; KV exercised on Miniflare in `tests/workerd`       |
 | S3    | Pending indicators on preset links, sidebar links and the Apply button (`useLinkStatus`, `useFormStatus`); a polite announcement beside the form; the `timing` Playwright project                                                                                                                   | Implemented and measured                                        |
 | S4    | `ComparisonPlan` with two slots, range intent, calendar alignment, `compare2` and `baseline=a\|b`; third window in `period-sql`; Overview, Products, Paid marketing, Geography and All stores show both slots on KPI cards and switch overlay and change columns without a request                  | Implemented and tested                                          |
 | S5    | Explore your data: searchable, categorised metric list folded over aliases, drawer with plain meaning first, View in report through `nav[].metrics`, Use in Vibe code; Fields and Data health kept and trimmed                                                                                      | Implemented and tested on the bundled catalog                   |
@@ -59,8 +59,8 @@ this work.
   workspace-wide data API context field was removed. It is not needed for
   per-store reporting labels.
 - Create the `APP_QUERY_CACHE` KV namespaces for the demo and managed deploys
-  (`pnpm exec wrangler kv namespace create APP_QUERY_CACHE`, once per Worker)
-  and paste the ids into `wrangler.jsonc`. Without them the cache is memory only.
+  (`pnpm exec cf kv namespaces create --title APP_QUERY_CACHE`, once per Worker)
+  and paste the ids into `cloudflare.config.ts`. Without them the cache is memory only.
 
 ## Verification
 

@@ -4,18 +4,17 @@
  * next, with KV's own expiry rules.
  */
 import { env } from "cloudflare:test";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { beforeEach, expect, it } from "vitest";
 import { goLive, requestHeaders, rowsResponse } from "../helpers/live";
 import { TEST_PASSWORD } from "../helpers/service-account";
 import { requireViewer } from "@/lib/auth/require-viewer";
 import { CACHE_POLICY } from "@/lib/data/query-cache";
 import {
-  kvCacheStore,
+  type kvCacheStore,
   QUERY_CACHE_BINDING,
   queryCacheTiers,
   resetQueryCache,
   setQueryCacheEnabled,
-  setQueryCacheStore,
 } from "@/lib/data/query-cache.server";
 
 type KvNamespace = Parameters<typeof kvCacheStore>[0] & { list(): Promise<{ keys: { name: string }[] }> };
@@ -23,10 +22,8 @@ const namespace = (env as Record<string, unknown>)[QUERY_CACHE_BINDING] as KvNam
 
 beforeEach(() => {
   setQueryCacheEnabled(true);
-  setQueryCacheStore(kvCacheStore(namespace));
   resetQueryCache();
 });
-afterEach(() => setQueryCacheStore(undefined));
 
 it("writes a cached result to KV with the policy's expiry and serves it to a fresh isolate", async () => {
   const fake = await goLive({ submit: () => rowsResponse([{ name: "total", type: "NUMERIC" }], [{ total: "42.50" }]) });
@@ -39,8 +36,9 @@ it("writes a cached result to KV with the policy's expiry and serves it to a fre
   };
   const first = await (await requireViewer({ live: true })).warehouse.query(request);
   expect(first.servedFrom).toBe("warehouse");
+  // The Worker registers the KV write with waitUntil after returning the result.
+  await expect.poll(async () => (await namespace.list()).keys.length).toBe(1);
   const { keys } = await namespace.list();
-  expect(keys).toHaveLength(1);
   expect(keys[0]?.name).toMatch(/^[0-9a-f]{64}$/);
   // A new isolate has no memory; KV answers without a warehouse job.
   resetQueryCache();

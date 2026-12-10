@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import cloudflareConfig from "../../cloudflare.config";
 import { configuredSecretValues, parseDotenv, readDevVars } from "../../scripts/lib/environment";
 
 let directory: string;
@@ -67,12 +68,27 @@ describe("Worker preview runtime values", () => {
     });
   });
 
-  it("reads .dev.vars alone and reports its absence", () => {
+  it("declares local auth for workerd without putting its value in a build or changing release bindings", () => {
+    writeFileSync(join(directory, ".dev.vars"), "APP_BASIC_AUTH=viewer:synthetic-password\nASSETS=invalid");
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(directory);
+    try {
+      const envFor = (mode: string) => cloudflareConfig({ mode, isPreview: false }).worker.env;
+      expect(envFor("development")).toEqual({ ASSETS: { type: "assets" }, APP_BASIC_AUTH: { type: "secret" } });
+      expect(envFor("production")).not.toHaveProperty("APP_BASIC_AUTH");
+      expect(envFor("preview")).not.toHaveProperty("APP_BASIC_AUTH");
+    } finally {
+      cwd.mockRestore();
+    }
+  });
+
+  it("uses cf development file precedence and reports absent Worker configuration", () => {
     expect(readDevVars(directory)).toBeNull();
     writeFileSync(join(directory, ".env.local"), "APP_BASIC_AUTH=viewer:local-synthetic-password-0123456789\n");
     expect(readDevVars(directory)).toBeNull();
     writeFileSync(join(directory, ".dev.vars"), "APP_STORE_ID=store_1\n");
     expect(readDevVars(directory)).toEqual({ APP_STORE_ID: "store_1" });
+    writeFileSync(join(directory, ".dev.vars.development"), "APP_REQUIRE_LIVE=true\n");
+    expect(readDevVars(directory)).toEqual({ APP_REQUIRE_LIVE: "true" });
   });
 });
 

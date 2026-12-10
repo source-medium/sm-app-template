@@ -7,7 +7,7 @@ const require = createRequire(import.meta.url);
 // Launch JavaScript directly: pnpm/.bin shims are not executable on Windows.
 export const nextCli = require.resolve("next/dist/bin/next");
 
-/** Kill descendants too, including Wrangler's workerd process. */
+/** Kill descendants too, including the workerd process. */
 export async function stopServer(child: ChildProcess, platform = process.platform): Promise<void> {
   if (!child.pid) return;
   const exited = () => child.exitCode !== null || child.signalCode !== null;

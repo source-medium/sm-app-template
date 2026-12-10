@@ -4,17 +4,18 @@
  * Live-mode tests use a generated, unregistered key and make no data requests.
  * Runtime values come from test bindings, never from your local app settings.
  */
-import { statSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseEnv } from "node:util";
-import { createTestHarness, unstable_readConfig } from "wrangler";
+import { createTestServer } from "@cloudflare/test-server";
+import { bindings } from "cf/config";
+import settings from "../worker-settings.json";
 import { appConfig } from "../app.config";
-import { root } from "./lib/environment";
+import { root, workerProject } from "./lib/environment";
 import { sampleEnvironment } from "./lib/sample-env";
 import { liveEnv, makeServiceAccountKey } from "../tests/helpers/service-account";
 
-const PORT = 8791;
-const BASE = `http://127.0.0.1:${PORT}`;
 const PASSWORD = "SmokeTestPassword0123456789abc";
 const signedIn = { Authorization: `Basic ${btoa(`viewer:${PASSWORD}`)}` };
 const FIRST = appConfig.nav[0]?.href ?? "/";
@@ -39,7 +40,13 @@ type Mode = {
   env: string;
   workerEnv?: "preview";
   /** Path, request, status, text the body contains, headers the response carries. */
-  checks: [string, { method?: string; headers?: Record<string, string> }, number, string?, Record<string, string>?][];
+  checks: [
+    string,
+    { method?: string; sameOrigin?: boolean; headers?: Record<string, string> },
+    number,
+    string?,
+    Record<string, string>?,
+  ][];
 };
 const modes: Mode[] = [
   {
@@ -48,12 +55,12 @@ const modes: Mode[] = [
     checks: [
       ["/healthz", {}, 200],
       ["/connection", {}, 200, "Check connection"],
-      ["/connection/check", { method: "POST", headers: { origin: BASE } }, 200, "sample"],
+      ["/connection/check", { method: "POST", sameOrigin: true }, 200, "sample"],
       ["/connection/check", { method: "POST", headers: { origin: "https://other.example" } }, 403],
       ["/data-dictionary?store=sample-store-a&relation=obt_orders", {}, 200, '"fields":'],
       [FIRST, {}, 200, "Sample data"],
       [LAST, {}, 200, "Sample data"],
-      // An encoded # and & in one value must not cut or add parameters (the @opennextjs/aws patch).
+      // An encoded # and & in one value must not cut or add parameters.
       [`${LAST}?q=%23smoke%26%25store%3Devil&store=smoke`, {}, 200, `href="${FIRST}?store=smoke"`],
       // ASSETS sends whole files; worker.ts answers the range a video player asks for.
       // Safari plays a clip only with its own type and a 206.
@@ -73,7 +80,7 @@ const modes: Mode[] = [
     checks: [
       [FIRST, {}, 401],
       ["/connection", {}, 401],
-      ["/connection/check", { method: "POST", headers: { origin: BASE } }, 401],
+      ["/connection/check", { method: "POST", sameOrigin: true }, 401],
       ["/data-dictionary?store=sample-store-a&relation=obt_orders", {}, 401],
       [FIRST, { headers: { RSC: "1" } }, 401],
       [FIRST, { headers: { RSC: "1", "Next-Router-Prefetch": "1" } }, 401],
@@ -91,7 +98,7 @@ const modes: Mode[] = [
       [CLIP, { headers: { Range: "bytes=0-1" } }, 401],
       ["/paid-marketing/export", {}, 401],
       [FIRST, { headers: signedIn }, 200, "Sample data"],
-      // Files from public/ (and the build id) pass the guard too (run_worker_first in wrangler.jsonc).
+      // Files from public/ (and the build id) pass the guard too (runWorkerFirst in cloudflare.config.ts).
       ["/BUILD_ID", {}, 401],
       ["/healthz", {}, 200],
       // The app icon carries no data and loads before a viewer signs in.
@@ -231,39 +238,27 @@ for (const [feature, path, content] of [
 }
 
 const failures: string[] = [];
-const configPath = join(root, "wrangler.jsonc");
-const configs = {
-  production: unstable_readConfig({ config: configPath }),
-  preview: unstable_readConfig({ config: configPath, env: "preview" }),
-};
-const worker = createTestHarness();
+// Give this test build its own synthetic bindings. Keep the checked deployment artifact intact.
+const project = mkdtempSync(join(tmpdir(), "sm-worker-smoke-"));
+const worker = createTestServer({ workers: [{ projectDir: project }] });
 try {
+  const output = ".cloudflare/output/v1";
+  cpSync(join(workerProject, output), join(project, output), { recursive: true });
+  const configPath = join(project, output, "workers/default/worker.config.json");
+  const config = JSON.parse(readFileSync(configPath, "utf8"));
+  for (const name of Object.keys(sampleEnvironment)) config.env[name] = { type: "text", value: "" };
+  writeFileSync(configPath, JSON.stringify(config));
   for (const mode of modes) {
-    // Replace all app bindings on every reload, retaining the environment's
-    // configured defaults (including preview's APP_REQUIRE_LIVE). Explicit
-    // secrets override local dotenv files without changing the real config.
-    const defaults = Object.fromEntries(
-      Object.entries(configs[mode.workerEnv ?? "production"].vars).filter(
-        (entry): entry is [string, string] => typeof entry[1] === "string",
-      ),
+    const defaults = mode.workerEnv === "preview" ? settings.preview.vars : settings.vars;
+    const values = { ...sampleEnvironment, ...defaults, ...parseEnv(mode.env) };
+    const envOverrides = Object.fromEntries(
+      Object.entries(values).map(([key, value]) => [key, bindings.text(value ?? "")]),
     );
-    const secrets = { ...sampleEnvironment, ...defaults };
-    for (const [name, value] of Object.entries(parseEnv(mode.env))) {
-      if (value !== undefined) secrets[name] = value;
-    }
-    await worker.update({
-      root,
-      workers: [
-        {
-          configPath,
-          env: mode.workerEnv,
-          secrets,
-        },
-      ],
-    });
-    await worker.listen();
-    for (const [path, init, status, text, headers = {}] of mode.checks) {
-      const response = await worker.fetch(`${BASE}${path}`, init);
+    await worker.update({ workers: [{ projectDir: project, envOverrides }] });
+    const { url } = await worker.listen();
+    for (const [path, { sameOrigin, ...init }, status, text, headers = {}] of mode.checks) {
+      if (sameOrigin) init.headers = { ...init.headers, origin: url.origin };
+      const response = await worker.fetch(new URL(path, url), init);
       const body = await response.text();
       const ok =
         response.status === status &&
@@ -277,7 +272,11 @@ try {
     }
   }
 } finally {
-  await worker.close();
+  try {
+    await worker.close();
+  } finally {
+    rmSync(project, { recursive: true, force: true });
+  }
 }
 if (failures.length > 0) {
   for (const failure of failures) console.error(failure);

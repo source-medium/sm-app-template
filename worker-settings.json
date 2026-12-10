@@ -1,0 +1,12 @@
+{
+  "name": "sm-app",
+  "vars": {
+    "APP_ENVIRONMENT": "production"
+  },
+  "preview": {
+    "vars": {
+      "APP_ENVIRONMENT": "preview",
+      "APP_REQUIRE_LIVE": "true"
+    }
+  }
+}

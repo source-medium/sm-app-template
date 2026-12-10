@@ -1,28 +1,20 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseConfig } from "@/lib/config/env.server";
-import pkg from "../../package.json";
-import { readWorkerConfig } from "../../scripts/lib/setup";
+import settings from "../../worker-settings.json";
+import config from "../../cloudflare.config";
 
-const config = readWorkerConfig(readFileSync("wrangler.jsonc", "utf8")) as ReturnType<typeof readWorkerConfig> & {
-  compatibility_date: string;
-  compatibility_flags: string[];
-  preview_urls: boolean;
-  env: { preview: { vars: Record<string, string>; previews: { vars: Record<string, string> } } };
-};
+const production = config({ mode: "production", isPreview: false });
+const preview = config({ mode: "preview", isPreview: true });
 
 describe("hosted preview configuration", () => {
-  it("requires live data for both the preview Worker and its branch previews", () => {
-    for (const vars of [config.env.preview.vars, config.env.preview.previews.vars]) {
-      expect(vars.APP_REQUIRE_LIVE).toBe("true");
-      expect(parseConfig(vars)).toMatchObject({ status: "error" });
-    }
+  it("requires live data in previews", () => {
+    expect(preview.worker.env).toMatchObject({ APP_REQUIRE_LIVE: { type: "text", value: "true" } });
+    expect(parseConfig(settings.preview.vars)).toMatchObject({ status: "error" });
   });
-
-  it("targets the separate preview Worker and inherits Base secrets without enabling production Version URLs", () => {
-    expect(pkg.scripts["deploy:preview"]).toContain("wrangler preview --env preview");
-    expect(pkg.scripts["deploy:preview"]).not.toContain("--ignore-base-config");
-    expect(config.preview_urls).toBe(false);
+  it("separates preview and production Workers and keeps production version URLs disabled", () => {
+    expect(preview.worker.name).toBe(settings.name + "-preview");
+    expect(production.worker.previewUrls).toBe(false);
   });
 });
 
@@ -35,7 +27,7 @@ describe("workerd tests", () => {
     return date === worker.compatibility_date && JSON.stringify(flags) === JSON.stringify(worker.compatibility_flags)
       ? []
       : [
-          "`vitest.config.mts` runs workerd unlike `wrangler.jsonc`; copy wrangler.jsonc's compatibility date and flags.",
+          "`vitest.config.mts` runs workerd unlike `cloudflare.config.ts`; copy the Worker's compatibility date and flags.",
         ];
   };
 
@@ -49,6 +41,11 @@ describe("workerd tests", () => {
   });
 
   it("run on the deployed Worker's compatibility date and flags", () => {
-    expect(runtimeDrift(readFileSync("vitest.config.mts", "utf8"), config)).toEqual([]);
+    expect(
+      runtimeDrift(readFileSync("vitest.config.mts", "utf8"), {
+        compatibility_date: production.worker.compatibilityDate,
+        compatibility_flags: production.worker.compatibilityFlags,
+      }),
+    ).toEqual([]);
   });
 });

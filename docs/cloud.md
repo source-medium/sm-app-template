@@ -30,20 +30,19 @@ Do not point a customer's deploy at the upstream template repository.
 
 The agent handles these one-time steps with your authorization:
 
-1. Sign in to Cloudflare with the project-local `pnpm exec wrangler login`.
+1. Sign in to Cloudflare with the project-local `pnpm exec cf auth login`.
    Confirm the account, namespace, repository and unique Worker name first.
-   Artifacts needs Read/Edit permissions; refresh an older Wrangler login if
+   Artifacts needs Read/Edit permissions; refresh an older cf login if
    it lacks Artifacts access. You complete sign-in and billing privately.
-2. Use the installed `wrangler artifacts repos` commands to create the app's
+2. Use `cf artifacts namespaces repos create` to create the app's
    repository in the chosen namespace (`default` is enough for one app).
-   Creating a repository also creates a missing namespace. Reuse an existing
+   Create a missing namespace with `cf artifacts namespaces create` first. Reuse an existing
    repository during iteration; do not create a second copy.
 3. Configure Git with the returned HTTPS remote and repo-scoped write access.
    Keep token values out of chat, command arguments, logs and remote URLs.
-   Set `WRANGLER_WRITE_LOGS=false` when capturing credential-bearing CLI output
-   privately, and use a secure Git credential helper or process-scoped Git
+   Capture credential-bearing CLI output privately and use a secure Git credential helper or process-scoped Git
    configuration. Treat returned tokens as opaque credentials. Track their
-   expiration; renew repo-scoped access with `wrangler artifacts repos issue-token`
+   expiration; renew repo-scoped access with `cf artifacts namespaces tokens create`
    and replace the saved credential when needed. Never store a token in tracked
    files or `.git/config`. Follow [Artifacts Git authentication](https://developers.cloudflare.com/artifacts/api/git-protocol/).
 4. Preserve the upstream remote, add the customer's remote as `cloudflare`,
@@ -115,7 +114,7 @@ and [environment guide](https://code.claude.com/docs/en/cloud-environments).
 
 Connect the **Production Worker** first for the initial sample app, then the
 **Preview Worker** and its data before iteration. Both use the same repository.
-The agent supplies the name from `wrangler.jsonc` (initially `sm-app`); choose
+The agent supplies the name from `worker-settings.json` (initially `sm-app`); choose
 a unique name first if either target already belongs to another app.
 
 For Artifacts, open [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages),
@@ -129,7 +128,7 @@ GitHub source, choose **Import a repository** instead. See [Cloudflare's Artifac
 | Worker name       | `<app>` (initially `sm-app`)                         | `<app>-preview`                                                |
 | Production branch | `main`                                               | `main`                                                         |
 | Build command     | `pnpm exec playwright install --only-shell chromium` | `pnpm exec playwright install --only-shell chromium`           |
-| Deploy command    | `pnpm run deploy`                                    | `pnpm run deploy --env preview`                                |
+| Deploy command    | `pnpm run deploy`                                    | `pnpm run deploy:preview-base`                                 |
 | Preview command   | Unused                                               | `pnpm run deploy:preview`                                      |
 | Production builds | Enabled                                              | Disabled                                                       |
 | Preview builds    | Disabled                                             | Enabled for trusted non-production branches                    |
@@ -146,7 +145,7 @@ libraries automatically in Workers Builds, using the locked Playwright
 dependency list and Ubuntu's signed package repositories. Packages are extracted
 to a temporary directory for the test process, then removed; no root access,
 system changes, or extra build variables are needed. Both deployment
-commands then run **`pnpm check:deploy`**: format/lint/types/guardrails/unit
+commands build the Worker in a private temporary directory and run the **`pnpm check:deploy`** stages: format/lint/types/guardrails/unit
 checks, one sanitized Cloudflare build, secret isolation, browser tests, and
 Worker smoke tests. All tests reuse that build; only a passing gate uploads it. The
 same gate runs for local deployment, so GitHub CI is never the release gate.
@@ -178,7 +177,7 @@ app credentials in runtime settings only. See [Builds settings](https://develope
 For Artifacts, check **Advanced settings → API token** before connecting. An
 older build token may lack Artifacts permissions; choose **Create new token**
 and confirm its deployment access instead of reusing that incompatible token.
-Wrangler's local login is separate and does not update the hosted build token.
+Your local cf login is separate and does not update the hosted build token.
 If the form reports an internal error, check the actual failure before retrying:
 `The Workers Builds token cannot authenticate with Cloudflare Artifacts` means
 the selected build token needs Artifacts access.
@@ -190,14 +189,8 @@ numbers. Complete [Connect your data](#connect-your-data) and
 Every successful push to `main` checks and deploys production automatically.
 Task branches build on `<app>-preview` and get their own Worker Preview URL
 under its **Previews** tab. Production keeps serving its current version if
-checks fail. Keep production Version URLs disabled; adding `--env preview`
-to the production Worker's preview command does not replace the separate
-preview Worker. See [environment setup](https://developers.cloudflare.com/workers/ci-cd/builds/advanced-setups/#wrangler-environments)
+checks fail. Keep production Version URLs disabled. Configure the separate preview Worker with the commands above. See [environment setup](https://developers.cloudflare.com/workers/ci-cd/builds/advanced-setups/#wrangler-environments)
 and [preview hosts](https://developers.cloudflare.com/workers/previews/custom-domains/).
-
-For an existing Worker using the old preview system, follow Cloudflare's
-[one-time switch](https://developers.cloudflare.com/workers/ci-cd/builds/build-branches/#existing-workers-connected-to-builds)
-before setting the Preview command. Do not turn on production `preview_urls`.
 
 **Setup is complete only after the first real task-branch push creates a
 passing preview build for that commit.** Check the actual commands and source
@@ -215,12 +208,12 @@ entries across Worker restarts and locations, give each Worker a KV namespace
 bound as `APP_QUERY_CACHE`:
 
 ```sh
-pnpm exec wrangler kv namespace create APP_QUERY_CACHE
-pnpm exec wrangler kv namespace create APP_QUERY_CACHE --env preview
+pnpm exec cf kv namespaces create --title sm-app-query-cache
+pnpm exec cf kv namespaces create --title sm-app-preview-query-cache
 ```
 
-Copy each printed `id` into the matching `kv_namespaces` entry in
-`wrangler.jsonc` (the template ships them commented out) and deploy. The
+Add `APP_QUERY_CACHE: bindings.kv({ id: preview ? "<preview-id>" : "<production-id>" })`
+to `worker.env` in `cloudflare.config.ts` using the returned namespace IDs, then deploy. The
 Connection page and `pnpm diagnose` report which tiers are in use. The
 namespace holds only query results keyed by a digest, each expiring at the end
 of its policy's stale window (docs/data.md#the-query-cache); it is never shared
@@ -370,8 +363,8 @@ you enter credentials privately.
    Do not put this block in build settings or the preview Worker's
    **Production** tab. Production and Previews Base are different settings
    even on the preview Worker.
-3. If production restricts a store, add the same `APP_STORE_ID` as a secret in
-   Previews Base. Match any custom `BIGQUERY_MAX_BYTES_BILLED` limit too.
+3. If production restricts a store, set the same `APP_STORE_ID` in `worker-settings.json` under
+   `preview.vars`. Match any custom `BIGQUERY_MAX_BYTES_BILLED` limit there too.
    These settings are not inherited from production. The repository already
    sets `APP_REQUIRE_LIVE=true` for previews, so missing credentials cannot
    produce sample reports. Do not remove that setting to clear an error.

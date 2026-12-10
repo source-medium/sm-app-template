@@ -1,6 +1,7 @@
 .next
-.open-next
-.wrangler
+.vinext
+.cloudflare
+dist
 node_modules
 pnpm-lock.yaml
 playwright-report

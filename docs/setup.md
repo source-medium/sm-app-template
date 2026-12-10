@@ -13,9 +13,9 @@ pnpm app:setup plan --production-build https://dash.cloudflare.com/your-account/
 pnpm app:setup status
 ```
 
-Use actual URLs copied from Cloudflare. Do not guess a branch URL. `setup.json` is owner intent, suitable for committing to your customer repository. It contains no credentials or completion flags. Optional workspace and allowed-viewer intent preserve the decisions already collected; verify the actual Access policy rather than treating that list as enforcement. Worker names remain in `wrangler.jsonc`; currency overrides, channel defaults and branding remain in `app.config.ts`.
+Use actual URLs copied from Cloudflare. Do not guess a branch URL. `setup.json` is owner intent, suitable for committing to your customer repository. It contains no credentials or completion flags. Optional workspace and allowed-viewer intent preserve the decisions already collected; verify the actual Access policy rather than treating that list as enforcement. Worker names remain in `worker-settings.json`; currency overrides, channel defaults and branding remain in `app.config.ts`.
 
-Choosing `--data live` writes root `vars.APP_REQUIRE_LIVE=true` into `wrangler.jsonc`. Deploy that change when connecting production. Previews already require live data. A missing credential then produces a configuration error instead of plausible sample numbers. Explicit sample demos remain supported before live setup. Changing intent back to sample does not remove an existing live requirement: intentionally edit that setting only when reverting to a demo.
+Choosing `--data live` writes root `vars.APP_REQUIRE_LIVE=true` into `worker-settings.json`. Deploy that change when connecting production. Previews already require live data. A missing credential then produces a configuration error instead of plausible sample numbers. Explicit sample demos remain supported before live setup. Changing intent back to sample does not remove an existing live requirement: intentionally edit that setting only when reverting to a demo.
 
 `pnpm app:setup status` observes local configuration, the current remote branch head, and the recorded URLs again each run. It never sends local credentials to a host. It reports pending verification when Access protects build identity. Its exit code is not a release approval. Use `pnpm diagnose` for local connectivity and the hosted Connection page after private sign-in for each hosted instance.
 
@@ -25,11 +25,13 @@ The command does not discover preview URLs, inspect Cloudflare build progress or
 
 Use Production credentials only for production. Reuse one Development credential for previews and optional local debugging. Do not create a third app or ask for a SourceMedium admin key.
 
-| Target          | Exact destination                             | With individual email sign-in                                                                 | With shared password                           |
-| --------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| Local           | `.env.local`, Development app                 | Use the Development block's shared password for localhost                                     | `SM_CONNECTION` and `APP_BASIC_AUTH`           |
-| Branch previews | `<worker>-preview` → Settings → Previews Base | Encrypted `SM_CONNECTION`; `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD`; omit `APP_BASIC_AUTH` | Encrypted `SM_CONNECTION` and `APP_BASIC_AUTH` |
-| Production      | `<worker>` → Settings → Variables and Secrets | Encrypted `SM_CONNECTION`; `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD`; omit `APP_BASIC_AUTH` | Encrypted `SM_CONNECTION` and `APP_BASIC_AUTH` |
+| Target          | Exact destination                             | With individual email sign-in                             | With shared password                           |
+| --------------- | --------------------------------------------- | --------------------------------------------------------- | ---------------------------------------------- |
+| Local           | `.env.local`, Development app                 | Use the Development block's shared password for localhost | `SM_CONNECTION` and `APP_BASIC_AUTH`           |
+| Branch previews | `<worker>-preview` → Settings → Previews Base | Encrypted `SM_CONNECTION`                                 | Encrypted `SM_CONNECTION` and `APP_BASIC_AUTH` |
+| Production      | `<worker>` → Settings → Variables and Secrets | Encrypted `SM_CONNECTION`                                 | Encrypted `SM_CONNECTION` and `APP_BASIC_AUTH` |
+
+For Access, put `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD` in the matching environment in `worker-settings.json`.
 
 Run `pnpm app:setup credentials local`, `preview` or `production` for the destination using your Worker name and sign-in choice. Create Access and its allowed-viewer policy using [auth.md](auth.md). Protect every production and preview hostname. Never paste the entire SourceMedium block into an Access environment: the issuer currently includes a shared password. Copy only the `SM_CONNECTION` value, without its variable name or quotes, into that encrypted secret's value field. Save and deploy. If an old shared password is present, remove `APP_BASIC_AUTH` from the same environment.
 

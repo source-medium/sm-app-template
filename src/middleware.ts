@@ -2,7 +2,7 @@
  * Early challenges, so a browser shows its sign-in prompt before any page
  * renders. This is a convenience, not the guard: requireViewer() re-checks
  * every data read. Runs in the standard (edge) middleware runtime, the one
- * both Cloudflare's OpenNext adapter and Vercel support.
+ * both vinext on Cloudflare and Vercel support.
  *
  * Public without a guard: built static assets, the app icon, and /healthz.
  */

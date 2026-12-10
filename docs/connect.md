@@ -26,7 +26,7 @@ The app has three states, always shown in the top bar:
 There is no partial mode and no fallback: a broken live configuration never
 quietly shows sample numbers.
 Hosted previews set `APP_REQUIRE_LIVE=true`: even a completely missing live
-block is an error. Run `pnpm app:setup plan --auth access --data live` (or `--auth basic`) before connecting production. This writes the production requirement into `wrangler.jsonc`; deploy it so accidentally removing the whole block cannot restore sample mode. See [setup.md](setup.md).
+block is an error. Run `pnpm app:setup plan --auth access --data live` (or `--auth basic`) before connecting production. This writes the production requirement into `worker-settings.json`; deploy it so accidentally removing the whole block cannot restore sample mode. See [setup.md](setup.md).
 
 ## 1. Run it locally on sample data
 
@@ -111,12 +111,12 @@ Connect that once for normal iteration. The steps below are a manual deployment
 alternative; a manual deploy alone does not configure push-to-deploy.
 
 1. Use a Cloudflare account on **Workers Paid**. Have your agent set `name` in
-   `wrangler.jsonc` to a unique Worker name for this app; keep that name for
+   `worker-settings.json` to a unique Worker name for this app; keep that name for
    subsequent deploys.
 2. In your repository's terminal, sign in and deploy:
 
    ```sh
-   pnpm exec wrangler login
+   pnpm exec cf auth login
    pnpm run deploy
    ```
 
@@ -131,10 +131,17 @@ alternative; a manual deploy alone does not configure push-to-deploy.
 
 3. Follow [Connect a hosted app](#connect-a-hosted-app) below to use live data.
 
-For later manual deployments, run `pnpm run deploy` from this same checkout. Runtime
-variables and secrets are retained, including `APP_STORE_ID`; `keep_vars: true`
-in `wrangler.jsonc` preserves variables set through the dashboard. Delete a
-runtime setting from the Worker explicitly when you intend to remove it.
+Set ordinary runtime values in `worker-settings.json`. Use `vars` for production
+and `preview.vars` for previews. For example, set `APP_STORE_ID` in the
+environment you want to scope to one store. Commit that change to your app repo.
+Enter credentials such as `SM_CONNECTION` and `APP_BASIC_AUTH` as encrypted
+Worker secrets in the corresponding Cloudflare environment.
+
+When upgrading an existing app, keep its Worker name. The production deploy
+checks for plaintext settings on the active deployment that the new build would
+remove. It lists their names and stops before upload. Declare the settings you
+want to keep, convert credentials to secrets, or delete obsolete settings in
+Cloudflare. The check also blocks a plaintext declaration that would overwrite an encrypted secret. Existing encrypted settings can stay in Cloudflare. Then run `pnpm run deploy` again.
 
 For automatic deployments, use [the shared Git workflow](cloud.md#3-connect-cloudflare-once).
 Runtime secrets belong to the Worker, not the build environment.
@@ -159,7 +166,7 @@ You only need to complete private entry and account steps it cannot perform.
 2. Open the production Worker, **not** the `<app>-preview` Worker. In
    **Settings > Variables and Secrets**, select **Production** if an environment
    selector is shown.
-   For a single-store app, add `APP_STORE_ID` using its exact `sm_store_id`;
+   For a single-store app, set `vars.APP_STORE_ID` in `worker-settings.json` to the exact `sm_store_id`;
    omit it to keep the multi-store picker. Add `SM_CONNECTION` as one
    **Secret**, then [configure the chosen sign-in](auth.md#configure-the-chosen-sign-in).
    First record live intent with `pnpm app:setup plan --auth access --data live` (or `--auth basic`), then deploy the generated `APP_REQUIRE_LIVE=true` setting. For Access, add only `SM_CONNECTION` from the issued block, keep the Access pair and remove `APP_BASIC_AUTH`. Save and deploy the settings.

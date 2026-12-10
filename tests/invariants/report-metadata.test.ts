@@ -1,7 +1,7 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { documentedIn, goLive, isExperimentalLookup, requestHeaders, rowsResponse } from "../helpers/live";
 import { TEST_PASSWORD } from "../helpers/service-account";
-import { resetQueryCache, setQueryCacheEnabled } from "@/lib/data/query-cache.server";
+import { resetQueryCache, setQueryCacheEnabled, setQueryCacheStore } from "@/lib/data/query-cache.server";
 import { googleError } from "../fake-bigquery/fake-bigquery";
 import { requireViewer } from "@/lib/auth/require-viewer";
 import { loadReportMetadata } from "@/lib/data/report-metadata.server";
@@ -9,9 +9,12 @@ vi.unmock("@/lib/request-scope");
 const schemaFields = ["table_name", "column_name", "data_type"].map((name) => ({ name, type: "STRING" }));
 const payloadFields = [{ name: "payload", type: "STRING" }];
 beforeEach(() => {
+  // Each case scripts a distinct warehouse response for the same store.
+  setQueryCacheStore(null);
   resetQueryCache();
   setQueryCacheEnabled(true);
 });
+afterEach(() => setQueryCacheStore(undefined));
 const schema = [
   ...["sm_store_id", "dataset_name", "table_name"].map((column_name) => ({
     table_name: "dim_data_dictionary",
