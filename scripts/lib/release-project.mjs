@@ -15,6 +15,8 @@ export function releaseProject(source) {
           ".vinext",
           ".next",
           "dist",
+          ".open-next",
+          ".wrangler",
           ".git",
           ".sm",
           ".agent-tools",
