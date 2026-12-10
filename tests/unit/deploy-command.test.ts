@@ -9,13 +9,27 @@ const directories: string[] = [];
 afterEach(() => directories.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 const checks = ["check", "test:secrets", "test:browser", "smoke:worker"];
 
+/** The Cloudflare account cf reads: Worker names, the latest deployment's versions and their bindings. */
+type Account = { scripts: string[]; versions?: Record<string, { name: string; type: string }[]> };
+const NEW_WORKER: Account = { scripts: [] };
+/** What the checked build declares (worker.config.json `env`). */
+const BUILD = { name: "sm-app", env: { ASSETS: { type: "assets" }, APP_ENVIRONMENT: { type: "text" } } };
+const search = (mode: string) =>
+  `cf workers scripts search --name sm-app --order-by name --per-page 100 --page 1 --mode ${mode}`.split(" ");
+
 // Execute the actual package scripts. Replace only subprocess boundaries so
 // failures cannot contact Cloudflare and do not run five real builds per test.
-function deploy(script: "deploy" | "deploy:preview" | "deploy:preview-base", failure = "", args = "") {
+function deploy(
+  script: "deploy" | "deploy:preview" | "deploy:preview-base",
+  failure = "",
+  args = "",
+  account: Account = NEW_WORKER,
+) {
   const dir = mkdtempSync(join(tmpdir(), "sm-deploy-command-"));
   directories.push(dir);
   const log = join(dir, "calls.jsonl");
   writeFileSync(log, "");
+  writeFileSync(join(dir, "account.json"), JSON.stringify(account));
   const stub = join(dir, "command.cjs");
   writeFileSync(
     stub,
@@ -27,6 +41,9 @@ function deploy(script: "deploy" | "deploy:preview" | "deploy:preview-base", fai
     const project = process.env.SM_RELEASE_PROJECT;
     if (command === 'pnpm' && args[0] === 'test:secrets') {
       fs.writeFileSync(path.join(project, 'checked'), 'verified');
+      const output = path.join(project, '.cloudflare/output/v1/workers/default');
+      fs.mkdirSync(output, { recursive: true });
+      fs.writeFileSync(path.join(output, 'worker.config.json'), ${JSON.stringify(JSON.stringify(BUILD))});
     }
     if (command === 'pnpm' && args[0] === 'smoke:worker') {
       fs.writeFileSync(path.join(process.cwd(), 'checked'), 'concurrent build');
@@ -34,6 +51,15 @@ function deploy(script: "deploy" | "deploy:preview" | "deploy:preview-base", fai
     }
     if (command === 'cf') {
       if (fs.readFileSync('checked', 'utf8') !== 'verified') process.exit(91);
+    }
+    if (command === 'cf' && args[0] === 'workers') {
+      const account = JSON.parse(fs.readFileSync(${JSON.stringify(join(dir, "account.json"))}, 'utf8'));
+      const versions = Object.keys(account.versions ?? {});
+      const result = { scripts: account.scripts.map((script_name) => ({ script_name })),
+        deployments: { deployments: versions.length ? [{ versions: versions.map((version_id) => ({ version_id, percentage: 100 })) }] : [] },
+        versions: { bindings: (account.versions ?? {})[args[3]] } }[args[1]];
+      process.stdout.write(JSON.stringify(result));
+    } else if (command === 'cf') {
       fs.writeFileSync(${JSON.stringify(join(dir, "upload-project"))}, process.cwd());
     }
     appendFileSync(${JSON.stringify(log)}, JSON.stringify([command, ...args]) + String.fromCharCode(10));
@@ -51,7 +77,11 @@ function deploy(script: "deploy" | "deploy:preview" | "deploy:preview-base", fai
     );
     chmodSync(shim, 0o755);
   }
-  for (const file of ["scripts/check-deploy.mjs", "scripts/lib/release-project.mjs"]) {
+  for (const file of [
+    "scripts/check-deploy.mjs",
+    "scripts/lib/release-project.mjs",
+    "scripts/lib/active-bindings.mjs",
+  ]) {
     const dest = join(dir, file);
     mkdirSync(resolve(dest, ".."), { recursive: true });
     cpSync(resolve(file), dest);
@@ -99,8 +129,36 @@ describe("deployment release gate", () => {
     expect(result.status, result.stderr).toBe(0);
     expect(result.calls).toEqual([
       ...checks.map((step) => ["pnpm", ...step.split(" ")]),
+      search("production"),
       ["cf", "deploy", "--mode", "production", "--prebuilt"],
     ]);
+  });
+
+  it("stops before upload when the build would drop a plaintext setting of the active deployment", () => {
+    const account = {
+      scripts: ["sm-app"],
+      versions: {
+        v1: [
+          { name: "APP_ENVIRONMENT", type: "plain_text" },
+          { name: "APP_STORE_ID", type: "plain_text" },
+          { name: "SM_CONNECTION", type: "secret_text" },
+        ],
+      },
+    };
+    const stopped = deploy("deploy", "", "", account);
+    expect(stopped.status).toBe(1);
+    expect(stopped.stderr).toContain("plaintext settings this build would remove: APP_STORE_ID.");
+    expect(stopped.calls.map((call) => call.slice(0, 4).join(" "))).toEqual([
+      ...checks.map((step) => `pnpm ${step}`),
+      "cf workers scripts search",
+      "cf workers deployments list",
+      "cf workers versions get",
+    ]);
+    // Declared in the build, the setting survives and the deploy proceeds.
+    account.versions.v1.splice(1, 1);
+    const passed = deploy("deploy", "", "", account);
+    expect(passed.status, passed.stderr).toBe(0);
+    expect(passed.calls.at(-1)).toEqual(["cf", "deploy", "--mode", "production", "--prebuilt"]);
   });
 
   it("publishes the preview base in its own mode and forwards dry runs", () => {
