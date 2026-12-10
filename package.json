@@ -29,8 +29,8 @@
     "build": "next build",
     "build:cloudflare": "tsx scripts/build-cloudflare.ts",
     "preview": "tsx --conditions=react-server scripts/diagnose.ts --dev-vars && cf dev",
-    "deploy": "pnpm check:deploy && cf deploy --prebuilt",
-    "deploy:preview": "pnpm check:deploy --preview && cf previews deploy --mode preview --prebuilt",
+    "deploy": "node scripts/check-deploy.mjs --publish",
+    "deploy:preview": "node scripts/check-deploy.mjs --publish --preview",
     "prepare": "simple-git-hooks",
     "smoke:worker": "tsx scripts/smoke-worker.ts",
     "test:live": "next build && SM_LIVE_E2E=1 playwright test",
@@ -40,7 +40,7 @@
     "check:deploy": "node scripts/check-deploy.mjs",
     "reconcile": "tsx scripts/reconcile.ts",
     "app:setup": "tsx --conditions=react-server scripts/setup.ts",
-    "deploy:preview-base": "pnpm check:deploy --preview-base && cf deploy --mode preview --prebuilt"
+    "deploy:preview-base": "node scripts/check-deploy.mjs --publish --preview-base"
   },
   "dependencies": {
     "@tanstack/react-table": "8.21.3",

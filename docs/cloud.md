@@ -145,7 +145,7 @@ libraries automatically in Workers Builds, using the locked Playwright
 dependency list and Ubuntu's signed package repositories. Packages are extracted
 to a temporary directory for the test process, then removed; no root access,
 system changes, or extra build variables are needed. Both deployment
-commands then run **`pnpm check:deploy`**: format/lint/types/guardrails/unit
+commands build the Worker in a private temporary directory and run the **`pnpm check:deploy`** stages: format/lint/types/guardrails/unit
 checks, one sanitized Cloudflare build, secret isolation, browser tests, and
 Worker smoke tests. All tests reuse that build; only a passing gate uploads it. The
 same gate runs for local deployment, so GitHub CI is never the release gate.

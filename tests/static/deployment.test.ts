@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseConfig } from "@/lib/config/env.server";
-import pkg from "../../package.json";
 import settings from "../../worker-settings.json";
 import config from "../../cloudflare.config";
 
@@ -16,7 +15,6 @@ describe("hosted preview configuration", () => {
   it("separates preview and production Workers and keeps production version URLs disabled", () => {
     expect(preview.worker.name).toBe(settings.name + "-preview");
     expect(production.worker.previewUrls).toBe(false);
-    expect(pkg.scripts["deploy:preview"]).toContain("cf previews deploy --mode preview --prebuilt");
   });
 });
 

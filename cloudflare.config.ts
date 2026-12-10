@@ -1,5 +1,6 @@
 import { bindings, defineConfig } from "cf/config";
 
+import { readDevVars } from "./scripts/lib/dev-vars.ts";
 import settings from "./worker-settings.json" with { type: "json" };
 
 export default defineConfig(({ mode, isPreview }) => {
@@ -20,12 +21,18 @@ export default defineConfig(({ mode, isPreview }) => {
       },
       env: {
         ASSETS: bindings.assets(),
-        ...Object.fromEntries(
-          Object.entries(preview ? settings.preview.vars : settings.vars).map(([name, value]) => [
-            name,
-            bindings.text(value),
-          ]),
-        ),
+        ...(mode === "development"
+          ? Object.fromEntries(
+              Object.keys(readDevVars(process.cwd()) ?? {})
+                .filter((key) => key !== "ASSETS")
+                .map((key) => [key, bindings.secret()]),
+            )
+          : Object.fromEntries(
+              Object.entries(preview ? settings.preview.vars : settings.vars).map(([name, value]) => [
+                name,
+                bindings.text(value),
+              ]),
+            )),
       },
     },
   };

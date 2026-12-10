@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -11,7 +11,7 @@ const checks = ["check", "test:secrets", "test:browser", "smoke:worker"];
 
 // Execute the actual package scripts. Replace only subprocess boundaries so
 // failures cannot contact Cloudflare and do not run five real builds per test.
-function deploy(script: "deploy" | "deploy:preview", failure = "", args = "") {
+function deploy(script: "deploy" | "deploy:preview" | "deploy:preview-base", failure = "", args = "") {
   const dir = mkdtempSync(join(tmpdir(), "sm-deploy-command-"));
   directories.push(dir);
   const log = join(dir, "calls.jsonl");
@@ -21,11 +21,20 @@ function deploy(script: "deploy" | "deploy:preview", failure = "", args = "") {
     stub,
     `
     const { appendFileSync } = require('node:fs');
-    const { spawnSync } = require('node:child_process');
+    const fs = require('node:fs');
+    const path = require('node:path');
     const [command, ...args] = process.argv.slice(2);
-    if (command === 'pnpm' && args[0] === 'check:deploy') {
-      const result = spawnSync(${JSON.stringify(`"${process.execPath}" "${resolve("scripts/check-deploy.mjs")}"`)} + (args.includes('--preview') ? ' --preview' : ''), { shell: true, stdio: 'inherit' });
-      process.exit(result.status ?? 1);
+    const project = process.env.SM_RELEASE_PROJECT;
+    if (command === 'pnpm' && args[0] === 'test:secrets') {
+      fs.writeFileSync(path.join(project, 'checked'), 'verified');
+    }
+    if (command === 'pnpm' && args[0] === 'smoke:worker') {
+      fs.writeFileSync(path.join(process.cwd(), 'checked'), 'concurrent build');
+      if (fs.readFileSync(path.join(project, 'checked'), 'utf8') !== 'verified') process.exit(90);
+    }
+    if (command === 'cf') {
+      if (fs.readFileSync('checked', 'utf8') !== 'verified') process.exit(91);
+      fs.writeFileSync(${JSON.stringify(join(dir, "upload-project"))}, process.cwd());
     }
     appendFileSync(${JSON.stringify(log)}, JSON.stringify([command, ...args]) + String.fromCharCode(10));
     process.exit(command === 'pnpm' && args.join(' ') === ${JSON.stringify(failure)} ? 37 : 0);
@@ -42,6 +51,15 @@ function deploy(script: "deploy" | "deploy:preview", failure = "", args = "") {
     );
     chmodSync(shim, 0o755);
   }
+  for (const file of ["scripts/check-deploy.mjs", "scripts/lib/release-project.mjs"]) {
+    const dest = join(dir, file);
+    mkdirSync(resolve(dest, ".."), { recursive: true });
+    cpSync(resolve(file), dest);
+  }
+  const cfPackage = join(dir, "node_modules/cf");
+  mkdirSync(join(cfPackage, "bin"), { recursive: true });
+  writeFileSync(join(cfPackage, "package.json"), '{"name":"cf"}');
+  writeFileSync(join(cfPackage, "bin/cf"), `process.argv.splice(2, 0, "cf"); require(${JSON.stringify(stub)});`);
   const result = spawnSync(pkg.scripts[script] + args, {
     cwd: dir,
     shell: true,
@@ -49,6 +67,8 @@ function deploy(script: "deploy" | "deploy:preview", failure = "", args = "") {
     timeout: 15_000,
     env: { ...process.env, PATH: dir + delimiter + process.env.PATH },
   });
+  if (existsSync(join(dir, "upload-project")))
+    expect(existsSync(readFileSync(join(dir, "upload-project"), "utf8"))).toBe(false);
   return {
     ...result,
     calls: readFileSync(log, "utf8")
@@ -74,8 +94,14 @@ describe("deployment release gate", () => {
     expect(result.status, result.stderr).toBe(0);
     expect(result.calls).toEqual([
       ...checks.map((step) => ["pnpm", ...step.split(" ")]),
-      ["cf", "deploy", "--prebuilt"],
+      ["cf", "deploy", "--mode", "production", "--prebuilt"],
     ]);
+  });
+
+  it("publishes the preview base in its own mode and forwards dry runs", () => {
+    const result = deploy("deploy:preview-base", "", " --dry-run");
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.calls.at(-1)).toEqual(["cf", "deploy", "--mode", "preview", "--prebuilt", "--dry-run"]);
   });
 
   it("uses the same gate for branch previews", () => {

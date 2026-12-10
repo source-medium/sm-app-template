@@ -17,7 +17,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { appConfig } from "../app.config";
-import { buildFiles, configuredSecretValues, root } from "./lib/environment";
+import { buildFiles, configuredSecretValues, root, workerProject } from "./lib/environment";
 import { sampleEnvironment as cleared } from "./lib/sample-env";
 import { nextCli, startServer } from "./lib/test-server";
 import { testPortOffset } from "./lib/test-ports";
@@ -90,7 +90,7 @@ if (nextBuild.error) throw nextBuild.error;
 if (nextBuild.status !== 0) process.exit(nextBuild.status ?? 1);
 
 const outputs = [
-  ...buildFiles(join(root, ".cloudflare/output/v1")),
+  ...buildFiles(join(workerProject, ".cloudflare/output/v1")),
   ...buildFiles(join(root, ".next/static")).filter((path) => /\.(js|css|map|json)$/.test(path)),
   ...buildFiles(join(root, ".next/server/app")).filter((path) => /\.(html|rsc|body|meta|map)$/.test(path)),
 ];

@@ -35,7 +35,7 @@ function trackedEnvFiles(): string[] | null {
 }
 
 async function main(): Promise<void> {
-  const vars = devVars ? readDevVars() : null;
+  const vars = devVars ? readDevVars(root) : null;
   if (!devVars) loadLocalEnvironment();
   const config = parseConfig(devVars ? (vars ?? {}) : process.env);
   console.log(`SourceMedium app${devVars ? " (Worker preview, from .dev.vars)" : ""}: ${describeConfig(config)}`);

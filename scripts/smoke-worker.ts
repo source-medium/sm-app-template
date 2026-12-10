@@ -12,7 +12,7 @@ import { createTestServer } from "@cloudflare/test-server";
 import { bindings } from "cf/config";
 import settings from "../worker-settings.json";
 import { appConfig } from "../app.config";
-import { root } from "./lib/environment";
+import { root, workerProject } from "./lib/environment";
 import { sampleEnvironment } from "./lib/sample-env";
 import { liveEnv, makeServiceAccountKey } from "../tests/helpers/service-account";
 
@@ -243,7 +243,7 @@ const project = mkdtempSync(join(tmpdir(), "sm-worker-smoke-"));
 const worker = createTestServer({ workers: [{ projectDir: project }] });
 try {
   const output = ".cloudflare/output/v1";
-  cpSync(join(root, output), join(project, output), { recursive: true });
+  cpSync(join(workerProject, output), join(project, output), { recursive: true });
   const configPath = join(project, output, "workers/default/worker.config.json");
   const config = JSON.parse(readFileSync(configPath, "utf8"));
   for (const name of Object.keys(sampleEnvironment)) config.env[name] = { type: "text", value: "" };

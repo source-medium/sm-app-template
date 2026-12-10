@@ -2,30 +2,15 @@
 import nextEnv from "@next/env";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { parseEnv } from "node:util";
+import { parseDotenv } from "./dev-vars";
+export { parseDotenv, readDevVars } from "./dev-vars";
 
 export const root = join(import.meta.dirname, "..", "..");
 
+export const workerProject = process.env.SM_RELEASE_PROJECT || root;
+
 export function loadLocalEnvironment(): void {
   nextEnv.loadEnvConfig(root, true, { info: () => undefined, error: console.error });
-}
-
-/**
- * KEY=value lines in dotenv style (Node's `parseEnv`): optional export prefix
- * and quotes, inline comments, no interpolation. A leading byte-order mark, as
- * some Windows editors write, is dropped as dotenv and cf drop it.
- */
-export function parseDotenv(text: string): Record<string, string> {
-  return { ...parseEnv(text.replace(/^\uFEFF/, "")) } as Record<string, string>;
-}
-
-/**
- * The runtime values a local Worker preview serves: `.dev.vars` alone, as
- * `cf dev` reads it, never `.env.local`. Null when the file is absent.
- */
-export function readDevVars(directory = root): Record<string, string> | null {
-  const path = join(directory, ".dev.vars");
-  return existsSync(path) ? parseDotenv(readFileSync(path, "utf8")) : null;
 }
 
 /**
