@@ -125,52 +125,23 @@ export function AppSidebar({
 }
 
 type NavGroupsProps = { fixedStore: boolean; storeCount: Promise<number | null> };
-type Known = { store: string | null; missing: Record<string, string> };
-
-/** One Suspense boundary per check: a new boundary may show its fallback, so a navigation (a transition) never waits. */
-const checkKeys = new WeakMap<Promise<Record<string, string>>, number>();
-let nextCheckKey = 0;
-function checkKey(check: Promise<Record<string, string>>) {
-  let key = checkKeys.get(check);
-  if (key === undefined) checkKeys.set(check, (key = nextCheckKey++));
-  return key;
-}
-
 function StreamedNavGroups({
   missing,
   store,
   ...props
 }: NavGroupsProps & { missing: Promise<Record<string, string>>; store: string | null }) {
-  const [known, setKnown] = useState<Known>({ store, missing: {} });
-  return (
-    <Suspense
-      key={checkKey(missing)}
-      fallback={<NavGroups {...props} missing={known.store === store ? known.missing : {}} />}
-    >
-      <ResolvedNavGroups {...props} missing={missing} store={store} onResolved={setKnown} />
-    </Suspense>
-  );
-}
-
-function ResolvedNavGroups({
-  missing,
-  store,
-  onResolved,
-  ...props
-}: NavGroupsProps & {
-  missing: Promise<Record<string, string>>;
-  store: string | null;
-  onResolved: React.Dispatch<React.SetStateAction<Known>>;
-}) {
-  const resolved = use(missing);
-  useEffect(
-    () =>
-      onResolved((known) =>
-        known.store === store && known.missing === resolved ? known : { store, missing: resolved },
-      ),
-    [onResolved, resolved, store],
-  );
-  return <NavGroups {...props} missing={resolved} />;
+  const [known, setKnown] = useState<{ store: string | null; missing: Record<string, string> }>();
+  // Keep the links mounted while availability loads so a keyboard user's focus survives the result.
+  useEffect(() => {
+    let current = true;
+    void missing.then((resolved) => {
+      if (current) setKnown({ store, missing: resolved });
+    });
+    return () => {
+      current = false;
+    };
+  }, [missing, store]);
+  return <NavGroups {...props} missing={known?.store === store ? known.missing : undefined} />;
 }
 
 function NavGroups({ missing = {}, fixedStore, storeCount }: NavGroupsProps & { missing?: Record<string, string> }) {
