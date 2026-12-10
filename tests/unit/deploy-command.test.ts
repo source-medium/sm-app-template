@@ -80,6 +80,11 @@ function deploy(script: "deploy" | "deploy:preview" | "deploy:preview-base", fai
 }
 
 describe("deployment release gate", () => {
+  it("pins the same exact Node release for CI and hosted builds", () => {
+    const pin = readFileSync(new URL("../../.node-version", import.meta.url), "utf8").trim();
+    expect(pin).toMatch(/^\d+\.\d+\.\d+$/);
+  });
+
   it.each(checks)("a failed %s blocks publication and all later steps", (failure) => {
     const result = deploy("deploy", failure);
     expect(result.error).toBeUndefined();
