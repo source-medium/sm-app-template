@@ -10,7 +10,12 @@ afterEach(() => directories.splice(0).forEach((dir) => rmSync(dir, { recursive: 
 const checks = ["check", "test:secrets", "test:browser", "smoke:worker"];
 
 /** The Cloudflare account cf reads: Worker names, the latest deployment's versions and their bindings. */
-type Account = { scripts: string[]; versions?: Record<string, { name: string; type: string }[]> };
+type Account = {
+  scripts: string[];
+  versions?: Record<string, { name: string; type: string }[]>;
+  /** Every read fails, as with an outage or a token that cannot read Workers. */
+  unreachable?: boolean;
+};
 const NEW_WORKER: Account = { scripts: [] };
 /** What the checked build declares (worker.config.json `env`). */
 const BUILD = { name: "sm-app", env: { ASSETS: { type: "assets" }, APP_ENVIRONMENT: { type: "text" } } };
@@ -54,6 +59,11 @@ function deploy(
     }
     if (command === 'cf' && args[0] === 'workers') {
       const account = JSON.parse(fs.readFileSync(${JSON.stringify(join(dir, "account.json"))}, 'utf8'));
+      if (account.unreachable) {
+        appendFileSync(${JSON.stringify(log)}, JSON.stringify([command, ...args]) + String.fromCharCode(10));
+        process.stderr.write('Cloudflare API unavailable');
+        process.exit(1);
+      }
       const versions = Object.keys(account.versions ?? {});
       const result = { scripts: account.scripts.map((script_name) => ({ script_name })),
         deployments: { deployments: versions.length ? [{ versions: versions.map((version_id) => ({ version_id, percentage: 100 })) }] : [] },
@@ -159,6 +169,15 @@ describe("deployment release gate", () => {
     const passed = deploy("deploy", "", "", account);
     expect(passed.status, passed.stderr).toBe(0);
     expect(passed.calls.at(-1)).toEqual(["cf", "deploy", "--mode", "production", "--prebuilt"]);
+  });
+
+  it("stops before upload when it cannot read the active deployment", () => {
+    const result = deploy("deploy", "", "", { scripts: ["sm-app"], unreachable: true });
+    expect(result.status).not.toBe(0);
+    expect(result.calls.map((call) => call.slice(0, 4).join(" "))).toEqual([
+      ...checks.map((step) => `pnpm ${step}`),
+      "cf workers scripts search",
+    ]);
   });
 
   it("publishes the preview base in its own mode and forwards dry runs", () => {
