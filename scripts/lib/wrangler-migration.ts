@@ -47,7 +47,9 @@ export async function migrateWranglerConfig(root: string): Promise<string[]> {
   const source = join(root, "wrangler.jsonc");
   if (!existsSync(source)) return [];
   const { parseConfigFileTextToJson } = (await import("typescript")).default;
-  const { config, error } = parseConfigFileTextToJson(source, readFileSync(source, "utf8"));
+  // The name only labels diagnostics. TypeScript asserts it is already normalized when it
+  // files one, which a Windows path (backslashes) fails, so it gets the bare file name.
+  const { config, error } = parseConfigFileTextToJson("wrangler.jsonc", readFileSync(source, "utf8"));
   if (error || typeof config !== "object" || config === null || Array.isArray(config))
     return [
       `wrangler.jsonc does not parse, so its settings cannot be carried; move them by hand (${WRANGLER_UPGRADE_DOC}).`,
