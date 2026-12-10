@@ -12,6 +12,7 @@ import { findAuthGaps, readSourceFiles } from "./lib/auth-coverage";
 import { findStoreScopeGaps } from "./lib/store-scope";
 import { root } from "./lib/environment";
 import { skillDifferences } from "./lib/skills";
+import { migrateWranglerConfig } from "./lib/wrangler-migration";
 import { existsSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
@@ -152,6 +153,13 @@ const steps: Step[] = [
 ];
 
 const started = Date.now();
+// A copy upgraded from wrangler.jsonc settles its Worker settings first: every later step reads them.
+const migration = await migrateWranglerConfig(root);
+if (migration.length > 0) {
+  console.error("✗ worker-settings");
+  for (const problem of migration) console.error(`  ${problem}`);
+  process.exit(1);
+}
 const results = await Promise.all(
   steps.map(async (step) => {
     const stepStarted = Date.now();

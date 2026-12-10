@@ -130,7 +130,8 @@ changes your git settings.
   deleted a file the template changed, it commits nothing and lists the files.
   Edit each one to keep what you want and remove the `<<<<<<<`, `=======` and
   `>>>>>>>` markers (or `git rm` a file you want gone), `git add` it, then run
-  the `git commit` command it prints. For `pnpm-lock.yaml`, take the
+  the `git commit` command it prints. Keep a conflicted `wrangler.jsonc`; see
+  [Upgrading from wrangler.jsonc](#upgrading-from-wranglerjsonc). For `pnpm-lock.yaml`, take the
   template's copy with `git checkout --theirs pnpm-lock.yaml`, settle
   `package.json`, then run `pnpm install`. `git reset --hard` cancels the
   update instead.
@@ -148,6 +149,34 @@ A copy made before this command existed doesn't have it yet. Copy
 `scripts/template-update.ts` and `scripts/lib/template-update.ts` from the
 template, add its `template:update` line to your `package.json`, commit, then
 run it.
+
+### Upgrading from wrangler.jsonc
+
+Copies made from an earlier template configured their Worker in
+`wrangler.jsonc`. The Cloudflare CLI reads `cloudflare.config.ts` and
+`worker-settings.json` instead, and the update deletes `wrangler.jsonc`. If you
+changed that file, the update reports a conflict on it. Keep your copy with
+`git add wrangler.jsonc`, finish the update, then run `pnpm check`. It moves the
+settings below into `worker-settings.json`, deletes `wrangler.jsonc` once
+nothing in it is left to move, and stops so you can review and commit the change:
+
+| In `wrangler.jsonc`                   | Now                                                                                                                    |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `name`                                | `name` in `worker-settings.json` (moved for you)                                                                       |
+| `vars`                                | `vars` in `worker-settings.json` (moved for you)                                                                       |
+| `env.preview.vars`                    | `preview.vars` in `worker-settings.json` (moved for you)                                                               |
+| `kv_namespaces` for `APP_QUERY_CACHE` | `APP_QUERY_CACHE: bindings.kv({ id })` in `worker.env` of `cloudflare.config.ts` ([query cache](cloud.md#query-cache)) |
+| `"workers_dev": false`                | `workersDev: false` in `cloudflare.config.ts`                                                                          |
+| Any other setting you changed         | The matching camelCase property in `cloudflare.config.ts`                                                              |
+
+When `pnpm check` names settings it could not move, move them by hand, delete
+`wrangler.jsonc` and run `pnpm check` again. Settings entered in the Cloudflare
+dashboard are in neither file. `keep_vars` no longer exists, so the next
+production deploy names any plaintext one the build would remove
+([keep runtime settings](connect.md#keep-runtime-settings)). If you already
+resolved the conflict with `git rm` and committed the update, restore the file
+from the commit before it with `git checkout HEAD~1 -- wrangler.jsonc`, then run
+`pnpm check`.
 
 ## What your app can read
 
@@ -221,8 +250,10 @@ Cloud environments send HTTPS through a proxy named in `HTTPS_PROXY`, and
 Node's `fetch` ignores it by default. In managed development, `pnpm dev`,
 `pnpm diagnose` and `pnpm schema` start Node with `NODE_USE_ENV_PROXY=1` when a
 proxy is set, and keep loopback off the proxy
-(`scripts/managed-node.mjs`). The verified Node versions (22.22.1, 24.7 and 26)
-honor that setting; older releases such as 22.16 silently ignore it. See
+(`scripts/managed-node.mjs`). It was verified on Node 22.22.1, 24.7 and 26,
+and the releases `package.json` `engines` allows (22.23, 24.22, 26.12 and
+later in each line) are newer than those; older releases such as 22.16
+silently ignore it. See
 [Node's proxy support](https://nodejs.org/learn/http/enterprise-network-configuration).
 TLS verification is never turned off: if the environment uses its own
 certificate authority, it must be in `NODE_EXTRA_CA_CERTS`.
