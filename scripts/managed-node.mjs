@@ -69,8 +69,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.error(refusal);
     process.exit(1);
   }
-  // Verified to route fetch through the proxy on Node 22.22.1 (the engines
-  // floor), 24.7 and 26; Node 22.16 ignores it.
+  // Verified to route fetch through the proxy on Node 22.22.1, 24.7 and 26,
+  // all older than the engines floors (22.23, 24.22, 26.12); Node 22.16 ignores it.
   const env = managedNodeEnvironment(inherited, hosting);
   const child = spawn(command, args, {
     stdio: "inherit",

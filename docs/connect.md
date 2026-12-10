@@ -131,18 +131,6 @@ alternative; a manual deploy alone does not configure push-to-deploy.
 
 3. Follow [Connect a hosted app](#connect-a-hosted-app) below to use live data.
 
-Set ordinary runtime values in `worker-settings.json`. Use `vars` for production
-and `preview.vars` for previews. For example, set `APP_STORE_ID` in the
-environment you want to scope to one store. Commit that change to your app repo.
-Enter credentials such as `SM_CONNECTION` and `APP_BASIC_AUTH` as encrypted
-Worker secrets in the corresponding Cloudflare environment.
-
-When upgrading an existing app, keep its Worker name. The production deploy
-checks for plaintext settings on the active deployment that the new build would
-remove. It lists their names and stops before upload. Declare the settings you
-want to keep, convert credentials to secrets, or delete obsolete settings in
-Cloudflare. The check also blocks a plaintext declaration that would overwrite an encrypted secret. Existing encrypted settings can stay in Cloudflare. Then run `pnpm run deploy` again.
-
 For automatic deployments, use [the shared Git workflow](cloud.md#3-connect-cloudflare-once).
 Runtime secrets belong to the Worker, not the build environment.
 
@@ -151,6 +139,29 @@ must protect the `workers.dev` URL; production Version URLs are off. Branch
 Previews use the Development credential for the same warehouse and require live
 data; follow [preview setup](cloud.md#connect-preview-data). With Cloudflare Access,
 follow [auth.md](auth.md#cloudflare-access) to protect every hostname.
+
+### Keep runtime settings
+
+Set ordinary runtime values in `worker-settings.json`. Use `vars` for production
+and `preview.vars` for previews. For example, set `APP_STORE_ID` in the
+environment you want to scope to one store. Commit that change to your app repo.
+Enter credentials such as `SM_CONNECTION` and `APP_BASIC_AUTH` as encrypted
+Worker secrets in the corresponding Cloudflare environment.
+
+A deploy replaces the Worker's plaintext settings with the ones the build
+declares and keeps its encrypted secrets. Before `pnpm run deploy` (or
+`pnpm run deploy:preview-base`) uploads, it reads the Worker's active deployment
+with the same Cloudflare credentials it deploys with. It stops before upload and
+names the settings when the build would remove a plaintext setting entered in
+Cloudflare, such as an `APP_STORE_ID` added in the dashboard, or when a
+plaintext declaration would replace an encrypted secret. Declare the settings
+you want to keep, convert credentials to secrets, or delete obsolete settings in
+Cloudflare, then run `pnpm run deploy` again. Existing encrypted settings can
+stay in Cloudflare. A new Worker has no active deployment, so its first deploy
+has nothing to check.
+
+When upgrading an existing app, keep its Worker name; a copy that configured it
+in `wrangler.jsonc` follows [Upgrading from wrangler.jsonc](managed.md#upgrading-from-wranglerjsonc).
 
 ### Connect a hosted app
 
@@ -194,7 +205,8 @@ independent reconciliation of the metrics.
 
 ## Test the Worker locally
 
-`pnpm preview` builds the Worker and serves it in workerd. It reads runtime
+`pnpm preview` runs the app in workerd through the Cloudflare dev server
+(`cf dev`), the runtime the deployed Worker uses. It reads runtime
 values from `.dev.vars` (also git-ignored), not `.env.local`, exactly as the
 deployed Worker reads only its runtime variables. It first prints the mode
 `.dev.vars` produces and stops on a broken block, so a live `.env.local` with

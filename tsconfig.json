@@ -30,5 +30,14 @@
     }
   },
   "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", "**/*.mts", ".next/types/**/*.ts", ".next/dev/types/**/*.ts"],
-  "exclude": ["node_modules", ".pnpm-store", ".cloudflare", ".vinext", "dist", ".claude/worktrees"]
+  "exclude": [
+    "node_modules",
+    ".pnpm-store",
+    ".cloudflare",
+    ".vinext",
+    "dist",
+    ".open-next",
+    ".wrangler",
+    ".claude/worktrees"
+  ]
 }

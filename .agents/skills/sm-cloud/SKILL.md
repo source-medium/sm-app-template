@@ -106,9 +106,10 @@ For Access, enter only `SM_CONNECTION` from the issued block and omit or remove 
 Follow `docs/cloud.md#connect-your-data` and `#connect-preview-data` for private
 credential placement. Reuse **Production** for the production Worker only and
 **Development** for previews and optional agent debugging. No third credential
-is needed. Only trusted branches may receive preview credentials. Never use
-`--ignore-base-config`. Keep
-`APP_REQUIRE_LIVE`, production's `preview_urls: false`, and the viewer guard on
+is needed. Only trusted branches may receive preview credentials. Never add
+`--secrets-file` to a preview deploy: previews take their credential from
+**Previews Base** only. Keep
+`APP_REQUIRE_LIVE`, production's `previewUrls: false` (`cloudflare.config.ts`), and the viewer guard on
 every hostname. If issuance is unavailable, sample setup can continue, but
 live iteration is not ready. Money labels come from each store's
 `dim_stores.store_currency_code` with no setup

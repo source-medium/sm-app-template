@@ -146,8 +146,11 @@ dependency list and Ubuntu's signed package repositories. Packages are extracted
 to a temporary directory for the test process, then removed; no root access,
 system changes, or extra build variables are needed. Both deployment
 commands build the Worker in a private temporary directory and run the **`pnpm check:deploy`** stages: format/lint/types/guardrails/unit
-checks, one sanitized Cloudflare build, secret isolation, browser tests, and
-Worker smoke tests. All tests reuse that build; only a passing gate uploads it. The
+checks, a sanitized Cloudflare build of the Worker and a standalone Next.js
+build, secret isolation across both, browser tests, and Worker smoke tests.
+Browser tests run on the Next.js build (`next start`); the Worker smoke tests
+run the Worker build in workerd. Only that checked Worker build is uploaded,
+and only after the whole gate passes. The
 same gate runs for local deployment, so GitHub CI is never the release gate.
 Missing browser dependencies or failed checks stop the deploy; fix the cause
 instead of bypassing the command. No live warehouse credentials belong in Builds.
@@ -189,7 +192,9 @@ numbers. Complete [Connect your data](#connect-your-data) and
 Every successful push to `main` checks and deploys production automatically.
 Task branches build on `<app>-preview` and get their own Worker Preview URL
 under its **Previews** tab. Production keeps serving its current version if
-checks fail. Keep production Version URLs disabled. Configure the separate preview Worker with the commands above. See [environment setup](https://developers.cloudflare.com/workers/ci-cd/builds/advanced-setups/#wrangler-environments)
+checks fail. Keep production Version URLs disabled. Configure the separate preview Worker with the commands above; each Worker
+builds its own mode of `cloudflare.config.ts` (`production`, or `preview` for
+`<app>-preview`). See [advanced Builds setups](https://developers.cloudflare.com/workers/ci-cd/builds/advanced-setups/)
 and [preview hosts](https://developers.cloudflare.com/workers/previews/custom-domains/).
 
 **Setup is complete only after the first real task-branch push creates a
@@ -205,11 +210,12 @@ during this switch. Keep the old remote until the new path is verified.
 Repeated report queries are served from a private cache inside the app
 ([docs/data.md](data.md#the-query-cache)). Memory alone works everywhere. To keep
 entries across Worker restarts and locations, give each Worker a KV namespace
-bound as `APP_QUERY_CACHE`:
+bound as `APP_QUERY_CACHE`. Namespace titles are unique within a Cloudflare
+account, so name them after the Worker (`name` in `worker-settings.json`):
 
 ```sh
-pnpm exec cf kv namespaces create --title sm-app-query-cache
-pnpm exec cf kv namespaces create --title sm-app-preview-query-cache
+pnpm exec cf kv namespaces create --title <worker-name>-query-cache
+pnpm exec cf kv namespaces create --title <worker-name>-preview-query-cache
 ```
 
 Add `APP_QUERY_CACHE: bindings.kv({ id: preview ? "<preview-id>" : "<production-id>" })`

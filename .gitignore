@@ -34,3 +34,6 @@ coverage
 /dist/
 .vinext/
 .cloudflare/
+# OpenNext and Wrangler output from copies built before the cf CLI.
+.open-next
+.wrangler

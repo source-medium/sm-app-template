@@ -1,9 +1,13 @@
-/** One artifact, every release check, and stage durations. Never skip a stage on a cache hit. */
+/**
+ * Every release check with stage durations, then upload of the checked Worker build.
+ * Browser tests run on a separate Next.js build (scripts/check-secret-isolation.ts);
+ * the Worker smoke test runs the build that uploads. Never skip a stage on a cache hit.
+ */
 import { spawnSync } from "node:child_process";
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
+import { activeBindingProblems, activeBindings, cfBin, cfJson } from "./lib/active-bindings.mjs";
 import { releaseProject } from "./lib/release-project.mjs";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 const args = process.argv.slice(2);
 const publish = args[0] === "--publish";
@@ -13,6 +17,8 @@ if ((target && !["--preview", "--preview-base"].includes(target)) || (!publish &
   throw new Error("Expected --preview or --preview-base.");
 }
 const buildArgs = target ? [target] : [];
+const mode = target ? "preview" : "production";
+const command = target === "--preview" ? ["previews", "deploy"] : ["deploy"];
 const release = publish ? releaseProject(process.cwd()) : undefined;
 const env = { ...process.env, SM_RELEASE_PROJECT: release?.project ?? "" };
 const stages = ["check", "test:secrets", "test:browser", "smoke:worker"];
@@ -42,21 +48,22 @@ try {
     JSON.stringify({ seconds: (Date.now() - started) / 1000, stages: results }, null, 2) + "\n",
   );
   console.log("Release durations: .sm/release-timings.json. These timings do not replace hosted verification.");
-  if (release && !process.exitCode) {
-    const mode = target ? "preview" : "production";
-    const command = target === "--preview" ? ["previews", "deploy"] : ["deploy"];
-    const result = spawnSync(
-      process.execPath,
-      [
-        join(dirname(createRequire(import.meta.url).resolve("cf/package.json")), "bin", "cf"),
-        ...command,
-        "--mode",
-        mode,
-        "--prebuilt",
-        ...args,
-      ],
-      { cwd: release.project, stdio: "inherit" },
+  // A deploy replaces the active version; a branch preview and a dry run leave it serving.
+  if (release && !process.exitCode && command[0] === "deploy" && !args.includes("--dry-run")) {
+    const config = JSON.parse(
+      readFileSync(join(release.project, ".cloudflare/output/v1/workers/default/worker.config.json"), "utf8"),
     );
+    const problems = activeBindingProblems(config.name, config.env ?? {}, (worker) =>
+      activeBindings(worker, cfJson(release.project, mode)),
+    );
+    for (const problem of problems) console.error(problem);
+    if (problems.length > 0) process.exitCode = 1;
+  }
+  if (release && !process.exitCode) {
+    const result = spawnSync(process.execPath, [cfBin, ...command, "--mode", mode, "--prebuilt", ...args], {
+      cwd: release.project,
+      stdio: "inherit",
+    });
     if (result.error) throw result.error;
     process.exitCode = result.status ?? 1;
   }
