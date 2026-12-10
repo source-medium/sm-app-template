@@ -24,7 +24,7 @@ const filters = {
   dateBasis: "created" as const,
   country: "US",
   region: "CA",
-  channel: "Online DTC",
+  channel: "online_dtc",
 };
 it("uses verified created dates without unsafe processed-date pruning and totals before the bounded grouping", async () => {
   const fake = await goLive({ submit: () => rowsResponse(fields, [total]) });

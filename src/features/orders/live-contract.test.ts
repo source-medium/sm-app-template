@@ -18,7 +18,7 @@ const order = (index: number) => ({
   order_key: `key-${String(100 - index).padStart(3, "0")}`,
   order_name: `#${1000 + index}`,
   order_processed_at_local_datetime: `2026-10-04T13:${String(59 - index).padStart(2, "0")}:00`,
-  sm_channel: "Online DTC",
+  sm_channel: "online_dtc",
   sm_order_type: "repeat",
   order_payment_status: "paid",
   order_cart_quantity: "2",
@@ -120,12 +120,12 @@ it("scopes the complete channel roster to store/date and refuses a truncated pic
         [{ name: "channel", type: "STRING" }],
         truncate
           ? Array.from({ length: 50 }, (_, i) => ({ channel: String(i) }))
-          : [{ channel: "(none)" }, { channel: "Amazon" }],
+          : [{ channel: "(none)" }, { channel: "amazon" }],
         truncate ? { pageToken: "more" } : {},
       ),
   });
   const { getOrderChannels } = await import("./queries");
-  expect(await getOrderChannels(FILTERS)).toEqual(["(none)", "Amazon"]);
+  expect(await getOrderChannels(FILTERS)).toEqual(["(none)", "amazon"]);
   const body = fake.submitted(0);
   expect(body.query).toContain("SELECT DISTINCT IFNULL(sm_channel, '(none)') AS channel");
   expect(body.query).toContain("sm_store_id = @store_id");

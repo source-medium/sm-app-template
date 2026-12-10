@@ -127,12 +127,12 @@ it("scopes the complete channel roster to store/date and refuses a truncated pic
         [{ name: "channel", type: "STRING" }],
         truncate
           ? Array.from({ length: 50 }, (_, i) => ({ channel: String(i) }))
-          : [{ channel: "(none)" }, { channel: "Amazon" }],
+          : [{ channel: "(none)" }, { channel: "amazon" }],
         truncate ? { pageToken: "more" } : {},
       ),
   });
   const { getProductChannels } = await import("./queries");
-  expect(await getProductChannels(filters)).toEqual(["(none)", "Amazon"]);
+  expect(await getProductChannels(filters)).toEqual(["(none)", "amazon"]);
   const body = fake.submitted(0);
   expect(body.query).toContain("SELECT DISTINCT IFNULL(sm_channel, '(none)') AS channel");
   expect(body.query).toContain("sm_store_id = @store_id");
