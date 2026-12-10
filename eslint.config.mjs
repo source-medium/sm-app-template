@@ -13,6 +13,8 @@ export default tseslint.config(
       ".cloudflare/**",
       ".vinext/**",
       "dist/**",
+      ".open-next/**",
+      ".wrangler/**",
       "node_modules/**",
       ".pnpm-store/**",
       "playwright-report/**",

@@ -8,6 +8,8 @@
     ".cloudflare",
     ".vinext",
     "dist",
+    ".open-next",
+    ".wrangler",
     "playwright-report",
     "test-results",
     ".claude/worktrees"
