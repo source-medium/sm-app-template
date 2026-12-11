@@ -111,7 +111,9 @@ export const loadModuleAvailability = cache(async (storeId: string, href?: strin
       })),
     ),
   ]);
-  const relations = [...new Set(requirements.map((r) => r.relation))];
+  const liveRequirements = requirements.filter((r) => r.relation === "rpt_live_status");
+  const coreRequirements = requirements.filter((r) => r.relation !== "rpt_live_status");
+  const relations = [...new Set(coreRequirements.map((r) => r.relation))];
   const missing = new Map<string, string>();
   const unknown: string[] = [];
   /** Misses the warehouse itself (or the sample's own feeds) proved, not the dictionary or a stale cached answer alone. */
@@ -155,6 +157,29 @@ export const loadModuleAvailability = cache(async (storeId: string, href?: strin
     return availability();
   }
   const warehouse = access.warehouse;
+  if (liveRequirements.length) {
+    try {
+      const status = await warehouse.query(
+        {
+          name: "live_availability",
+          maxRows: 1,
+          sql: `SELECT COUNTIF(state != 'disabled') > 0 AS enabled FROM ${warehouse.table("rpt_live_status")}
+          WHERE smcid = @store_id AND date = CURRENT_DATE(reporting_timezone)`,
+          params: [{ name: "store_id", type: "STRING", value: storeId }],
+        },
+        { signal: AbortSignal.timeout(METADATA_WAIT_MS) },
+      );
+      if (status.rows[0]?.enabled !== true)
+        for (const report of liveRequirements)
+          markMissing(report, "Live is not enabled or publication is not available for this store.");
+    } catch (error) {
+      if (!(error instanceof WarehouseError)) throw error;
+      for (const report of liveRequirements) {
+        if (error.kind === "not_found") markMissing(report, "Live is not published for this store yet.");
+        else unknown.push(report.href);
+      }
+    }
+  }
   // Each relation as the dictionary identifies it. An experimental relation the dictionary documents
   // in no single dataset is not published; a failed lookup leaves its sections unchecked.
   const identities = new Map<string, [string, string]>();
@@ -178,7 +203,7 @@ export const loadModuleAvailability = cache(async (storeId: string, href?: strin
         }
       }
   }
-  const resolved = requirements.filter((r) => identities.has(r.relation));
+  const resolved = coreRequirements.filter((r) => identities.has(r.relation));
   const resolvedRelations = relations.filter((relation) => identities.has(relation));
   /** The backquoted table a resolved relation names. */
   const tableOf = (relation: string) => {
