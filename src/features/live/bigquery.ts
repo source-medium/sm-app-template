@@ -11,6 +11,8 @@ import { CACHE_POLICY } from "@/lib/data/query-cache";
 
 // Request-local status is deliberately uncached across requests. It fences the
 // 60-second data cache with current publication/configuration and store scope.
+// requireViewer's "live" selects a warehouse connection. The publication
+// itself determines which of the viewer's stores have Live enabled.
 const scope = cache(async (storeId: string | null) => {
   const access = await requireViewer({ live: true, ...(storeId === null ? {} : { storeId }) });
   if (storeId === null && access.storeId !== null) throw new StoreAccessError();
@@ -25,17 +27,27 @@ const scope = cache(async (storeId: string | null) => {
     maxRows: MAX_STORES,
     params,
     sql: `SELECT smcid, IF(COUNTIF(state != 'disabled') > 0, 'enabled', 'disabled') AS state,
-      STRING_AGG(DISTINCT publication_version ORDER BY publication_version) AS publication_version,
-      STRING_AGG(DISTINCT configuration_revision ORDER BY configuration_revision) AS configuration_revision FROM ${warehouse.table("rpt_live_status")}
-      WHERE smcid IN UNNEST(JSON_VALUE_ARRAY(@store_ids)) AND date = CURRENT_DATE(reporting_timezone) GROUP BY smcid`,
+      TO_HEX(SHA256(STRING_AGG(DISTINCT revision ORDER BY revision))) AS scope_revision
+      FROM (
+        SELECT smcid, state, TO_JSON_STRING(STRUCT(publication_version, configuration_revision,
+          metric_family, state, CURRENT_DATE(reporting_timezone) AS store_date,
+          source_timezone, IF(metric_family = 'ads', CURRENT_DATE(source_timezone), NULL) AS source_date)) AS revision
+        FROM ${warehouse.table("rpt_live_status")}
+        WHERE smcid IN UNNEST(JSON_VALUE_ARRAY(@store_ids))
+          AND (date = CURRENT_DATE(reporting_timezone) OR IF(metric_family = 'ads', date = CURRENT_DATE(source_timezone), FALSE))
+      ) GROUP BY smcid`,
   });
   const rows = decodeRows(StatusRow, status.rows, "rpt_live_status");
   const included = new Set(rows.filter((row) => row.state !== "disabled").map((row) => row.smcid));
-  const version = JSON.stringify(
-    rows.map((row) => [row.smcid, row.state, row.publication_version, row.configuration_revision]).sort(),
-  );
-  return { warehouse, stores, params, version, excluded: stores.filter((store) => !included.has(store.id)) };
+  const version = JSON.stringify(rows.map((row) => [row.smcid, row.state, row.scope_revision]).sort());
+  const cacheRevision = liveContract.digest + version;
+  return { warehouse, stores, params, cacheRevision, excluded: stores.filter((store) => !included.has(store.id)) };
 });
+
+function todayReader(family: Family, status: string, metrics: string) {
+  const daily = reader(`reader_${family}`, { status, metrics });
+  return family === "ads" ? reader("reader_today_ads", { daily: `(${daily})` }) : daily;
+}
 
 export async function queryLiveFamily(storeId: string | null, family: Family, channels: string[]) {
   const access = await requireViewer({ live: true });
@@ -44,18 +56,15 @@ export async function queryLiveFamily(storeId: string | null, family: Family, ch
   const { warehouse } = selected;
   const status = `(SELECT * FROM ${warehouse.table("rpt_live_status")} WHERE smcid IN UNNEST(JSON_VALUE_ARRAY(@store_ids)))`;
   const metrics = `(SELECT * FROM ${warehouse.table(relations[family])} WHERE smcid IN UNNEST(JSON_VALUE_ARRAY(@store_ids)))`;
-  const daily = reader(`reader_${family}`, { status, metrics });
+  const daily = todayReader(family, status, metrics);
   const summary = reader(`reader_summary_${family}`, { daily: "daily" });
   const result = await warehouse.query({
     name: `live_${family}`,
     cache: CACHE_POLICY.live,
+    cacheRevision: selected.cacheRevision,
     maxRows: MAX_STORES,
     sql: `WITH daily AS (${daily}) SELECT * FROM (${summary}) WHERE date = CURRENT_DATE(reporting_timezone)`,
-    params: [
-      ...selected.params,
-      { name: "channels", type: "STRING", value: JSON.stringify(channels) },
-      { name: "live_revision", type: "STRING", value: liveContract.digest + selected.version },
-    ],
+    params: [...selected.params, { name: "channels", type: "STRING", value: JSON.stringify(channels) }],
   });
   return {
     rows: decodeRows(LiveRow, result.rows, relations[family]),
@@ -78,13 +87,13 @@ export async function queryLivePacing(storeId: string | null, channels: string[]
   const result = await warehouse.query({
     name: daysAgo === 0 ? "live_pacing" : "live_settled_pacing",
     cache: CACHE_POLICY.live,
+    cacheRevision: selected.cacheRevision,
     maxRows: MAX_STORES * 25,
     sql,
     params: [
       ...selected.params,
       { name: "channels", type: "STRING", value: JSON.stringify(channels) },
       { name: "days_ago", type: "INT64", value: daysAgo },
-      { name: "live_revision", type: "STRING", value: liveContract.digest + selected.version },
     ],
   });
   return {
@@ -102,18 +111,15 @@ export async function queryLiveMer(storeId: string | null, channels: string[]) {
   const orders = `(SELECT * FROM ${warehouse.table(relations.orders)} WHERE smcid IN UNNEST(JSON_VALUE_ARRAY(@store_ids)))`;
   const ads = `(SELECT * FROM ${warehouse.table(relations.ads)} WHERE smcid IN UNNEST(JSON_VALUE_ARRAY(@store_ids)))`;
   const sql = `WITH sales AS (${reader("reader_orders", { status, metrics: orders })}),
-    ads AS (${reader("reader_ads", { status, metrics: ads })}), ratios AS (${reader("reader_mer", { sales: "sales", ads: "ads" })})
+    ads AS (${todayReader("ads", status, ads)}), ratios AS (${reader("reader_mer", { sales: "sales", ads: "ads" })})
     SELECT ratios.* FROM ratios JOIN sales USING(smcid,date) WHERE ratios.date = CURRENT_DATE(sales.reporting_timezone)`;
   const result = await warehouse.query({
     name: "live_mer",
     cache: CACHE_POLICY.live,
+    cacheRevision: selected.cacheRevision,
     maxRows: MAX_STORES,
     sql,
-    params: [
-      ...selected.params,
-      { name: "channels", type: "STRING", value: JSON.stringify(channels) },
-      { name: "live_revision", type: "STRING", value: liveContract.digest + selected.version },
-    ],
+    params: [...selected.params, { name: "channels", type: "STRING", value: JSON.stringify(channels) }],
   });
   return { rows: decodeRows(MerRow, result.rows, "rpt_live_status"), stores: selected.stores };
 }

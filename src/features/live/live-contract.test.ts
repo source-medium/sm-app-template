@@ -2,7 +2,7 @@ import { expect, it, vi } from "vitest";
 import { goLive, rowsResponse, withStores } from "../../../tests/helpers/live";
 import { findStoreScopeGaps } from "../../../scripts/lib/store-scope";
 import { readFileSync } from "node:fs";
-const statusFields = ["smcid", "state", "publication_version", "configuration_revision"].map((name) => ({
+const statusFields = ["smcid", "state", "scope_revision"].map((name) => ({
   name,
   type: "STRING",
 }));
@@ -11,10 +11,8 @@ it("binds the canonical reader to a bounded roster, preserves input as parameter
     submit: withStores(
       (call) => {
         const query = (call.body as { query: string }).query;
-        if (query.includes("STRING_AGG(DISTINCT publication_version"))
-          return rowsResponse(statusFields, [
-            { smcid: "store-1", state: "enabled", publication_version: "v1", configuration_revision: "r1" },
-          ]);
+        if (query.includes("AS scope_revision"))
+          return rowsResponse(statusFields, [{ smcid: "store-1", state: "enabled", scope_revision: "r1" }]);
         return rowsResponse([], []);
       },
       ["store-1", "store-2"],
@@ -38,15 +36,9 @@ it("binds the canonical reader to a bounded roster, preserves input as parameter
   const historical = reads.find((body) => body.query.includes("obt_orders"));
   expect(historical?.query).toContain("sm_store_id IN UNNEST(JSON_VALUE_ARRAY(@store_ids))");
   expect(historical?.query).toContain("orders.sm_store_id");
-  const sales = reads.find(
-    (body) =>
-      body.query.includes("reader_missing") === false && body.query.includes("order_gross_revenue_after_discounts"),
-  );
-  expect(
-    sales?.queryParameters.some(
-      (param) => param.name === "live_revision" && param.parameterValue.value?.includes("r1"),
-    ),
-  ).toBe(true);
+  expect(reads.filter((body) => body.query.includes("rpt_live_ad_performance_daily"))).toHaveLength(2);
+  for (const body of reads.filter((body) => body.query.includes("rpt_live_ad_performance_daily")))
+    expect(body.query).toContain("current_report");
 });
 it("rejects portfolio reads and other stores in a fixed-store deployment before querying", async () => {
   const fake = await goLive({ submit: () => rowsResponse([], []) });

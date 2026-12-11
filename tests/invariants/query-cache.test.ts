@@ -4,7 +4,7 @@
  * requireViewer(), REST client and fake BigQuery.
  */
 import { afterEach, assert, beforeEach, expect, it, vi } from "vitest";
-import { goLive, requestHeaders, ROSTER_FIELDS, rowsResponse, storeRow } from "../helpers/live";
+import { goLive, requestHeaders, ROSTER_FIELDS, rowsResponse, storeRow, withStores } from "../helpers/live";
 import { googleError } from "../fake-bigquery/fake-bigquery";
 import { requireViewer } from "@/lib/auth/require-viewer";
 import { CACHE_MAX_ENTRY_BYTES, CACHE_POLICY } from "@/lib/data/query-cache";
@@ -612,4 +612,49 @@ it("checks the store parameter of a fixed-store deployment before any cache read
   await w.query(aggregate("store-a"));
   await expect(w.query(aggregate("store-b"))).rejects.toThrow(/not available/);
   expect(fake.calls.filter((call) => call.kind === "submit")).toHaveLength(1);
+});
+
+it("reuses warm Live panels only within the current publication and local dates", async () => {
+  let revision = "v1:r1:day1";
+  let state = "enabled";
+  let panelJobs = 0;
+  const fields = ["smcid", "state", "scope_revision"].map((name) => ({ name, type: "STRING" }));
+  await goLive({
+    submit: withStores(
+      (call) => {
+        const { query } = call.body as { query: string };
+        if (query.includes("AS scope_revision")) {
+          for (const token of [
+            "configuration_revision",
+            "publication_version",
+            "CURRENT_DATE(reporting_timezone)",
+            "CURRENT_DATE(source_timezone)",
+          ])
+            expect(query).toContain(token);
+          return rowsResponse(fields, [{ smcid: "store-a", state, scope_revision: revision }]);
+        }
+        panelJobs++;
+        return rowsResponse([], []);
+      },
+      ["store-a"],
+    ),
+  });
+  const { queryLiveFamily, queryLivePacing, queryLiveMer } = await import("@/features/live/bigquery");
+  async function panels() {
+    const { excluded } = await queryLiveFamily("store-a", "ads", []);
+    await queryLivePacing("store-a", [], 7);
+    await queryLiveMer("store-a", []);
+    return excluded;
+  }
+  expect(await panels()).toHaveLength(0);
+  await panels();
+  expect(panelJobs).toBe(3);
+  for (const next of ["v2:r1:day1", "v2:r2:day1", "v2:r2:day2"]) {
+    revision = next;
+    await panels();
+  }
+  expect(panelJobs).toBe(12);
+  state = "disabled";
+  expect(await panels()).toHaveLength(1);
+  expect(panelJobs).toBe(15);
 });

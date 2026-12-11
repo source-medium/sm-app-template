@@ -50,6 +50,5 @@ export const MerRow = z.object({
 export const StatusRow = z.object({
   smcid: bq.string(),
   state: bq.string(),
-  publication_version: bq.string(),
-  configuration_revision: bq.string(),
+  scope_revision: bq.string(),
 });
