@@ -11,7 +11,7 @@ vi.mock("@/lib/auth/require-viewer", () => ({ requireViewer: () => new Promise((
 
 it("keeps the selected platform in the report form while platform data loads", async () => {
   const frame = await PerformancePage({
-    searchParams: Promise.resolve({ view: "platforms", platform: "Meta", sales_channel: "Online DTC" }),
+    searchParams: Promise.resolve({ view: "platforms", platform: "Meta", sales_channel: "online_dtc" }),
   });
   const { children } = frame.props as ComponentProps<typeof ReportPage>;
   const html = renderToString(
@@ -31,5 +31,5 @@ it("keeps the selected platform in the report form while platform data loads", a
   expect(screen.getByRole("status", { name: "Loading platform performance" })).toBeVisible();
   const form = screen.getByRole<HTMLFormElement>("form", { name: "Report filters" });
   expect(new FormData(form).getAll("platform")).toEqual(["Meta"]);
-  expect(new FormData(form).getAll("sales_channel")).toEqual(["Online DTC"]);
+  expect(new FormData(form).getAll("sales_channel")).toEqual(["online_dtc"]);
 });

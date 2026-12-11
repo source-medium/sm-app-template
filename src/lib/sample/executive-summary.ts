@@ -29,7 +29,7 @@ export type SummarySourceRow = {
 const SOURCES = [
   {
     channel: "online_dtc",
-    subChannel: "Paid Social",
+    subChannel: "paid_social",
     share: 0.34,
     sessionsPerOrder: 38,
     clicksPerOrder: 14,
@@ -37,7 +37,7 @@ const SOURCES = [
   },
   {
     channel: "online_dtc",
-    subChannel: "Organic Search",
+    subChannel: "organic_search",
     share: 0.28,
     sessionsPerOrder: 42,
     clicksPerOrder: 0,
@@ -45,7 +45,7 @@ const SOURCES = [
   },
   {
     channel: "online_dtc",
-    subChannel: "Email",
+    subChannel: "email",
     share: 0.18,
     sessionsPerOrder: 22,
     clicksPerOrder: 0,
@@ -53,7 +53,7 @@ const SOURCES = [
   },
   {
     channel: "amazon",
-    subChannel: "Marketplace",
+    subChannel: "marketplace",
     share: 0.2,
     sessionsPerOrder: 0,
     clicksPerOrder: 3,
@@ -62,7 +62,7 @@ const SOURCES = [
   {
     // Not a valid channel. Like the live relation, it counts exchange orders without sales or customers.
     channel: "exchanged",
-    subChannel: "Exchanges",
+    subChannel: "exchanges",
     share: 0.02,
     sessionsPerOrder: 0,
     clicksPerOrder: 0,

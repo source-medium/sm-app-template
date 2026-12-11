@@ -16,7 +16,7 @@ const line: ProductSource = {
   orderLineId: "line-1",
   date: "2026-09-01",
   valid: true,
-  channel: "Online DTC",
+  channel: "online_dtc",
   source: "shopify",
   productId: "p1",
   variantId: "v1",
@@ -167,11 +167,11 @@ it("filters channels before both period totals and leaves unknown channels empty
   const source = [
     line,
     { ...line, date: "2026-08-01", revenue: "0.2" },
-    { ...line, channel: "Amazon", revenue: "100" },
-    { ...line, channel: "Amazon", date: "2026-08-01", revenue: "200" },
+    { ...line, channel: "amazon", revenue: "100" },
+    { ...line, channel: "amazon", date: "2026-08-01", revenue: "200" },
     { ...line, channel: null, revenue: "4" },
   ];
-  expect(aggregateProducts(source, { ...filters, channel: "Online DTC" }, [baseline, null]).rows[0]).toMatchObject({
+  expect(aggregateProducts(source, { ...filters, channel: "online_dtc" }, [baseline, null]).rows[0]).toMatchObject({
     total_revenue: "0.1",
     total_previous_revenue: "0.2",
   });
@@ -202,11 +202,11 @@ it("counts costs only on real lines while retaining summary adjustments in unit 
         { ...line, orderLineId: null, cost: "0", ordered_units: "0", refunded_units: "-0.5" },
         { ...line, orderLineId: null, cost: null, ordered_units: "0", refunded_units: "0" },
         { ...line, valid: false, cost: null },
-        { ...line, channel: "Amazon", cost: null },
+        { ...line, channel: "amazon", cost: null },
         { ...line, date: "2026-08-31", cost: null },
         { ...line, storeId: "other", cost: null },
       ],
-      { ...filters, channel: "Online DTC" },
+      { ...filters, channel: "online_dtc" },
     ),
   ).toEqual({ lines: 2n, missing_cost_lines: 1n, zero_cost_lines: 1n, ordered_units: "3", refunded_units: "1.5" });
 });

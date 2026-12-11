@@ -32,17 +32,17 @@ it("keeps the applied channel selectable and submitted when its roster fails", a
     load: async () => {
       throw new WarehouseError("quota_exceeded", { status: 403, reason: "quotaExceeded" });
     },
-    value: "Online DTC",
+    value: "online_dtc",
     loadingLabel: "Loading sales channels",
   });
   expect(screen.getByRole("alert")).toBeVisible();
-  expect(screen.getByLabelText("Sales channel")).toHaveValue("Online DTC");
-  expect(submitted.getAll("sales_channel")).toEqual(["Online DTC"]);
+  expect(screen.getByLabelText("Sales channel")).toHaveValue("online_dtc");
+  expect(submitted.getAll("sales_channel")).toEqual(["online_dtc"]);
 });
 
 it("names a channel list carried from a multi-channel report by its channels", async () => {
-  await renderRoster({ load: async () => ["Amazon"], value: '["Amazon","Online DTC"]', loadingLabel: "Loading" });
-  expect(screen.getByRole("option", { name: "Amazon, Online DTC" })).toHaveValue('["Amazon","Online DTC"]');
+  await renderRoster({ load: async () => ["amazon"], value: '["amazon","online_dtc"]', loadingLabel: "Loading" });
+  expect(screen.getByRole("option", { name: "Amazon, Online DTC" })).toHaveValue('["amazon","online_dtc"]');
   expect(screen.getByRole("option", { name: "Amazon" })).toBeInTheDocument();
   // All names the channels it covers, and never reads like the one channel it may hold.
   expect(screen.getByRole("option", { name: "All (Amazon)" })).toHaveValue("");

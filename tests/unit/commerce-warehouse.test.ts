@@ -29,12 +29,12 @@ it.skipIf(!project)(
     SELECT 'a' AS sm_store_id, *, variant AS product_title, variant AS sm_product_variant_key, variant AS sku,
       CAST(NULL AS STRING) AS product_variant_title,
       inventory_location_type AS inventory_location_name, CURRENT_TIMESTAMP() AS inventory_snapshot_at
-    FROM UNNEST([STRUCT('Shopify' AS source_system,'red' AS variant,'unknown' AS inventory_location_type,
+    FROM UNNEST([STRUCT('shopify' AS source_system,'red' AS variant,'unknown' AS inventory_location_type,
       -2 AS inventory_quantity_available, FALSE AS is_inventory_default_total_eligible,TRUE AS is_inventory_quantity_eligible),
-      ('Shopify','blue','unknown',0,FALSE,TRUE),('Shopify','gold','unknown',9,FALSE,TRUE),
-      ('Amazon','red','marketplace_virtual',99,FALSE,FALSE)])
+      ('shopify','blue','unknown',0,FALSE,TRUE),('shopify','gold','unknown',9,FALSE,TRUE),
+      ('amazon','red','marketplace_virtual',99,FALSE,FALSE)])
   ), obt_order_lines AS (
-    SELECT 'a' AS sm_store_id,'red' AS sm_product_variant_key,'Shopify' AS source_system,28 AS order_line_quantity,TRUE AS is_order_sm_valid,
+    SELECT 'a' AS sm_store_id,'red' AS sm_product_variant_key,'shopify' AS source_system,28 AS order_line_quantity,TRUE AS is_order_sm_valid,
       DATETIME(DATE_SUB(CURRENT_DATE(@zone), INTERVAL 1 DAY)) AS order_processed_at_local_datetime
   ), dim_subscriptions AS (
     SELECT 'a' AS sm_store_id, id AS subscription_id, 'Recharge' AS platform, TRUE AS is_active, TRUE AS is_dunning,
@@ -60,7 +60,7 @@ it.skipIf(!project)(
       (12,'Pacific/Kiritimati',DATE_ADD(CURRENT_DATE('Pacific/Kiritimati'),INTERVAL 29 DAY)),
       (13,'legacy-invalid',CURRENT_DATE(@zone))])
   ), obt_customer_support_tickets AS (
-    SELECT 'a' AS sm_store_id, 'Gorgias' AS source_system,'Team' AS ticket_assignee_team_name,'email' AS ticket_communication_channel,
+    SELECT 'a' AS sm_store_id, 'gorgias' AS source_system,'Team' AS ticket_assignee_team_name,'email' AS ticket_communication_channel,
       CAST(minutes AS STRING) AS sm_ticket_key, FALSE AS is_ticket_spam, FALSE AS is_ticket_one_touch,
       5 AS ticket_csat_score, DATETIME('2020-01-02') AS ticket_closed_at_local_datetime, DATETIME('2020-01-01') AS ticket_created_at_local_datetime,
       TIMESTAMP('2020-01-01') AS ticket_created_at,TIMESTAMP_ADD(TIMESTAMP('2020-01-01'),INTERVAL minutes MINUTE) AS ticket_closed_at, status AS ticket_status
@@ -70,7 +70,7 @@ it.skipIf(!project)(
     FROM UNNEST(['48', '-60']) key
   ), rpt_support_backlog_daily AS (
     SELECT 'a' AS sm_store_id, source_system, DATE(day) AS snapshot_date,TIMESTAMP(day) AS observed_at,open_count
-    FROM UNNEST([STRUCT('Gorgias' AS source_system,'2020-01-01' AS day,2 AS open_count),('Richpanel','2020-01-01',80),('Gorgias','2020-01-02',2)])
+    FROM UNNEST([STRUCT('gorgias' AS source_system,'2020-01-01' AS day,2 AS open_count),('richpanel','2020-01-01',80),('gorgias','2020-01-02',2)])
   ), obt_purchase_journeys_with_mta_models AS (
     SELECT 'a' AS sm_store_id, DATETIME('2020-01-05') AS purchase_local_datetime,
       STRUCT(CAST(i AS STRING) AS marketing_channel) AS dimension_value,

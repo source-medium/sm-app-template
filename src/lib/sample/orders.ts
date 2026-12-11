@@ -6,11 +6,11 @@ const EPOCH_DAY = Date.parse("2024-01-01T00:00:00Z") / 86_400_000;
 /** Sample stores report in UTC-5, so local wall time is five hours behind the instant. */
 const OFFSET_MS = 5 * 3_600_000;
 const CHANNELS = [
-  ["online_dtc", "Paid Social"],
-  ["online_dtc", "Organic Search"],
-  ["online_dtc", "Email"],
-  ["online_dtc", "Direct"],
-  ["amazon", "Marketplace"],
+  ["online_dtc", "paid_social"],
+  ["online_dtc", "organic_search"],
+  ["online_dtc", "email"],
+  ["online_dtc", "direct"],
+  ["amazon", "marketplace"],
 ] as const;
 const PRODUCTS = [
   { title: "Everyday Tote", cents: 6800 },
@@ -69,7 +69,7 @@ export function sampleOrderRowsForDay(storeId: string, date: string): WireOrder[
       order_created_at: String(BigInt(createdLocalMs + OFFSET_MS) * 1000n),
       order_cancelled_at: cancelled ? String(BigInt(createdLocalMs + OFFSET_MS + 3_600_000) * 1000n) : null,
       order_cancellation_reason: cancelled ? "customer" : null,
-      sm_order_sales_channel: channel === "amazon" ? "Amazon" : "Online Store",
+      sm_order_sales_channel: channel === "amazon" ? "amazon" : "online_store",
       source_system: channel === "amazon" ? "amazon" : "shopify",
       order_refund_quantity: refund > 0 ? "1" : "0",
       order_gross_revenue: money(gross),
@@ -80,9 +80,9 @@ export function sampleOrderRowsForDay(storeId: string, date: string): WireOrder[
       order_total_revenue: money(cancelled ? 0 : net + shipping + taxes),
       order_shipping_country: country,
       order_shipping_state: state,
-      sm_utm_source: subChannel === "Paid Social" ? "meta" : subChannel === "Email" ? "klaviyo" : null,
-      sm_utm_medium: subChannel === "Paid Social" ? "paid_social" : subChannel === "Email" ? "email" : null,
-      sm_utm_campaign: subChannel === "Paid Social" ? "prospecting_broad" : null,
+      sm_utm_source: subChannel === "paid_social" ? "meta" : subChannel === "email" ? "klaviyo" : null,
+      sm_utm_medium: subChannel === "paid_social" ? "paid_social" : subChannel === "email" ? "email" : null,
+      sm_utm_campaign: subChannel === "paid_social" ? "prospecting_broad" : null,
       order_discount_codes_csv: discount > 0 ? "WELCOME10" : null,
       order_product_titles_csv: product.title,
       order_index: String(randomInt(random, 1, 6)),

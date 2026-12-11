@@ -13,10 +13,10 @@ it.each([
   {
     label: "Sales channel",
     loading: "Loading sales channels",
-    fields: { sales_channel: "Online DTC" },
+    fields: { sales_channel: "online_dtc" },
     controls: (
       <OverviewControls
-        filters={{ storeId: "sample-store-a", range: { from: "2026-09-01", to: "2026-09-07" }, channel: "Online DTC" }}
+        filters={{ storeId: "sample-store-a", range: { from: "2026-09-01", to: "2026-09-07" }, channel: "online_dtc" }}
         roster={new Promise(() => {})}
       />
     ),
@@ -41,11 +41,11 @@ it.each([
   {
     label: "Single sales channel",
     loading: "Loading sales channels",
-    fields: { sales_channel: "Online DTC" },
+    fields: { sales_channel: "online_dtc" },
     controls: (
       <ChannelRosterFilter
         load={() => new Promise(() => {})}
-        value="Online DTC"
+        value="online_dtc"
         loadingLabel="Loading sales channels"
       />
     ),
