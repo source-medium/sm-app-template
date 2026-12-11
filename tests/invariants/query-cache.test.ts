@@ -234,7 +234,16 @@ it("serves a fresh entry as is, a stale one while one background run replaces it
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-10-24T12:00:00Z"));
   let total = 1;
-  const fake = await goLive({ submit: () => rowsResponse(fields, [{ total: String(total) }]) });
+  let releaseReplacement!: () => void;
+  const replacementReady = new Promise<void>((resolve) => {
+    releaseReplacement = resolve;
+  });
+  const fake = await goLive({
+    submit: async () => {
+      if (total === 2) await replacementReady;
+      return rowsResponse(fields, [{ total: String(total) }]);
+    },
+  });
   const first = await (await warehouse()).query(aggregate());
   const submits = () => fake.calls.filter((call) => call.kind === "submit").length;
   // Fresh: as is, no job.
@@ -251,14 +260,16 @@ it("serves a fresh entry as is, a stale one while one background run replaces it
   nextViewerRequest();
   const access = await requireViewer({ live: true });
   const [stale, again] = await Promise.all([access.warehouse.query(aggregate()), access.warehouse.query(aggregate())]);
+  releaseReplacement();
   expect(stale).toMatchObject({
     servedFrom: "app-cache",
     stale: true,
     queriedAt: first.queriedAt,
     rows: [{ total: "1" }],
   });
-  // The second read may already find the replacement, which is fine; neither waits for a job.
+  // Both reads return while the replacement is held, regardless of key-digest completion order.
   expect(again.servedFrom).toBe("app-cache");
+  expect(again.stale).toBe(true);
   expect(access.request.provenance.oldestQueriedAt).toBe(first.queriedAt);
   await Promise.all(work);
   expect(submits()).toBe(2);
