@@ -7,7 +7,7 @@ const reference = Reference.parse({
   from: "2026-09-01",
   to: "2026-09-30",
   currency: "USD",
-  channels: ["DTC", "Amazon"],
+  channels: ["online_dtc", "amazon"],
   grain: "month",
   metrics: [
     { field: "revenue", expected: "9007199254740993.123456789", definition: "Published net revenue" },
@@ -21,7 +21,7 @@ const total = {
   from: reference.from,
   to: reference.to,
   reporting_currency: "USD",
-  sales_channels: '["Amazon","DTC"]',
+  sales_channels: '["amazon","online_dtc"]',
   grain: "month",
   row_type: "total",
   revenue: "9007199254740993.123456789",
@@ -37,7 +37,7 @@ it("compares full totals exactly without hiding unresolved differences", () => {
 it.each([
   { data_mode: "sample" },
   { store_id: "other" },
-  { sales_channels: "DTC" },
+  { sales_channels: "online_dtc" },
   { reporting_currency: "" },
   { from: "2026-09-02" },
   { report: "platforms" },

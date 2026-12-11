@@ -10,16 +10,16 @@ vi.mock("next/navigation", () => navigationModule());
 beforeEach(() => router.reset());
 
 it("keeps one form value through roster loading and applies a quick choice by itself", () => {
-  router.search = "store=a&from=2026-09-01&to=2026-09-07&sales_channel=Online+DTC";
+  router.search = "store=a&from=2026-09-01&to=2026-09-07&sales_channel=online_dtc";
   const content = (ready: boolean) => (
     <ReportNavigationProvider>
       <form id={REPORT_FILTER_FORM_ID} aria-label="Report filters">
         {/* An invalid date draft neither travels with the channel nor blocks it. */}
         <input name="from" defaultValue="2026-09-09" />
       </form>
-      <SalesChannelFilter value="Online DTC">
+      <SalesChannelFilter value="online_dtc">
         {ready ? (
-          <MultiChannelFilter channels={["Amazon", "Online DTC"]} />
+          <MultiChannelFilter channels={["amazon", "online_dtc"]} />
         ) : (
           <LoadingState variant="control" label="Loading sales channels" />
         )}
@@ -28,26 +28,26 @@ it("keeps one form value through roster loading and applies a quick choice by it
   );
   const { rerender } = render(content(false));
   const form = screen.getByRole<HTMLFormElement>("form", { name: "Report filters" });
-  expect(new FormData(form).getAll("sales_channel")).toEqual(["Online DTC"]);
+  expect(new FormData(form).getAll("sales_channel")).toEqual(["online_dtc"]);
   rerender(content(true));
-  expect(new FormData(form).getAll("sales_channel")).toEqual(["Online DTC"]);
+  expect(new FormData(form).getAll("sales_channel")).toEqual(["online_dtc"]);
   const select = screen.getByRole("combobox", { name: "Sales channel" });
-  fireEvent.change(select, { target: { value: "Amazon" } });
+  fireEvent.change(select, { target: { value: "amazon" } });
   expect(router.push).toHaveBeenCalledExactlyOnceWith(
-    "/overview?store=a&from=2026-09-01&to=2026-09-07&sales_channel=Amazon",
+    "/overview?store=a&from=2026-09-01&to=2026-09-07&sales_channel=amazon",
     { scroll: false },
   );
   // The choice shows at once; it is on its way, not an unapplied draft.
-  expect(select).toHaveValue("Amazon");
+  expect(select).toHaveValue("amazon");
   expect(screen.queryByRole("status")).toBeNull();
 });
 
 it("applies All as an explicit choice, so a configured default cannot return", () => {
-  router.search = "store=a&sales_channel=Online+DTC";
+  router.search = "store=a&sales_channel=online_dtc";
   render(
     <ReportNavigationProvider>
-      <SalesChannelFilter value="Online DTC">
-        <MultiChannelFilter channels={["Amazon", "Online DTC"]} />
+      <SalesChannelFilter value="online_dtc">
+        <MultiChannelFilter channels={["amazon", "online_dtc"]} />
       </SalesChannelFilter>
     </ReportNavigationProvider>,
   );
@@ -63,7 +63,7 @@ it("applies several channels together with Apply channels, and only them", () =>
         <input name="compare" defaultValue="previous" />
       </form>
       <SalesChannelFilter value={null}>
-        <MultiChannelFilter channels={["Amazon", "Online DTC", "Retail"]} />
+        <MultiChannelFilter channels={["amazon", "online_dtc", "retail"]} />
       </SalesChannelFilter>
     </ReportNavigationProvider>,
   );
@@ -73,7 +73,7 @@ it("applies several channels together with Apply channels, and only them", () =>
   expect(screen.getByRole("status")).toHaveTextContent("Channel changes not applied.");
   fireEvent.click(screen.getByRole("button", { name: "Apply channels" }));
   expect(router.push).toHaveBeenCalledExactlyOnceWith(
-    `/overview?${new URLSearchParams({ store: "a", compare: "year", sales_channel: '["Amazon","Online DTC"]' })}`,
+    `/overview?${new URLSearchParams({ store: "a", compare: "year", sales_channel: '["amazon","online_dtc"]' })}`,
     { scroll: false },
   );
   expect(screen.getByRole("combobox", { name: "Sales channel" })).toHaveValue("__multiple");
@@ -84,7 +84,7 @@ it("encodes a multi-selection once and keeps an unknown applied value available"
     <>
       <form id={REPORT_FILTER_FORM_ID} aria-label="Report filters" />
       <SalesChannelFilter value="Unknown">
-        <MultiChannelFilter channels={["Amazon", "Online DTC", "Retail"]} />
+        <MultiChannelFilter channels={["amazon", "online_dtc", "retail"]} />
       </SalesChannelFilter>
     </>,
   );
@@ -94,38 +94,38 @@ it("encodes a multi-selection once and keeps an unknown applied value available"
   fireEvent.click(screen.getByRole("checkbox", { name: "Amazon" }));
   fireEvent.click(screen.getByRole("checkbox", { name: "Unknown" }));
   const form = screen.getByRole<HTMLFormElement>("form", { name: "Report filters" });
-  expect(new FormData(form).getAll("sales_channel")).toEqual(['["Amazon","Online DTC"]']);
+  expect(new FormData(form).getAll("sales_channel")).toEqual(['["amazon","online_dtc"]']);
 });
 
 it("keeps the applied channel visible while checkbox changes wait for Apply", () => {
   render(
     <>
       <form id={REPORT_FILTER_FORM_ID} aria-label="Report filters" />
-      <SalesChannelFilter value="Online DTC">
-        <MultiChannelFilter channels={["Amazon", "Online DTC", "Retail"]} />
+      <SalesChannelFilter value="online_dtc">
+        <MultiChannelFilter channels={["amazon", "online_dtc", "retail"]} />
       </SalesChannelFilter>
     </>,
   );
   fireEvent.click(screen.getByText("Choose multiple channels"));
   fireEvent.click(screen.getByRole("checkbox", { name: "Amazon" }));
   const select = screen.getByRole("combobox", { name: "Sales channel" });
-  expect(select).toHaveValue("Online DTC");
+  expect(select).toHaveValue("online_dtc");
   expect(screen.getByRole("status")).toHaveTextContent("Channel changes not applied.");
   const form = screen.getByRole<HTMLFormElement>("form", { name: "Report filters" });
-  expect(new FormData(form).getAll("sales_channel")).toEqual(['["Amazon","Online DTC"]']);
+  expect(new FormData(form).getAll("sales_channel")).toEqual(['["amazon","online_dtc"]']);
   // Returning the draft to the applied selection clears the notice without a request.
   fireEvent.click(screen.getByRole("checkbox", { name: "Amazon" }));
   expect(screen.queryByRole("status")).toBeNull();
-  expect(select).toHaveValue("Online DTC");
+  expect(select).toHaveValue("online_dtc");
 });
 
 it("shows All as every valid channel checked, and checking every one again is All, not a list", () => {
-  router.search = "store=a&sales_channel=Online+DTC";
+  router.search = "store=a&sales_channel=online_dtc";
   render(
     <ReportNavigationProvider>
       <form id={REPORT_FILTER_FORM_ID} aria-label="Report filters" />
-      <SalesChannelFilter value="Online DTC">
-        <MultiChannelFilter channels={["Amazon", "Online DTC"]} />
+      <SalesChannelFilter value="online_dtc">
+        <MultiChannelFilter channels={["amazon", "online_dtc"]} />
       </SalesChannelFilter>
     </ReportNavigationProvider>,
   );

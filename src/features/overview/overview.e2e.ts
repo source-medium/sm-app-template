@@ -35,14 +35,14 @@ test("overview: a phone shows the revenue movement and opens its channel trend w
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/overview?store=sample-store-a&from=2026-10-22&to=2026-11-18&compare=previous&compare2=year");
   const headline = page.locator('[data-agent-target="Net revenue"]');
-  await expect(headline.locator('[data-slot="kpi-delta"]').first()).toHaveText(/-\$5,644\.44.*vs previous 28 days/);
+  await expect(headline.locator('[data-slot="kpi-delta"]').first()).toHaveText(/-\$13,788\.75.*vs previous 28 days/);
   await expect(headline.locator('[data-slot="kpi-delta"]').nth(1)).toContainText("vs same period last year");
   const channels = page.getByRole("region", { name: "Revenue change by channel" });
   await expect(channels).toContainText("vs previous 28 days");
   const first = channels.getByRole("listitem").first();
   await expect(first).toContainText("Online DTC");
-  await expect(first).toContainText("-$4,757.49");
-  await expect(channels.getByRole("listitem").nth(1)).toContainText("-$886.95");
+  await expect(first).toContainText("-$11,589.75");
+  await expect(channels.getByRole("listitem").nth(1)).toContainText("-$2,199.00");
   await expect(first).toBeInViewport({ ratio: 1 });
   await channels.getByRole("link", { name: "All channel values" }).click();
   await expect(page.getByRole("table", { name: "Summary revenue contributions" })).toBeVisible();
