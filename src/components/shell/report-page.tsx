@@ -187,7 +187,7 @@ export async function ReportPage({
   // Started now and never awaited by the frame. A failed check leaves availability unconfirmed, not the report blank.
   // Only this report's checks: the body waits for this, and the rest of the navigation is not its business.
   const availability: Promise<ModuleAvailability> = checked
-    ? loadModuleAvailability(storeId, pathname).catch(() => ({ missing: {}, unknown: [pathname] }))
+    ? loadModuleAvailability(storeId, pathname, allStores).catch(() => ({ missing: {}, unknown: [pathname] }))
     : Promise.resolve({ missing: {}, unknown: [] });
   const storeName = roster.then(
     (stores) => stores.find((item) => item.id === storeId)?.label ?? storeId,

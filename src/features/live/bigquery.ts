@@ -41,7 +41,17 @@ const scope = cache(async (storeId: string | null) => {
   const included = new Set(rows.filter((row) => row.state !== "disabled").map((row) => row.smcid));
   const version = JSON.stringify(rows.map((row) => [row.smcid, row.state, row.scope_revision]).sort());
   const cacheRevision = liveContract.digest + version;
-  return { warehouse, stores, params, cacheRevision, excluded: stores.filter((store) => !included.has(store.id)) };
+  const enabledStores = stores.filter((store) => included.has(store.id));
+  const scopedParams = params.map((param) =>
+    param.name === "store_ids" ? { ...param, value: JSON.stringify(enabledStores.map((store) => store.id)) } : param,
+  );
+  return {
+    warehouse,
+    stores: enabledStores,
+    params: scopedParams,
+    cacheRevision,
+    excluded: stores.filter((store) => !included.has(store.id)),
+  };
 });
 
 function todayReader(family: Family, status: string, metrics: string) {

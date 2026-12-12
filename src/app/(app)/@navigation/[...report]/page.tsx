@@ -8,13 +8,16 @@ import { parseTheme, THEME_COOKIE } from "@/lib/theme";
 
 export default async function Navigation({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const access = await requireViewer();
-  const store = single(await searchParams, "store");
+  const params = await searchParams;
+  const store = single(params, "store");
   return (
     <AppSidebar
       // Never awaited here: the sidebar renders at once and moves reports to "Needs data" when this resolves.
       missing={resolveReportStore(store)
         .then(async (resolved) =>
-          resolved.status === "no_store" ? {} : (await loadModuleAvailability(resolved.storeId)).missing,
+          resolved.status === "no_store"
+            ? {}
+            : (await loadModuleAvailability(resolved.storeId, undefined, single(params, "scope") === "all")).missing,
         )
         .catch(() => ({}))}
       fixedStore={access.storeId !== null}
