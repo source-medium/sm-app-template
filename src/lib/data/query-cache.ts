@@ -31,6 +31,8 @@ const DAY = 86_400;
 const HOUR = 3600;
 
 export const CACHE_POLICY = {
+  /** Provisional Live aggregates, never served stale after one minute. */
+  live: { maxAgeSeconds: 60, staleSeconds: 0 },
   /** Which columns a metadata relation has. Changes only with a SourceMedium release. */
   schema: { maxAgeSeconds: 3600, staleSeconds: DAY, configuration: true },
   /** A store's SourceMedium time zone, read from its orders when dim_stores has none. */

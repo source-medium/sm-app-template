@@ -87,7 +87,9 @@ it("a report asks for itself alone: the same answer for it, and none of another 
   // report falls to a coverage check, which finds no rows for this store and rows across the portfolio.
   guard.mockResolvedValue(live(null));
   metadata.mockResolvedValue({ sources: [] });
-  query.mockImplementation(async (request: { name: string; sql: string }) => {
+  query.mockImplementation(async (request: { name: string; sql: string; params: { value: unknown }[] }) => {
+    if (request.name === "live_availability")
+      return { rows: [{ enabled: String(request.params[0]?.value !== "empty") }] };
     if (request.name === "module_columns") return { rows: allColumns };
     if (request.name === "module_portfolio_coverage") return { rows: [{ present: 1 }] };
     return { rows: [] };
@@ -239,6 +241,8 @@ it("marks a miss the dictionary alone observed as unconfirmed, and a row check's
       .map((relation) => ({ dataset: "dataset", relation, hasData: false, consistency: "consistent" })),
   }));
   query.mockImplementation(async (request) => {
+    if (request.name === "live_availability")
+      return { rows: [{ enabled: String(request.params[0]?.value !== "empty") }] };
     if (request.name === "module_columns") return { rows: allColumns };
     return { rows: [] };
   });
@@ -278,7 +282,9 @@ it("checks each unobserved relation on its own, cached as an observation, so a f
   const failing = "rpt_subscriptions_performance_daily";
   guard.mockResolvedValue(live());
   metadata.mockResolvedValue({ sources: [] });
-  query.mockImplementation(async (request: { name: string; sql: string }) => {
+  query.mockImplementation(async (request: { name: string; sql: string; params: { value: unknown }[] }) => {
+    if (request.name === "live_availability")
+      return { rows: [{ enabled: String(request.params[0]?.value !== "empty") }] };
     if (request.name === "module_columns") return { rows: allColumns };
     if (request.name === "module_store_coverage" && request.sql.includes(table(failing)))
       throw new WarehouseError("deadline_exceeded");
@@ -342,16 +348,20 @@ it("distinguishes store coverage from open orders before the dictionary observes
     column_name,
   }));
   query.mockImplementation(async (request) => {
+    if (request.name === "live_availability")
+      return { rows: [{ enabled: String(request.params[0]?.value !== "empty") }] };
     if (request.name === "module_columns") return { rows: columns };
     expect(request.sql).toContain("WHERE sm_store_id = @store_id");
     expect(request.sql).not.toContain("WHERE order_fulfillment_status");
-    return { rows: request.params[0].value === "fulfilled-store" ? [{ present: 1 }] : [] };
+    return { rows: request.params[0]?.value === "fulfilled-store" ? [{ present: 1 }] : [] };
   });
   expect((await loadModuleAvailability("fulfilled-store")).missing["/fulfillment"]).toBeUndefined();
   const noFeed = await loadModuleAvailability("no-feed");
   expect(noFeed.missing["/fulfillment#fulfillment"]).toBe(report.emptyReason);
   expect(noFeed.missing["/fulfillment"]).toBeTruthy();
   query.mockImplementation(async (request) => {
+    if (request.name === "live_availability")
+      return { rows: [{ enabled: String(request.params[0]?.value !== "empty") }] };
     if (request.name === "module_columns") return { rows: columns };
     throw new WarehouseError("permission_denied");
   });
@@ -376,12 +386,14 @@ it("checks every data-backed report for the authorized store and keeps a covered
   }));
   stores.mockResolvedValue([{ id: "full" }, { id: "empty" }]);
   query.mockImplementation(async (request) => {
+    if (request.name === "live_availability")
+      return { rows: [{ enabled: String(request.params[0]?.value !== "empty") }] };
     if (request.name === "module_columns") return { rows: allColumns };
     if (request.name === "module_store_coverage") return { rows: [] };
     expect(request.name).toBe("module_portfolio_coverage");
     // A roster-wide answer is almost always yes: cached, it costs the navigation nothing while it refreshes.
     expect(request.cache).toBe(CACHE_POLICY.observation);
-    expect(JSON.parse(request.params[0].value)).toEqual(["full", "empty"]);
+    expect(JSON.parse(request.params[0]?.value)).toEqual(["full", "empty"]);
     return { rows: [{ present: 1 }] };
   });
   expect((await loadModuleAvailability("full")).missing).toEqual({});
@@ -437,6 +449,8 @@ it("checks only the published fields of a relation a section reads without needi
   metadata.mockResolvedValue(evidence(true));
   const rowChecks: string[] = [];
   query.mockImplementation(async (request) => {
+    if (request.name === "live_availability")
+      return { rows: [{ enabled: String(request.params[0]?.value !== "empty") }] };
     if (request.name === "module_columns") return { rows: allColumns };
     rowChecks.push(request.sql);
     return { rows: [] };
@@ -464,4 +478,36 @@ it("checks only the published fields of a relation a section reads without needi
     `Required fields missing from ${signals}: sm_marketing_channel.`,
   );
   expect(unpublished.absent).toContain("/attribution#attribution");
+});
+
+it("uses current native Live status, independent of the settled dictionary and cached observations", async () => {
+  guard.mockResolvedValue(live());
+  query.mockResolvedValue({ rows: [{ enabled: "true" }] });
+  expect((await loadModuleAvailability("store-live", "/live")).missing["/live"]).toBeUndefined();
+  expect(query).toHaveBeenCalledWith(
+    expect.objectContaining({
+      name: "live_availability",
+      params: [{ name: "store_id", type: "STRING", value: "store-live" }],
+    }),
+    expect.anything(),
+  );
+  expect(query.mock.calls.at(-1)?.[0].cache).toBeUndefined();
+  query.mockResolvedValue({ rows: [{ enabled: "false" }] });
+  expect((await loadModuleAvailability("store-disabled", "/live")).missing["/live"]).toContain("not enabled");
+});
+
+it("checks the authorized roster for All stores even if the selected store is disabled", async () => {
+  guard.mockResolvedValue(live());
+  stores.mockResolvedValue([{ id: "off" }, { id: "on" }]);
+  query.mockImplementation(async (request) => ({
+    rows: [{ enabled: String(request.params[0].value === '["off","on"]') }],
+  }));
+  expect((await loadModuleAvailability("off", "/live", true)).missing["/live"]).toBeUndefined();
+  guard.mockResolvedValue(live("off"));
+  expect((await loadModuleAvailability("off", "/live", true)).missing["/live"]).toContain("not enabled");
+});
+it("treats missing Live evidence as unknown", async () => {
+  guard.mockResolvedValue(live());
+  query.mockResolvedValue({ rows: [] });
+  expect((await loadModuleAvailability("unconfirmed", "/live")).unknown).toContain("/live");
 });
