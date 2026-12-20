@@ -1,5 +1,5 @@
 import "server-only";
-import { overviewBindings } from "./metrics";
+import { overviewMetrics } from "./metrics";
 import { MetricDefinition } from "@/components/patterns/metric-definition";
 import { Download } from "lucide-react";
 import { DataTable, type DataTableRow } from "@/components/patterns/data-table";
@@ -18,6 +18,9 @@ function cells(label: string, measures: OverviewMeasures, currency: string | nul
   return {
     period: { display: label },
     revenue: { display: presented.revenue.display, sort: presented.revenue.sort },
+    ...(measures.commerce_cvr !== undefined
+      ? { commerce_cvr: { display: presented.commerce_cvr.display, sort: presented.commerce_cvr.sort } }
+      : {}),
     orders: { display: presented.orders.display, sort: presented.orders.sort },
     average: { display: presented.average.display, sort: presented.average.sort },
     spend: { display: presented.spend.display, sort: presented.spend.sort },
@@ -40,6 +43,7 @@ export function OverviewSummary({
   currency: string | null;
   timeZone: string;
 }) {
+  const bindings = overviewMetrics(data.workspace?.revisions);
   const records = overviewSummaryRows(data, filters);
   const rows = records
     .filter((row) => row.rowType === "period")
@@ -86,9 +90,12 @@ export function OverviewSummary({
             { key: "spend", header: "Ad spend", align: "right" },
             { key: "mer", header: "MER", align: "right" },
             { key: "sessions", header: "Sessions", align: "right" },
+            ...(data.workspace?.revisions.workspace_cvr
+              ? [{ key: "commerce_cvr", header: "Commerce CVR", align: "right" } as const]
+              : []),
           ] as const
         ).map((column) => {
-          const binding = overviewBindings.find((binding) => binding.id === column.key);
+          const binding = bindings.find((binding) => binding.id === column.key);
           return {
             ...column,
             ...(binding

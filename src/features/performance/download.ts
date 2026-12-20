@@ -18,6 +18,7 @@ export async function GET(request: Request): Promise<Response> {
       const rows =
         view === "business" ? await getBusiness(filters) : scopePlatformRecords(await getPlatforms(filters), platform);
       const fields = Object.keys(view === "business" ? BUSINESS_FIELDS : PLATFORM_FIELDS);
+      if (view === "business" && rows.some((row) => "commerce_cvr" in row)) fields.push("commerce_cvr");
       return csvResponse(
         `${mode}-performance-${view}-${grain}-${range.from}-${range.to}.csv`,
         [

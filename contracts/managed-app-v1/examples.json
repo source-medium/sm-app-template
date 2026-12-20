@@ -4,6 +4,21 @@
   "query_request": {
     "valid": [
       {
+        "case": "workspace_revenue",
+        "value": {
+          "contract_version": 1,
+          "name": "workspace_metric",
+          "workspace_metric": {
+            "key": "workspace_net_revenue",
+            "revision": 3,
+            "store": "acme-store",
+            "start": "2026-09-01",
+            "end": "2026-09-07",
+            "grain": "week"
+          }
+        }
+      },
+      {
         "case": "orders_by_day",
         "value": {
           "contract_version": 1,

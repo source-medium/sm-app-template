@@ -18,6 +18,7 @@ export type TrendMode = (typeof TREND_MODES)[number]["value"];
 /** The stored measures each trend reads. A missing input is a gap; a zero denominator is only an undefined ratio. */
 const TREND_INPUTS: Record<OverviewMeasureKey, readonly (keyof OverviewMeasures)[]> = {
   revenue: ["netRevenue"],
+  commerce_cvr: ["commerce_cvr"],
   orders: ["orders"],
   average: ["netRevenue", "orders"],
   spend: ["adSpend"],
@@ -28,6 +29,10 @@ const TREND_INPUTS: Record<OverviewMeasureKey, readonly (keyof OverviewMeasures)
 /** A missing date or measure makes its cumulative total unknown from that point on. */
 export function trendDays(days: OverviewDay[], range: DateRange, mode: TrendMode): Map<string, OverviewDay> {
   const byDate = new Map(days.map((day) => [day.date, day]));
+  // The published formula need not be additive. Only standard inputs
+  // accumulate. Workspace series keep their independently queried daily value.
+  const customRevenue = days.some((day) => day.summaryRevenue !== undefined);
+  const customCvr = days.some((day) => day.commerce_cvr !== undefined);
   let revenue: string | null = "0";
   let orders: number | null = 0;
   let spend: string | null = "0";
@@ -35,22 +40,39 @@ export function trendDays(days: OverviewDay[], range: DateRange, mode: TrendMode
   return new Map(
     datesInRange(range).map((date) => {
       const day = byDate.get(date);
+      const overrides = {
+        ...(customCvr ? { commerce_cvr: day?.commerce_cvr ?? null } : {}),
+        ...(customRevenue ? { summaryRevenue: day?.summaryRevenue ?? null } : {}),
+      };
       if (mode === "daily")
         return [
           date,
           {
             date,
+            ...overrides,
             netRevenue: day?.netRevenue ?? null,
             orders: day?.orders ?? null,
             adSpend: day?.adSpend ?? null,
             sessions: day?.sessions ?? null,
           },
         ];
-      revenue = revenue === null || day?.netRevenue == null ? null : sumDecimals([revenue, day.netRevenue]);
+      const standard = customRevenue ? day?.summaryRevenue : day?.netRevenue;
+      revenue = revenue === null || standard == null ? null : sumDecimals([revenue, standard]);
       orders = orders === null || day?.orders == null ? null : orders + day.orders;
       spend = spend === null || day?.adSpend == null ? null : sumDecimals([spend, day.adSpend]);
       sessions = sessions === null || day?.sessions == null ? null : sessions + day.sessions;
-      return [date, { date, netRevenue: revenue, orders, adSpend: spend, sessions }];
+      return [
+        date,
+        {
+          date,
+          ...overrides,
+          ...(customRevenue ? { summaryRevenue: revenue } : {}),
+          netRevenue: customRevenue ? (day?.netRevenue ?? null) : revenue,
+          orders,
+          adSpend: spend,
+          sessions,
+        },
+      ];
     }),
   );
 }
@@ -82,15 +104,23 @@ export function overviewTrends(
       previousPresented: previous ? presentOverviewMeasures(previous, currency) : null,
     };
   });
-  return OVERVIEW_MEASURE_KEYS.map((key) => {
+  const hasCvr = days.some((day) => day.commerce_cvr !== undefined);
+  const hasRevenue = days.some((day) => day.summaryRevenue !== undefined);
+  return OVERVIEW_MEASURE_KEYS.filter((key) => key !== "commerce_cvr" || hasCvr).map((key) => {
+    const dailyDefault = key === "commerce_cvr" || (key === "revenue" && hasRevenue);
     const binding = overviewBindings.find((item) => item.id === key);
     const point = (row: OverviewDay | undefined, presented: ReturnType<typeof presentOverviewMeasures> | null) => {
       const amount = presented?.[key].amount ?? null;
-      const missing = !row || !presented || TREND_INPUTS[key].some((field) => row[field] === null);
+      const missing =
+        !row ||
+        !presented ||
+        TREND_INPUTS[key].some((field) =>
+          field === "netRevenue" && key !== "revenue" && hasRevenue ? row.summaryRevenue == null : row[field] == null,
+        );
       return {
         value: typeof amount === "string" ? decimalToNumber(amount) : amount,
         display: missing
-          ? mode === "cumulative"
+          ? mode === "cumulative" && !dailyDefault
             ? "Incomplete cumulative data"
             : "No data"
           : (presented?.[key].display ?? ""),
@@ -98,8 +128,15 @@ export function overviewTrends(
     };
     return {
       key,
-      label: binding?.label ?? key,
-      valueFormat: binding?.format === "currency" ? moneyAxis(currency) : ("number" as const),
+      label:
+        (key === "commerce_cvr" ? "Commerce CVR" : (binding?.label ?? key)) +
+        (mode === "cumulative" && (hasCvr || hasRevenue) ? (dailyDefault ? " by day" : " to date") : ""),
+      valueFormat:
+        key === "commerce_cvr"
+          ? ("percent" as const)
+          : binding?.format === "currency"
+            ? moneyAxis(currency)
+            : ("number" as const),
       ...buildChartData(
         rows.map(({ day, presented, priorDate, previous, previousPresented }) => {
           const previousPoint = point(previous, previousPresented);
@@ -140,6 +177,11 @@ export function sparklineValues(
   key: OverviewMeasureKey,
   currency: string | null,
 ): (number | bigint | null)[] {
+  // Distinct counts or ratios cannot be combined into a sparkline bucket.
+  if (key === "commerce_cvr" || (key === "revenue" && days.some((day) => day?.summaryRevenue !== undefined)))
+    return days.map((day) =>
+      key === "commerce_cvr" ? (day?.commerce_cvr ?? null) : decimalToNumber(day?.netRevenue ?? null),
+    );
   const size = days.length > SPARKLINE_DAILY_DAYS ? 7 : 1;
   const points: (number | bigint | null)[] = [];
   // Weeks count back from the last date, so the newest point is a whole week and any short one is the oldest.
@@ -151,8 +193,9 @@ export function sparklineValues(
     }
     // A day with rows but a missing input leaves the whole point unknown, never a smaller total.
     const missing = (field: keyof OverviewMeasures) => present.some((day) => day[field] === null);
+    const standard = present.map((day) => (day.summaryRevenue === undefined ? day.netRevenue : day.summaryRevenue));
     const totals: OverviewMeasures = {
-      netRevenue: missing("netRevenue") ? null : sumDecimals(present.map((day) => day.netRevenue)),
+      netRevenue: standard.includes(null) ? null : sumDecimals(standard),
       orders: missing("orders") ? null : present.reduce((sum, day) => sum + (day.orders ?? 0), 0),
       adSpend: missing("adSpend") ? null : sumDecimals(present.map((day) => day.adSpend)),
       sessions: missing("sessions") ? null : present.reduce((sum, day) => sum + (day.sessions ?? 0n), 0n),

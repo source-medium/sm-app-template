@@ -5,6 +5,7 @@
  * warehouse's reporting currency, as SourceMedium's models publish it.
  */
 import "server-only";
+import type { WorkspaceStatus, Defaults } from "@/lib/data/workspace-metrics";
 import { requireViewer } from "@/lib/auth/require-viewer";
 import type { TimeGrain } from "@/lib/time-grain";
 import type { DateRange, ReportFilters } from "@/lib/filters";
@@ -22,6 +23,9 @@ import { sampleSummaryChannels } from "@/lib/sample/executive-summary";
 import { sellingChannels } from "@/lib/sales-channels";
 
 export type OverviewMeasures = {
+  /** Preserve the standard input for other metrics, even when it is null. */
+  summaryRevenue?: string | null;
+  commerce_cvr?: number | null;
   /** NUMERIC, exact decimal text, in the reporting currency: SUM(order_net_revenue). */
   netRevenue: string | null;
   /** INT64 in the warehouse (order_count), read as a number for its ratios. */
@@ -52,6 +56,8 @@ export type RevenueContribution = {
 };
 
 export type OverviewData = {
+  workspace?: WorkspaceStatus;
+  workspaceLatest?: Partial<Record<keyof Defaults, string | null>>;
   /** Optional supporting breakdown; never used to compute the report totals. */
   contributions?: RevenueContribution[] | null;
   revenue: RevenueDeductions | null;
@@ -103,12 +109,30 @@ export type OverviewSlice = {
   changes: PeriodChanges;
 };
 
+// Each workspace table has its own coverage. A fresh summary cannot
+// establish that the selected metric has caught up, or vice versa.
+export function overviewChanges(report: OverviewReport, plan: ComparisonPlan, key: keyof Defaults) {
+  if (!report.current.workspace?.revisions[key]) return slotChanges(plan, report.coverage);
+  const latest = (data?: OverviewData | null) => data?.workspaceLatest?.[key] ?? null;
+  return slotChanges(
+    { ...plan, dataStart: null, historyTimedOut: false },
+    {
+      latest_date: latest(report.current),
+      previous_latest_date: latest(report.baselines[0]?.data),
+      second_latest_date: latest(report.baselines[1]?.data),
+    },
+  );
+}
+
 export function overviewSlice(report: OverviewReport, slot: 0 | 1, plan: ComparisonPlan | undefined): OverviewSlice {
   const comparison = report.baselines[slot];
   return {
     current: report.current,
     comparison,
-    changes: plan && comparison?.data ? slotChanges(plan, report.coverage)[slot] : { show: false, issue: null },
+    changes:
+      plan && comparison?.data
+        ? overviewChanges(report, plan, "workspace_net_revenue")[slot]
+        : { show: false, issue: null },
   };
 }
 

@@ -161,6 +161,19 @@ The data API only reads. A query runs for at most 30 seconds, scans at most
 (`maxRows`); more rows than that fail unless the query passes
 `partial: true`. Values are bound as named parameters, never pasted into SQL.
 
+### Workspace defaults
+
+Choose **Use as default** in Workspace metrics to change net revenue or commerce CVR on
+whole-store Overview and Performance reports and their downloads. All stores uses the
+revenue definition separately for each store. Reload after publishing or restoring.
+The dashboard shows the revision it used. A failed read leaves the affected values
+blank. Totals come directly from the formula over the selected dates. Workspace
+trend lines stay daily even when standard measures accumulate.
+
+Channel filters, advertising conversions per click, Live, and ratios such as MER
+keep their original definitions. A customer-maintained copy needs this template
+update and the managed data connection to use workspace defaults.
+
 ## Local development
 
 An admin or editor of the workspace runs, in the app's folder:

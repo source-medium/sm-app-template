@@ -21,6 +21,8 @@ import { runManagedQuery, type ManagedApiClient, type ManagedContext } from "./m
 import { cachedQuery, type CacheScope } from "./query-cache.server";
 import { newRequestContext, type RequestContext } from "./request-context";
 import type { ConnectionReport } from "./connection-report";
+import { CACHE_POLICY } from "./query-cache";
+import type { Workspace } from "./workspace-metrics";
 import type { WarehouseError } from "./warehouse-error";
 
 /** The deployment boundary a cached result belongs to; the environment keeps previews apart from production. */
@@ -30,6 +32,7 @@ const environment = deploymentEnvironment;
 export type DatasetName = "transformed" | "metadata" | (string & {});
 
 export type Warehouse = {
+  workspace?: Workspace;
   applicationId: string;
   /**
    * Backquoted `project.dataset.table` in your warehouse project, built from
@@ -177,6 +180,22 @@ export function managedWarehouse(
   };
   const warehouse: Warehouse = {
     applicationId: context.appId,
+    // Pinned to this authenticated request's context. A restore must not
+    // reuse a cached result from the previously enabled revision.
+    workspace:
+      context.workspaceDefaults && Object.keys(context.workspaceDefaults).length
+        ? {
+            defaults: context.workspaceDefaults,
+            read: (selection) => {
+              const query = {
+                name: "workspace_metric",
+                workspace_metric: selection,
+                cache: CACHE_POLICY.aggregate,
+              } as const;
+              return cachedQuery(scope, request, query, {}, (traced) => runManagedQuery(client, query, traced));
+            },
+          }
+        : undefined,
     table: tableIn(context),
     query: (query, options = {}) =>
       cachedQuery(scope, request, query, options, (traced) => runManagedQuery(client, query, traced)),

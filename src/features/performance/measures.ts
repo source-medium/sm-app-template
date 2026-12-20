@@ -5,7 +5,7 @@ import type { BusinessRecord, PlatformRecord } from "./rows";
 /** Ratios are recomputed from full bucket sums, never averaged across dates or platforms. */
 export function businessRatios(row: BusinessRecord) {
   const spend = decimalToNumber(row.spend);
-  const revenue = decimalToNumber(row.revenue);
+  const revenue = decimalToNumber(row.summaryRevenue === undefined ? row.revenue : row.summaryRevenue);
   return {
     average: ratio(revenue, row.orders),
     mer: ratio(revenue, spend),

@@ -34,7 +34,8 @@
  * they may see run before this code.
  */
 import "server-only";
-import type { BigQueryField, JobReference, QueryOptions, QueryRequest, QueryResult } from "./bigquery-rest.server";
+import type { ManagedQuery } from "./managed-api.server";
+import type { BigQueryField, JobReference, QueryOptions, QueryResult } from "./bigquery-rest.server";
 import { logEvent, type LogEvent } from "./log";
 import { CACHE_MAX_ENTRY_BYTES } from "./query-cache";
 import { recordCachedResult, type RequestContext } from "./request-context";
@@ -153,7 +154,7 @@ export function queryCacheTiers(): CacheTier[] {
 }
 
 /** A digest of everything that makes two results interchangeable. Never logged whole. */
-export async function cacheKey(scope: CacheScope, request: QueryRequest): Promise<string> {
+export async function cacheKey(scope: CacheScope, request: ManagedQuery): Promise<string> {
   const identity = JSON.stringify([
     ENTRY_CONTRACT,
     scope.source,
@@ -164,21 +165,27 @@ export async function cacheKey(scope: CacheScope, request: QueryRequest): Promis
     scope.metadataDatasetId,
     scope.allowedDatasets ? [...scope.allowedDatasets].sort() : null,
     request.name,
-    request.sql,
-    // Only the parameters the SQL reads: a store-free read that carries the store for the fixed-store
-    // check is one entry for every store.
-    (request.params ?? [])
-      .filter((parameter) => readsParameter(request.sql, parameter.name))
-      .map((parameter) => [
-        parameter.name,
-        parameter.type,
-        typeof parameter.value === "bigint" ? parameter.value.toString() : parameter.value,
-      ]),
-    request.maxRows ?? null,
-    request.partial ?? false,
-    // Keep policy flags structurally distinct from caller-supplied revision strings.
-    ...(request.cache?.missingRelationIsEmpty ? [{ missingRelationIsEmpty: true }] : []),
-    ...(request.cacheRevision === undefined ? [] : [request.cacheRevision]),
+    // Revision, metric, store scope, grain and window uniquely identify
+    // a published metric read. An object cannot collide with SQL text.
+    ...("workspace_metric" in request
+      ? [request.workspace_metric]
+      : [
+          request.sql,
+          // Only the parameters the SQL reads: a store-free read that carries the store for the fixed-store
+          // check is one entry for every store.
+          (request.params ?? [])
+            .filter((parameter) => readsParameter(request.sql, parameter.name))
+            .map((parameter) => [
+              parameter.name,
+              parameter.type,
+              typeof parameter.value === "bigint" ? parameter.value.toString() : parameter.value,
+            ]),
+          request.maxRows ?? null,
+          request.partial ?? false,
+          // Keep policy flags structurally distinct from caller-supplied revision strings.
+          ...(request.cache?.missingRelationIsEmpty ? [{ missingRelationIsEmpty: true }] : []),
+          ...(request.cacheRevision === undefined ? [] : [request.cacheRevision]),
+        ]),
   ]);
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(identity));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -260,7 +267,7 @@ function recall(key: string, now: number): { entry: Entry; bytes: number } | nul
 export async function cachedQuery(
   scope: CacheScope,
   context: RequestContext,
-  request: QueryRequest,
+  request: ManagedQuery,
   options: QueryOptions,
   run: (options: QueryOptions) => Promise<QueryResult>,
   now: () => number = Date.now,

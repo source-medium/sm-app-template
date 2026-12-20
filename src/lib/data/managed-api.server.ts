@@ -14,6 +14,7 @@
  *     never resent, matching the BigQuery client.
  */
 import "server-only";
+import { defaultsSchema, type Defaults, type MetricRead } from "./workspace-metrics";
 import { queryRowLimit } from "./query-limits";
 import { z } from "zod";
 import { DeadlineCall } from "./deadline-call.server";
@@ -46,6 +47,7 @@ export type ManagedApiClient = {
 
 /** What the adapter needs from /context: dataset roles are explicit, never inferred. */
 export type ManagedContext = {
+  workspaceDefaults?: Defaults;
   appId: string;
   projectId: string;
   transformedDatasetId: string;
@@ -80,6 +82,7 @@ const queryResponse = z.object({
 });
 
 const contextResponse = z.object({
+  workspace_defaults: defaultsSchema.optional(),
   contract_version: z.literal(CONTRACT_VERSION),
   app: z.object({ id: z.string(), name: z.string() }),
   warehouse: z.object({
@@ -235,8 +238,13 @@ function toWireParameter(parameter: QueryParameter): Record<string, unknown> {
   return { name: parameter.name, type: parameter.type, value: parameter.value };
 }
 
+export type ManagedQuery =
+  QueryRequest | { name: "workspace_metric"; workspace_metric: MetricRead; cache?: QueryRequest["cache"] };
+
 /** The exact /query body for a request; exported for the contract test. */
-export function queryBody(request: QueryRequest): Record<string, unknown> {
+export function queryBody(request: ManagedQuery): Record<string, unknown> {
+  if ("workspace_metric" in request)
+    return { contract_version: CONTRACT_VERSION, name: request.name, workspace_metric: request.workspace_metric };
   return {
     contract_version: CONTRACT_VERSION,
     name: request.name,
@@ -249,7 +257,7 @@ export function queryBody(request: QueryRequest): Record<string, unknown> {
 
 export async function runManagedQuery(
   client: ManagedApiClient,
-  request: QueryRequest,
+  request: ManagedQuery,
   options: QueryOptions = {},
 ): Promise<QueryResult> {
   if (!QUERY_NAME.test(request.name)) {
@@ -361,6 +369,7 @@ export async function loadManagedContext(
       const { app, warehouse } = parsed.data;
       return {
         appId: app.id,
+        ...(parsed.data.workspace_defaults ? { workspaceDefaults: parsed.data.workspace_defaults } : {}),
         projectId: warehouse.project_id,
         transformedDatasetId: warehouse.transformed_dataset,
         metadataDatasetId: warehouse.metadata_dataset,

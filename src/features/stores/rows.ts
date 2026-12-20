@@ -12,3 +12,8 @@ export const StoreSummaryRow = z.object({
 export type StoreSummary = z.infer<typeof StoreSummaryRow>;
 /** A store's first date with summary rows, for ComparisonPlan.dataStart. */
 export const StoreStartRow = DataStartRow.extend({ sm_store_id: bq.string() });
+
+export const StoreRevenueRow = StoreSummaryRow.pick({ sm_store_id: true }).extend({
+  latest_date: bq.date(),
+  workspace_net_revenue: bq.numeric().nullable(),
+});

@@ -1,3 +1,5 @@
+import { requireViewer } from "@/lib/auth/require-viewer";
+import { workspaceFilters } from "@/lib/data/workspace-metrics";
 import { appConfig } from "@/app.config";
 import type { Metadata } from "next";
 import { Suspense } from "react";
@@ -21,6 +23,8 @@ export const metadata: Metadata = { title: "Performance tables" };
 export default async function PerformancePage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
   const { view, grain, platform, channel } = performanceOptions(params);
+  const access = view === "business" && !channel ? await requireViewer() : undefined;
+  const defaults = access?.mode === "live" ? access.warehouse.workspace?.defaults : undefined;
   const group = parseChoice(
     params,
     "metric_group",
@@ -36,6 +40,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
       pathname="/performance"
       params={{ ...params, sales_channel: channel ?? "" }}
       agentFilters={{
+        ...workspaceFilters(defaults),
         view,
         grain,
         platform: view === "platforms" ? platform : null,
@@ -45,8 +50,9 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
       sources={[
         {
           relation: view === "business" ? BUSINESS_RELATION : PLATFORM_RELATION,
-          scope:
-            view === "business"
+          scope: defaults
+            ? "Workspace defaults use their published sources. Other measures use the daily summary for this store."
+            : view === "business"
               ? "Selected store, dates and sales channels, aggregated into calendar periods. Orders are published order measures; revenue and orders count valid sales channels."
               : "Selected store, dates and sales channels, aggregated by advertising source_system and calendar period. Platform attribution is not deduplicated.",
         },
@@ -169,7 +175,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                   timestamp={timeZone}
                   load={() => getBusiness(selected)}
                   missing={missing}
-                  isEmpty={(rows) => !rows.some((row) => !row.is_total)}
+                  isEmpty={(rows) => !rows.some((row) => !row.is_total) && !rows[0]?.workspace?.unavailable.length}
                   emptyMessage="No business rows match this store, sales channel, and date range."
                   emptyAction={
                     channel

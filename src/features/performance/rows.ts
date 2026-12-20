@@ -54,7 +54,11 @@ export const PlatformRow = z.object({
   conversions: bq.float64().nullable(),
   revenue: bq.float64().nullable(),
 });
-export type BusinessRecord = z.output<typeof BusinessRow>;
+export type BusinessRecord = z.output<typeof BusinessRow> & {
+  summaryRevenue?: string | null;
+  commerce_cvr?: number | null;
+  workspace?: import("@/lib/data/workspace-metrics").WorkspaceStatus;
+};
 export type PlatformRecord = z.output<typeof PlatformRow>;
 
 /** The records the platform detail shows: one platform's rows, or the combined rows for "". */

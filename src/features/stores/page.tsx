@@ -11,6 +11,7 @@ import { planRanges } from "@/lib/comparison";
 import { single, type SearchParams } from "@/lib/filters";
 import { storeReportPath, switchStoreHref } from "@/lib/store-navigation";
 import { STORES_RELATION } from "./rows";
+import { workspaceNote } from "@/lib/data/workspace-metrics";
 import { getStoreComparison } from "./queries";
 
 export const metadata: Metadata = { title: "All stores" };
@@ -36,7 +37,9 @@ export default async function StoresPage({ searchParams }: { searchParams: Promi
         {
           relation: STORES_RELATION,
           scope:
-            "Daily executive summary, aggregated separately for each available store. Revenue and orders count valid sales channels; spend counts every row. No channel filters or cross-store totals.",
+            access.mode === "live" && access.warehouse.workspace?.defaults.workspace_net_revenue
+              ? "Orders and spend come from the daily summary. Revenue and its latest date come from the workspace default for each store."
+              : "Daily executive summary, aggregated separately for each available store. Revenue and orders count valid sales channels; spend counts every row. No channel filters or cross-store totals.",
         },
       ]}
     >
@@ -54,14 +57,21 @@ export default async function StoresPage({ searchParams }: { searchParams: Promi
               emptyMessage="No stores are available yet."
             >
               {(data) => (
-                <StoreComparisonTable
-                  data={data}
-                  range={filters.range}
-                  plan={plan}
-                  params={applied}
-                  dates={dates.fixed}
-                  now={new Date()}
-                />
+                <>
+                  {data[0]?.workspace && (
+                    <p className="text-sm text-muted-foreground">
+                      {workspaceNote(data[0].workspace)} · Dates reflect revenue coverage.
+                    </p>
+                  )}
+                  <StoreComparisonTable
+                    data={data}
+                    range={filters.range}
+                    plan={plan}
+                    params={applied}
+                    dates={dates.fixed}
+                    now={new Date()}
+                  />
+                </>
               )}
             </DataRegion>
           </Suspense>

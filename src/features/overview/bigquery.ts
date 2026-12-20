@@ -1,3 +1,4 @@
+import { workspaceMetrics } from "@/lib/data/workspace-metrics";
 import { rangeLength } from "@/lib/filters";
 import { SALES_CHANNEL_PREDICATE, VALID_SALES_CHANNEL_SQL, summaryMeasure } from "@/lib/data/channel-sql";
 /**
@@ -13,7 +14,7 @@ import { requireViewer } from "@/lib/auth/require-viewer";
 import { decodeRows } from "@/lib/data/decode";
 import { GRAIN_SQL } from "@/lib/time-grain";
 import type { OverviewData, OverviewFilters } from "./queries";
-import { OVERVIEW_RELATION, OverviewChannelRow, OverviewRow, toOverviewData } from "./rows";
+import { applyOverviewDefaults, OVERVIEW_RELATION, OverviewChannelRow, OverviewRow, toOverviewData } from "./rows";
 import { CACHE_POLICY } from "@/lib/data/query-cache";
 
 /**
@@ -24,11 +25,12 @@ const MAX_ROWS = appConfig.summaryMaxDays + 1;
 
 export async function queryOverview(filters: OverviewFilters): Promise<OverviewData> {
   const { warehouse } = await requireViewer({ live: true, storeId: filters.storeId });
-  const result = await warehouse.query({
-    name: "overview_daily",
-    cache: CACHE_POLICY.aggregate,
-    maxRows: Math.min(MAX_ROWS, rangeLength(filters.range)),
-    sql: `
+  const [result, workspace] = await Promise.all([
+    warehouse.query({
+      name: "overview_daily",
+      cache: CACHE_POLICY.aggregate,
+      maxRows: Math.min(MAX_ROWS, rangeLength(filters.range)),
+      sql: `
       WITH scoped AS (
         SELECT date, sm_channel, ${summaryMeasure("website_sessions")}, ${summaryMeasure("ad_spend")},
           ${summaryMeasure("order_gross_revenue")} AS order_gross_revenue,
@@ -93,14 +95,17 @@ export async function queryOverview(filters: OverviewFilters): Promise<OverviewD
       FROM daily
       WINDOW period AS (PARTITION BY DATE_TRUNC(date, ${GRAIN_SQL[filters.grain ?? "day"]}))
       ORDER BY date`,
-    params: [
-      { name: "store_id", type: "STRING", value: filters.storeId },
-      { name: "start_date", type: "DATE", value: filters.range.from },
-      { name: "end_date", type: "DATE", value: filters.range.to },
-      { name: "channel", type: "STRING", value: filters.channel ?? "" },
-    ],
-  });
-  return toOverviewData(decodeRows(OverviewRow, result.rows, OVERVIEW_RELATION));
+      params: [
+        { name: "store_id", type: "STRING", value: filters.storeId },
+        { name: "start_date", type: "DATE", value: filters.range.from },
+        { name: "end_date", type: "DATE", value: filters.range.to },
+        { name: "channel", type: "STRING", value: filters.channel ?? "" },
+      ],
+    }),
+    workspaceMetrics(warehouse.workspace, filters),
+  ]);
+  const data = toOverviewData(decodeRows(OverviewRow, result.rows, OVERVIEW_RELATION));
+  return workspace ? applyOverviewDefaults(data, workspace) : data;
 }
 
 export async function queryOverviewChannels(filters: OverviewFilters): Promise<string[]> {

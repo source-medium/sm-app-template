@@ -1,3 +1,4 @@
+import { workspaceNote } from "@/lib/data/workspace-metrics";
 import "server-only";
 import { DataTable, type DataTableCell, type DataTableRow } from "@/components/patterns/data-table";
 import { Disclosure } from "@/components/ui/disclosure";
@@ -121,7 +122,9 @@ export function BusinessTable({
   currency: string | null;
   actions?: React.ReactNode;
 }) {
-  const columns = BUSINESS_COLUMNS[group];
+  const workspace = records[0]?.workspace;
+  const columns: Metric[] = [...BUSINESS_COLUMNS[group]];
+  if (workspace?.revisions.workspace_cvr && group === "revenue") columns.push(["commerce_cvr", "Commerce CVR"]);
   const byPeriod = new Map(records.filter((row) => !row.is_total).map((row) => [row.period_date, row]));
   const movement = (row: BusinessRecord) => {
     const day = row.period_date;
@@ -140,6 +143,12 @@ export function BusinessTable({
         actions={actions}
         description="Revenue change compares adjacent calendar periods within the selection. Partial periods and missing rows have no comparison. Channel filters apply to summary measures."
       />
+      {workspace && (
+        <p className="text-sm text-muted-foreground">
+          {workspaceNote(workspace)}
+          {workspace.revisions.workspace_net_revenue && ". Ratios and purchase splits use standard summary revenue."}
+        </p>
+      )}
       <DataTable
         totalsFirst
         caption={label}
@@ -161,7 +170,7 @@ export function BusinessTable({
                     ? "count"
                     : key === "mer"
                       ? "multiple"
-                      : ["spend_share", "repeat_share"].includes(key)
+                      : ["spend_share", "repeat_share", "commerce_cvr"].includes(key)
                         ? "percent"
                         : "money",
                   currency,
@@ -177,7 +186,8 @@ export function BusinessTable({
           the full selection. Demand is the published gross revenue after discounts, before returns. Refunds and
           discounts retain their published signs. Orders are published order measures across every selected sales
           channel. New and repeat figures are order measures, not unique customers; classification may not cover every
-          order. MER uses net revenue. Ratios use period sums; missing or zero denominators stay blank.
+          order. MER uses {workspace?.revisions.workspace_net_revenue ? "standard summary net revenue" : "net revenue"}.
+          Ratios use period sums; missing or zero denominators stay blank.
         </p>
       </Disclosure>
     </section>

@@ -1,3 +1,4 @@
+import type { Defaults } from "@/lib/data/workspace-metrics";
 import type { MetricBinding } from "@/lib/metric-binding";
 import { REVIEWED_METRICS, reviewedMetric } from "@/lib/reviewed-metrics";
 import { summaryMeasure } from "@/lib/data/channel-sql";
@@ -75,3 +76,27 @@ export const overviewBindings = [
     format: "count",
   },
 ] as const satisfies readonly MetricBinding[];
+
+// Workspace totals have a published revision, not a canonical dbt identity.
+export function overviewMetrics(revisions?: Defaults): readonly MetricBinding[] {
+  if (!revisions) return overviewBindings;
+  const binding = (id: string, label: string, key: keyof Defaults, format: MetricBinding["format"]): MetricBinding => ({
+    id,
+    label,
+    format,
+    calculation: `${key} v${revisions[key]} in Data Catalog → Metrics`,
+    source: "Workspace metrics",
+    fields: [key],
+    population: "All channels for the selected store.",
+    grain: "Calculated independently for each day, summary period and full selection.",
+    dateBasis: "The reporting date in the published workspace definition.",
+    attribution: "Workspace definition for historical data.",
+  });
+  const metrics: MetricBinding[] = overviewBindings.map((item) =>
+    item.id === "revenue" && revisions.workspace_net_revenue
+      ? binding("revenue", "Net revenue", "workspace_net_revenue", "currency")
+      : item,
+  );
+  if (revisions.workspace_cvr) metrics.push(binding("commerce_cvr", "Commerce CVR", "workspace_cvr", "percent"));
+  return metrics;
+}

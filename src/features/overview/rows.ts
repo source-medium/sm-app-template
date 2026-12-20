@@ -6,7 +6,8 @@
 import { z } from "zod";
 import { bq } from "@/lib/data/decode";
 import { VALID_SALES_CHANNELS } from "@/lib/sales-channels";
-import type { OverviewData } from "./queries";
+import type { workspaceMetrics } from "@/lib/data/workspace-metrics";
+import type { OverviewData, OverviewMeasures, OverviewDay } from "./queries";
 
 export const OVERVIEW_RELATION = "rpt_executive_summary_daily";
 export const OverviewChannelRow = z.object({ channel: bq.string() });
@@ -98,5 +99,40 @@ export function toOverviewData(rows: OverviewRowData[]): OverviewData {
         }
       : null,
     latestDate: first?.latest_date ?? null,
+  };
+}
+
+// Keep standard revenue for MER and average order value. A workspace
+// formula may be a ratio or distinct count, so use its own period rows.
+export function applyOverviewDefaults(
+  data: OverviewData,
+  workspace: NonNullable<Awaited<ReturnType<typeof workspaceMetrics>>>,
+): OverviewData {
+  const { total, days, periods, status } = workspace;
+  const blank: OverviewMeasures = { netRevenue: null, sessions: null, adSpend: null, orders: null };
+  function overlay(row: OverviewMeasures | null | undefined, values: typeof total): OverviewMeasures {
+    const { revenue, ...rest } = values;
+    const base = row ?? blank;
+    return {
+      ...base,
+      ...rest,
+      ...(revenue !== undefined ? { netRevenue: revenue, summaryRevenue: base.netRevenue } : {}),
+    };
+  }
+  const join = (rows: OverviewDay[], buckets: typeof days) =>
+    workspace.join(new Map(rows.map((row) => [row.date, row])), buckets, (row, date, values) => ({
+      ...overlay(row, values),
+      date,
+    }));
+  const merged = join(data.days, days);
+  return {
+    ...data,
+    workspace: status,
+    days: merged,
+    summaries: join(data.summaries, periods),
+    totals: overlay(data.totals, total),
+    workspaceLatest: workspace.latest,
+    // A whole-store default cannot be split into standard channel contributions.
+    ...(status.revisions.workspace_net_revenue ? { contributions: null } : {}),
   };
 }
