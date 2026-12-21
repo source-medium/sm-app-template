@@ -42,6 +42,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
   );
   return (
     <ReportPage
+      appliesDefinitions
       dataStatusAfterControls
       maxDays={appConfig.summaryMaxDays}
       title="Performance tables"

@@ -357,6 +357,22 @@ describe("context", () => {
     ).resolves.toMatchObject({
       workspaceDefinitions: { order_net_revenue_summary: 3, website_sessions_summary_order_rate: 1 },
     });
+    // One replacement's inputs never decide another's.
+    const read = { keys: ["order_net_revenue_summary"], zero_when_absent: true };
+    await expect(
+      loadManagedContext(
+        client(
+          reply({
+            ...context,
+            workspace_inputs: {
+              order_net_revenue_summary: read,
+              order_count_summary: { keys: [], zero_when_absent: true },
+              total_ad_spend_summary: { keys: ["total_ad_spend_summary"], zero_when_absent: "yes" },
+            },
+          }),
+        ),
+      ),
+    ).resolves.toMatchObject({ workspaceInputs: { order_net_revenue_summary: read } });
     // None readable is the same as none active.
     const none = await loadManagedContext(client(reply({ ...context, workspace_definitions: { "Bad Name": 2 } })));
     expect(none).not.toHaveProperty("workspaceDefinitions");

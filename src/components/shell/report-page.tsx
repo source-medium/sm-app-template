@@ -52,6 +52,7 @@ import { ReportFilterBar } from "./report-filter-bar";
 import { ReportHeader } from "./report-header";
 import { ReportBusy, ReportNavigationProvider } from "./report-navigation";
 import { GatedBody } from "./gated-body";
+import { STANDARD_DEFINITIONS_NOTE } from "@/lib/data/workspace-metrics";
 
 /**
  * `timeZone` is the store's SourceMedium time zone; `today` is its current date there.
@@ -98,6 +99,7 @@ export async function ReportPage({
   dataStatusAfterControls = false,
   showDataStatus = true,
   freshnessNote,
+  appliesDefinitions = false,
   defaults,
   confirmEmpty,
   children,
@@ -135,6 +137,11 @@ export async function ReportPage({
   showDataStatus?: boolean;
   /** Replaces the default "Data freshness unknown." footer note in live mode when a view reports its own freshness. */
   freshnessNote?: string;
+  /**
+   * True for a view that reads the workspace's own metric definitions and says
+   * which it used. Every other view says it shows standard calculations.
+   */
+  appliesDefinitions?: boolean;
   /**
    * URL parameters a view derives from the store's date, such as a default
    * month. They apply like URL parameters: frozen in share links and listed
@@ -292,6 +299,10 @@ export async function ReportPage({
         <DataStatus storeId={storeId} sources={sources} bindings={bindings} />
       </Suspense>
     ) : null;
+  const standardNote =
+    !appliesDefinitions && access.mode === "live" && sources.length > 0 && access.warehouse.workspace
+      ? STANDARD_DEFINITIONS_NOTE
+      : null;
   const missingSection = (key: string, title: string): Promise<RegionMissing | null> => {
     const href = pathname + "#" + key;
     return availability.then(async (ready) => {
@@ -368,6 +379,7 @@ export async function ReportPage({
               ? `Reporting currency: ${currency}.`
               : "Reporting currency unknown."}
         </span>
+        {standardNote && <span className="mt-1 block">{standardNote}</span>}
       </footer>
     </>
   );

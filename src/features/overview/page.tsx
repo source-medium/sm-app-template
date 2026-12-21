@@ -95,6 +95,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   );
   return (
     <ReportPage
+      appliesDefinitions
       dataStatusAfterControls
       clientPresentationParams={[SHOW_TRENDS_PARAM]}
       chartParams={["metric"]}

@@ -25,7 +25,10 @@ Follow "Add a page" in `AGENTS.md`, and `docs/removing-the-example.md` when dele
 6. Pass the feature's parsed, shareable filters as `ReportPage agentFilters`; never raw
    `searchParams`, searches, or row IDs. Shared patterns expose prompt targets automatically.
    See `docs/prompts.md` for custom targets and named omissions.
-7. Tests beside the view, as in `AGENTS.md` step 5: `fixture-contract.test.ts` (sample
+7. In live mode, a page says it shows SourceMedium's standard calculations when the
+   workspace has metric definitions of its own. Set `ReportPage appliesDefinitions` only
+   when the page reads those definitions and names them. See `docs/managed.md`.
+8. Tests beside the view, as in `AGENTS.md` step 5: `fixture-contract.test.ts` (sample
    shape and totals), `live-contract.test.ts` (SQL, the `store_id` parameter and the
    other parameters, and truncation against the fake BigQuery), and `<view>.e2e.ts`
    for interactions.

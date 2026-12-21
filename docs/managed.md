@@ -183,6 +183,10 @@ someone publishes a new revision while the page loads, the page asks you to
 reload. A workspace value need not add up across dates, so trend lines that
 read one stay daily when the others accumulate.
 
+Every other page says in its footer that it shows standard calculations when
+the workspace has definitions. That is the default for a new page too; a page
+that reads and names the definitions sets `appliesDefinitions` on `ReportPage`.
+
 New and repeat purchases, revenue deductions, channel contributions and
 advertising platform rows split standard numbers, so they keep standard
 definitions and name the workspace ones they leave out. A sales channel

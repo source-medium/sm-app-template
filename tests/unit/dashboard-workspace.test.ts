@@ -18,9 +18,14 @@ import { presentOverviewMeasures } from "@/features/overview/measures";
 import { overviewSummaryRows } from "@/features/overview/summary-rows";
 import { loadedRevisions, overviewMetrics } from "@/features/overview/metrics";
 import { BUSINESS_FIELDS } from "@/features/performance/rows";
-import { workspaceProblem, workspaceStandardNote } from "@/lib/data/workspace-metrics";
+import { STANDARD_DEFINITIONS_NOTE, workspaceProblem, workspaceStandardNote } from "@/lib/data/workspace-metrics";
+import { ReportPage } from "@/components/shell/report-page";
 
 vi.unmock("@/lib/request-scope");
+vi.mock("next/headers", () => ({
+  headers: async () => requestHeaders.current,
+  cookies: async () => ({ get: () => undefined }),
+}));
 const REVENUE = "order_net_revenue_summary";
 const RATE = "website_sessions_summary_order_rate";
 const SESSIONS = "website_sessions_summary";
@@ -489,6 +494,37 @@ it("reads the roster once per range and keeps each store's coverage to the numbe
   expect(invalid[0]?.workspace?.map((item) => item.state)).toEqual(["failed"]);
   // A failed read leaves revenue unknown but keeps the summary's status date.
   expect(invalid[0]?.summary).toMatchObject({ revenue: null, orders: 4, latest_date: "2026-09-07" });
+});
+
+/** Every string in a rendered element tree, without running its components. */
+function textIn(node: unknown): string[] {
+  if (typeof node === "string") return [node];
+  if (Array.isArray(node)) return node.flatMap(textIn);
+  if (node && typeof node === "object" && "props" in node)
+    return Object.values((node as { props: Record<string, unknown> }).props).flatMap(textIn);
+  return [];
+}
+
+it("says a page shows standard calculations unless it applies the workspace's definitions", async () => {
+  const api = setup();
+  const says = async (appliesDefinitions?: boolean) =>
+    textIn(
+      await ReportPage({
+        title: "New page",
+        description: "Added without thinking about definitions.",
+        pathname: "/new-page",
+        params: { store: "acme-store" },
+        sources: [{ relation: "obt_orders", scope: "Orders" }],
+        ...(appliesDefinitions === undefined ? {} : { appliesDefinitions }),
+        children: () => null,
+      }),
+    ).includes(STANDARD_DEFINITIONS_NOTE);
+  api.open(definitions);
+  expect(await says()).toBe(true);
+  expect(await says(true)).toBe(false);
+  // A workspace with no definitions of its own has nothing to compare with.
+  api.open();
+  expect(await says()).toBe(false);
 });
 
 it("exports whole-period values and the replaced conversion rate on both reports", async () => {

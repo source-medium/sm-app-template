@@ -27,6 +27,7 @@ export default async function StoresPage({ searchParams }: { searchParams: Promi
   }
   return (
     <ReportPage
+      appliesDefinitions
       title="All stores"
       description="Compare performance across stores, then open a store to explore what changed."
       pathname="/stores"

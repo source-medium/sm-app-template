@@ -100,11 +100,24 @@ const workspaceDefinitions = z
     ),
   );
 
+const workspaceInput = z.object({ keys: z.array(z.string()).min(1), zero_when_absent: z.boolean() });
+
+/**
+ * What each replacement reads. An unreadable entry is dropped the same way:
+ * that number is then read without pins, and a date with no row stays unknown.
+ */
+const workspaceInputs = z.record(z.string(), z.unknown()).transform((raw): WorkspaceInputs =>
+  Object.fromEntries(
+    Object.entries(raw).flatMap(([metric, entry]) => {
+      const input = workspaceInput.safeParse(entry);
+      return input.success ? [[metric, input.data]] : [];
+    }),
+  ),
+);
+
 const contextResponse = z.object({
   workspace_definitions: workspaceDefinitions.optional(),
-  workspace_inputs: z
-    .record(z.string(), z.object({ keys: z.array(z.string()).min(1), zero_when_absent: z.boolean() }))
-    .optional(),
+  workspace_inputs: workspaceInputs.optional(),
   contract_version: z.literal(CONTRACT_VERSION),
   app: z.object({ id: z.string(), name: z.string() }),
   warehouse: z.object({

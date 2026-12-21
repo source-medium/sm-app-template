@@ -535,6 +535,10 @@ export function workspaceProblem(
   };
 }
 
+/** What a view that reads no workspace definition says when the workspace has some (ReportPage). */
+export const STANDARD_DEFINITIONS_NOTE =
+  "This page uses SourceMedium's standard calculations. This workspace's own metric definitions apply on Overview, Performance tables and All stores, so their totals can differ.";
+
 /**
  * A section that splits standard numbers (channel contributions, deductions,
  * new and repeat purchases) reconciles SourceMedium's standard amounts. Say
