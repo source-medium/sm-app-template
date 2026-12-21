@@ -6,7 +6,7 @@ import { calendarDate } from "@/lib/format";
 import { overviewOptions } from "./filters";
 import { parseComparisonPlan, planRanges } from "@/lib/comparison";
 import { getOverviewReport } from "./queries";
-import { overviewMetrics } from "./metrics";
+import { loadedRevisions, overviewMetrics } from "./metrics";
 /** The response's results and provenance are built from this request's one report load. */
 export async function GET(request: Request): Promise<Response> {
   const access = await requireViewer();
@@ -40,12 +40,12 @@ export async function GET(request: Request): Promise<Response> {
           rangeIntent: plan.intent,
           timeZone,
           reportingCurrency: { value: currency, verified: currency !== null, conversion: "none" },
-          population: report.current.workspace
-            ? "Whole-store workspace defaults and standard Executive Summary measures"
+          population: report.current.workspace?.replaced.length
+            ? "Workspace definitions for the replaced measures and published Executive Summary rows for the rest, in the applied sales-channel scope"
             : "Published Executive Summary rows in the applied sales-channel scope",
           attribution: "Summary reporting; MER is not platform-reported ROAS",
-          ...(report.current.workspace ? { workspace: report.current.workspace } : {}),
-          metrics: overviewMetrics(report.current.workspace?.revisions).map(
+          ...(report.current.workspace ? { workspace: report.current.workspace.status } : {}),
+          metrics: overviewMetrics(loadedRevisions(report.current.workspace?.status)).map(
             ({ id, canonical, calculation, source, fields, dateBasis, format }: MetricBinding) => ({
               id,
               canonicalMetric: canonical?.metric_name ?? null,

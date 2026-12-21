@@ -1,4 +1,4 @@
-import { workspaceSummary, workspaceUnavailableNotice } from "@/lib/data/workspace-metrics";
+import { workspaceProblem, workspaceStandardNote, workspaceSummary } from "@/lib/data/workspace-metrics";
 import "server-only";
 import { ErrorState } from "@/components/patterns/data-states";
 import { DataTable, type DataTableCell, type DataTableRow } from "@/components/patterns/data-table";
@@ -12,7 +12,7 @@ import { periodRange, periodStart } from "@/lib/time-grain";
 import { toChartNumber } from "@/lib/data/decode";
 import { decimalToNumber } from "@/lib/data/decimal";
 import type { PerformanceFilters } from "./queries";
-import { scopePlatformRecords, type BusinessRecord, type PlatformRecord } from "./rows";
+import { scopePlatformRecords, workspaceFields, type BusinessRecord, type PlatformRecord } from "./rows";
 import { businessRatios, platformRatios } from "./measures";
 import { adPlatformLabel } from "@/lib/ad-platforms";
 import { PlatformMark } from "@/components/patterns/platform-mark";
@@ -52,13 +52,6 @@ const BUSINESS_COLUMNS: Record<MetricGroup, readonly Metric[]> = {
     ["repeat_average", "Repeat revenue / order"],
     ["repeat_share", "Repeat / net revenue"],
   ],
-};
-// Ratios that divide standard summary revenue while a workspace revenue default is shown.
-const STANDARD_REVENUE_HEADERS: Record<string, string> = {
-  average: "Standard net revenue / order",
-  mer: "MER (standard revenue)",
-  spend_share: "Spend / standard net revenue",
-  repeat_share: "Repeat / standard net revenue",
 };
 const PLATFORM_COLUMNS: readonly Metric[] = [
   ["impressions", "Impressions"],
@@ -131,15 +124,12 @@ export function BusinessTable({
   actions?: React.ReactNode;
 }) {
   const workspace = records[0]?.workspace;
-  const workspaceWarning = workspace ? workspaceUnavailableNotice(workspace) : null;
-  const workspaceActiveSummary = workspace ? workspaceSummary(workspace) : null;
-  // With a custom revenue default, ratios still divide standard summary revenue: say so in their headers.
-  const customRevenue = !!workspace?.revisions.workspace_net_revenue;
-  const columns: Metric[] = BUSINESS_COLUMNS[group].map(([key, header]) => [
-    key,
-    customRevenue ? (STANDARD_REVENUE_HEADERS[key] ?? header) : header,
-  ]);
-  if (workspace?.revisions.workspace_cvr && group === "revenue") columns.push(["commerce_cvr", "Commerce CVR"]);
+  const workspaceWarning = workspaceProblem(workspace);
+  // Ratios divide the numbers on screen, so they follow any workspace definition they read.
+  const workspaceNotes = [workspaceSummary(workspace), workspaceStandardNote(workspace)].filter(Boolean).join(" ");
+  const columns: Metric[] = [...BUSINESS_COLUMNS[group]];
+  if (workspaceFields(workspace).has("conversion_rate") && group === "revenue")
+    columns.push(["conversion_rate", "Conversion rate"]);
   const byPeriod = new Map(records.filter((row) => !row.is_total).map((row) => [row.period_date, row]));
   const movement = (row: BusinessRecord) => {
     const day = row.period_date;
@@ -158,7 +148,7 @@ export function BusinessTable({
         actions={actions}
         description="Revenue change compares adjacent calendar periods within the selection. Partial periods and missing rows have no comparison. Channel filters apply to summary measures."
       />
-      {workspaceActiveSummary && <p className="text-sm text-muted-foreground">{workspaceActiveSummary}</p>}
+      {workspaceNotes && <p className="text-sm text-muted-foreground">{workspaceNotes}</p>}
       {workspaceWarning && <ErrorState title={workspaceWarning.title} remedy={workspaceWarning.remedy} />}
       <DataTable
         totalsFirst
@@ -181,7 +171,7 @@ export function BusinessTable({
                     ? "count"
                     : key === "mer"
                       ? "multiple"
-                      : ["spend_share", "repeat_share", "commerce_cvr"].includes(key)
+                      : ["spend_share", "repeat_share", "conversion_rate"].includes(key)
                         ? "percent"
                         : "money",
                   currency,
@@ -197,8 +187,8 @@ export function BusinessTable({
           the full selection. Demand is the published gross revenue after discounts, before returns. Refunds and
           discounts retain their published signs. Orders are published order measures across every selected sales
           channel. New and repeat figures are order measures, not unique customers; classification may not cover every
-          order. MER uses {workspace?.revisions.workspace_net_revenue ? "standard summary net revenue" : "net revenue"}.
-          Ratios use period sums; missing or zero denominators stay blank.
+          order. MER uses net revenue. Ratios use period sums; missing or zero denominators stay blank. A number with a
+          workspace definition is read whole for each period, and ratios divide the numbers shown.
         </p>
       </Disclosure>
     </section>

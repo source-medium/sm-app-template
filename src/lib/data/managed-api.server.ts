@@ -14,7 +14,8 @@
  *     never resent, matching the BigQuery client.
  */
 import "server-only";
-import { defaultsSchema, type Defaults, type MetricRead } from "./workspace-metrics";
+// Types only: workspace-metrics reads page filters, which scripts under react-server conditions cannot load.
+import type { Definitions, MetricRead } from "./workspace-metrics";
 import { queryRowLimit } from "./query-limits";
 import { z } from "zod";
 import { DeadlineCall } from "./deadline-call.server";
@@ -47,7 +48,8 @@ export type ManagedApiClient = {
 
 /** What the adapter needs from /context: dataset roles are explicit, never inferred. */
 export type ManagedContext = {
-  workspaceDefaults?: Defaults;
+  /** Active workspace replacements: catalog metric to published revision. */
+  workspaceDefinitions?: Definitions;
   appId: string;
   projectId: string;
   transformedDatasetId: string;
@@ -81,8 +83,24 @@ const queryResponse = z.object({
   }),
 });
 
+/**
+ * Active workspace replacements by catalog metric. An entry this release
+ * cannot read is dropped rather than failing the whole context, so that number
+ * stays standard.
+ */
+const workspaceDefinitions = z
+  .record(z.string(), z.unknown())
+  .transform((raw): Definitions =>
+    Object.fromEntries(
+      Object.entries(raw).filter(
+        (entry): entry is [string, number] =>
+          /^[a-z][a-z0-9_]{0,127}$/.test(entry[0]) && Number.isSafeInteger(entry[1]) && (entry[1] as number) > 0,
+      ),
+    ),
+  );
+
 const contextResponse = z.object({
-  workspace_defaults: defaultsSchema.optional(),
+  workspace_definitions: workspaceDefinitions.optional(),
   contract_version: z.literal(CONTRACT_VERSION),
   app: z.object({ id: z.string(), name: z.string() }),
   warehouse: z.object({
@@ -223,6 +241,11 @@ export function managedApiError(status: number, body: unknown): WarehouseError {
       return managedError(retryable ? "transient" : "submission_indeterminate", base);
     case "INTERNAL_ERROR":
       return managedError("transient", base);
+    case "WORKSPACE_DEFINITION_CHANGED":
+      return managedError("workspace_definition_changed", base);
+    // The reason (cross_table, missing_inputs, ...) says why; the page keeps its standard value.
+    case "WORKSPACE_DEFINITION_UNAVAILABLE":
+      return managedError("workspace_definition_unavailable", { ...base, reason: reason ?? base.reason });
   }
   return managedError("unknown", base);
 }
@@ -369,7 +392,9 @@ export async function loadManagedContext(
       const { app, warehouse } = parsed.data;
       return {
         appId: app.id,
-        ...(parsed.data.workspace_defaults ? { workspaceDefaults: parsed.data.workspace_defaults } : {}),
+        ...(parsed.data.workspace_definitions && Object.keys(parsed.data.workspace_definitions).length
+          ? { workspaceDefinitions: parsed.data.workspace_definitions }
+          : {}),
         projectId: warehouse.project_id,
         transformedDatasetId: warehouse.transformed_dataset,
         metadataDatasetId: warehouse.metadata_dataset,

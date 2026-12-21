@@ -39,7 +39,7 @@ it("sorts money numerically in both directions and keeps missing values last", (
   expect(values()).toEqual(["-$2.00", "$1.09", "$1.10", "$9.50", "$10.01", "—"]);
 });
 
-it("shows an unavailable workspace metric as a failed load and keeps the active definition on screen", () => {
+it("shows a failed workspace read as a failed load and keeps the definitions in use on screen", () => {
   const filters: PerformanceFilters = {
     storeId: "sample-store-a",
     range: { from: "2026-09-01", to: "2026-09-07" },
@@ -54,10 +54,11 @@ it("shows an unavailable workspace metric as a failed load and keeps the active 
         {
           ...source,
           period_date: "2026-09-01",
-          workspace: {
-            revisions: { workspace_net_revenue: 2, workspace_cvr: 4 },
-            unavailable: ["workspace_cvr"],
-          },
+          conversion_rate: null,
+          workspace: [
+            { metric: "order_net_revenue_summary", label: "Net revenue", revision: 2, state: "applied" },
+            { metric: "website_sessions_summary_order_rate", label: "Conversion rate", revision: 4, state: "failed" },
+          ],
         },
       ]}
       filters={filters}
@@ -67,17 +68,17 @@ it("shows an unavailable workspace metric as a failed load and keeps the active 
   );
   const alert = screen.getByRole("alert");
   expect(alert).toHaveTextContent("Custom workspace metric unavailable");
-  expect(alert).toHaveTextContent("Commerce CVR");
+  expect(alert).toHaveTextContent("Conversion rate");
   // A failed load uses the default error tone, not the warning surface (DESIGN.md).
   expect(alert.firstElementChild?.className).toMatch(/destructive/);
   expect(alert.firstElementChild?.className).not.toMatch(/warning/);
   // What changes how the numbers read stays on screen, outside the disclosure.
-  const note = screen.getByText("Custom workspace definition active for Net revenue.");
+  const note = screen.getByText("Workspace definition in use: Net revenue v2.");
   expect(note.closest("details")).toBeNull();
-  expect(screen.getByRole("columnheader", { name: /Standard net revenue \/ order/ })).toBeInTheDocument();
+  expect(screen.getByRole("columnheader", { name: "Conversion rate" })).toBeInTheDocument();
 });
 
-it("names standard revenue in every ratio header that divides it, including the purchase split", () => {
+it("divides the numbers on screen: ratios follow a replaced input and keep their plain headers", () => {
   const filters: PerformanceFilters = {
     storeId: "sample-store-a",
     range: { from: "2026-09-01", to: "2026-09-07" },
@@ -86,17 +87,24 @@ it("names standard revenue in every ratio header that divides it, including the 
   };
   const source = sampleBusiness(filters).find((row) => !row.is_total);
   if (!source) throw new Error("Expected a sample business period");
-  const workspace = { revisions: { workspace_net_revenue: 2 }, unavailable: [] };
-  const headers = (group: "efficiency" | "purchases") => {
-    const { unmount } = render(
-      <BusinessTable records={[{ ...source, workspace }]} filters={filters} group={group} currency="USD" />,
-    );
-    const names = screen.getAllByRole("columnheader").map((cell) => cell.textContent);
-    unmount();
-    return names;
-  };
-  expect(headers("efficiency")).toEqual(
-    expect.arrayContaining(["MER (standard revenue)", "Spend / standard net revenue"]),
+  const workspace = [
+    { metric: "order_net_revenue_summary", label: "Net revenue", revision: 2, state: "applied" },
+    { metric: "total_ad_spend_summary", label: "Ad spend", revision: 1, state: "standard", reason: "cross_table" },
+  ] as const;
+  render(
+    <BusinessTable
+      records={[{ ...source, revenue: "300", spend: "100", workspace }]}
+      filters={filters}
+      group="efficiency"
+      currency="USD"
+    />,
   );
-  expect(headers("purchases")).toContain("Repeat / standard net revenue");
+  expect(screen.getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(
+    expect.arrayContaining(["MER", "Spend / net revenue"]),
+  );
+  expect(
+    screen.getByText(/Ad spend uses the standard definition here because it reads a different table/),
+  ).toBeInTheDocument();
+  const row = screen.getAllByRole("row").find((item) => item.textContent?.includes("3.00x"));
+  expect(row).toBeDefined();
 });

@@ -1,4 +1,4 @@
-import { workspaceMetrics } from "@/lib/data/workspace-metrics";
+import { overlayDates, overlayTotal, workspaceSeries } from "@/lib/data/workspace-metrics";
 import { AD_PLATFORM_SQL, SALES_CHANNEL_PREDICATE, summaryMeasure } from "@/lib/data/channel-sql";
 import "server-only";
 import { requireViewer } from "@/lib/auth/require-viewer";
@@ -10,6 +10,7 @@ import {
   BUSINESS_FIELDS,
   BUSINESS_RELATION,
   BusinessRow,
+  BUSINESS_WORKSPACE,
   type BusinessRecord,
   performanceRowLimit,
   PLATFORM_FIELDS,
@@ -49,35 +50,29 @@ export async function queryBusiness(filters: PerformanceFilters) {
     ORDER BY is_total, period_date DESC`,
       params: params(filters),
     }),
-    workspaceMetrics(warehouse.workspace, filters),
+    workspaceSeries(warehouse.workspace, BUSINESS_WORKSPACE, filters),
   ]);
   const rows = decodeRows(BusinessRow, result.rows, BUSINESS_RELATION);
   if (!workspace) return rows;
+  // Replaced numbers come from the workspace for each period and the whole selection; ratios follow them.
   const blank = Object.fromEntries(Object.keys(BUSINESS_FIELDS).map((key) => [key, null]));
-  const overlay = (
-    row: BusinessRecord | undefined,
-    period_date: string | null,
-    values: typeof workspace.total,
-  ): BusinessRecord => {
-    const base = row ?? BusinessRow.parse({ ...blank, period_date, is_total: period_date === null ? "true" : "false" });
-    return {
-      ...base,
-      ...("revenue" in values ? { summaryRevenue: base.revenue } : {}),
-      ...values,
-      workspace: workspace.status,
-    };
-  };
-  const periods = workspace.join<BusinessRecord>(
+  const merge = (row: BusinessRecord | undefined, period_date: string | null, values: object): BusinessRecord => ({
+    ...(row ?? BusinessRow.parse({ ...blank, period_date, is_total: period_date === null ? "true" : "false" })),
+    ...values,
+    workspace: workspace.status,
+  });
+  const periods = overlayDates(
+    workspace,
     new Map(rows.flatMap((row) => (row.period_date ? [[row.period_date, row] as const] : []))),
     workspace.periods,
-    overlay,
+    merge,
   );
   return [
     ...periods.reverse(),
-    overlay(
+    merge(
       rows.find((row) => row.is_total),
       null,
-      workspace.total,
+      overlayTotal(workspace),
     ),
   ];
 }

@@ -10,8 +10,8 @@ import { requireViewer } from "@/lib/auth/require-viewer";
 import { planRanges } from "@/lib/comparison";
 import { single, type SearchParams } from "@/lib/filters";
 import { storeReportPath, switchStoreHref } from "@/lib/store-navigation";
-import { STORES_RELATION } from "./rows";
-import { workspaceSummary, workspaceUnavailableNotice } from "@/lib/data/workspace-metrics";
+import { STORES_RELATION, STORES_WORKSPACE } from "./rows";
+import { workspaceProblem, workspaceStandardNote, workspaceSummary } from "@/lib/data/workspace-metrics";
 import { getStoreComparison } from "./queries";
 
 export const metadata: Metadata = { title: "All stores" };
@@ -37,8 +37,9 @@ export default async function StoresPage({ searchParams }: { searchParams: Promi
         {
           relation: STORES_RELATION,
           scope:
-            access.mode === "live" && access.warehouse.workspace?.defaults.workspace_net_revenue
-              ? "Orders and spend come from the daily summary. Revenue and its latest date come from the workspace default for each store."
+            access.mode === "live" &&
+            Object.values(STORES_WORKSPACE).some((item) => access.warehouse.workspace?.definitions[item.metric])
+              ? "Measures with a workspace definition use their published sources for each store; the others come from the daily summary. Each store's latest date is the earliest among the numbers shown."
               : "Daily executive summary, aggregated separately for each available store. Revenue and orders count valid sales channels; spend counts every row. No channel filters or cross-store totals.",
         },
       ]}
@@ -58,12 +59,16 @@ export default async function StoresPage({ searchParams }: { searchParams: Promi
             >
               {(data) => {
                 const workspace = data[0]?.workspace;
-                const warning = workspace ? workspaceUnavailableNotice(workspace) : null;
-                const summary = workspace ? workspaceSummary(workspace) : null;
+                const warning = workspaceProblem(workspace);
+                const summary = [workspaceSummary(workspace), workspaceStandardNote(workspace)]
+                  .filter(Boolean)
+                  .join(" ");
                 return (
                   <div className="flex flex-col gap-4">
                     {summary && (
-                      <p className="text-sm text-muted-foreground">{summary} Dates reflect revenue coverage.</p>
+                      <p className="text-sm text-muted-foreground">
+                        {summary} Dates reflect the coverage of every number shown.
+                      </p>
                     )}
                     {warning && <ErrorState title={warning.title} remedy={warning.remedy} />}
                     <StoreComparisonTable

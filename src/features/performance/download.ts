@@ -3,8 +3,9 @@ import { requireViewer } from "@/lib/auth/require-viewer";
 import { csvExport, csvResponse, scopeColumns } from "@/lib/csv.server";
 import { periodRange } from "@/lib/time-grain";
 import { getBusiness, getPlatforms } from "./queries";
-import { BUSINESS_FIELDS, PLATFORM_FIELDS, scopePlatformRecords } from "./rows";
+import { BUSINESS_FIELDS, PLATFORM_FIELDS, scopePlatformRecords, workspaceFields, type BusinessRecord } from "./rows";
 import { performanceOptions } from "./filters";
+import { workspaceColumns } from "@/lib/data/workspace-metrics";
 
 /** Exact source measures and full-selection totals, scoped identically to the report. */
 export async function GET(request: Request): Promise<Response> {
@@ -18,7 +19,12 @@ export async function GET(request: Request): Promise<Response> {
       const rows =
         view === "business" ? await getBusiness(filters) : scopePlatformRecords(await getPlatforms(filters), platform);
       const fields = Object.keys(view === "business" ? BUSINESS_FIELDS : PLATFORM_FIELDS);
-      if (view === "business" && rows.some((row) => "commerce_cvr" in row)) fields.push("commerce_cvr");
+      const workspace = view === "business" ? (rows[0] as BusinessRecord | undefined)?.workspace : undefined;
+      // A ratio the workspace replaces is not computable from the exported measures, so it is exported itself.
+      if (view === "business") {
+        const replaced = workspaceFields(workspace);
+        for (const ratio of ["mer", "conversion_rate"] as const) if (replaced.has(ratio)) fields.push(ratio);
+      }
       return csvResponse(
         `${mode}-performance-${view}-${grain}-${range.from}-${range.to}.csv`,
         [
@@ -26,6 +32,7 @@ export async function GET(request: Request): Promise<Response> {
           { header: "sales_channels", value: () => channel },
           { header: "grain", value: () => grain },
           { header: "platform", value: () => (view === "platforms" ? platform || "combined" : null) },
+          ...workspaceColumns(workspace),
           { header: "row_type", value: (row) => (row.is_total ? "total" : "period") },
           {
             header: "period_from",

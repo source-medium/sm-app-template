@@ -182,20 +182,19 @@ export function managedWarehouse(
     applicationId: context.appId,
     // Pinned to this authenticated request's context. A restore must not
     // reuse a cached result from the previously enabled revision.
-    workspace:
-      context.workspaceDefaults && Object.keys(context.workspaceDefaults).length
-        ? {
-            defaults: context.workspaceDefaults,
-            read: (selection) => {
-              const query = {
-                name: "workspace_metric",
-                workspace_metric: selection,
-                cache: CACHE_POLICY.aggregate,
-              } as const;
-              return cachedQuery(scope, request, query, {}, (traced) => runManagedQuery(client, query, traced));
-            },
-          }
-        : undefined,
+    workspace: context.workspaceDefinitions
+      ? {
+          definitions: context.workspaceDefinitions,
+          read: (selection) => {
+            const query = {
+              name: "workspace_metric",
+              workspace_metric: selection,
+              cache: CACHE_POLICY.aggregate,
+            } as const;
+            return cachedQuery(scope, request, query, {}, (traced) => runManagedQuery(client, query, traced));
+          },
+        }
+      : undefined,
     table: tableIn(context),
     query: (query, options = {}) =>
       cachedQuery(scope, request, query, options, (traced) => runManagedQuery(client, query, traced)),

@@ -6,8 +6,8 @@
 import { z } from "zod";
 import { bq } from "@/lib/data/decode";
 import { VALID_SALES_CHANNELS } from "@/lib/sales-channels";
-import type { workspaceMetrics } from "@/lib/data/workspace-metrics";
-import type { OverviewData, OverviewMeasures, OverviewDay } from "./queries";
+import { overlayDates, overlayTotal, type Overlay } from "@/lib/data/workspace-metrics";
+import type { OverviewData, OverviewMeasures, OverviewDay, OverviewField } from "./queries";
 
 export const OVERVIEW_RELATION = "rpt_executive_summary_daily";
 export const OverviewChannelRow = z.object({ channel: bq.string() });
@@ -67,6 +67,7 @@ export function toOverviewData(rows: OverviewRowData[]): OverviewData {
       ? {
           first: { netRevenue: first.total_first_revenue, orders: first.total_first_orders },
           repeat: { netRevenue: first.total_repeat_revenue, orders: first.total_repeat_orders },
+          total: { netRevenue: first.total_net_revenue, orders: first.total_order_count },
         }
       : null,
     days: rows.map((row) => ({
@@ -102,37 +103,29 @@ export function toOverviewData(rows: OverviewRowData[]): OverviewData {
   };
 }
 
-// Keep standard revenue for MER and average order value. A workspace
-// formula may be a ratio or distinct count, so use its own period rows.
-export function applyOverviewDefaults(
-  data: OverviewData,
-  workspace: NonNullable<Awaited<ReturnType<typeof workspaceMetrics>>>,
-): OverviewData {
-  const { total, days, periods, status } = workspace;
+/**
+ * Overview with the workspace's values in place of its own for every number
+ * the workspace replaces, at each date, period and the whole range. Ratios
+ * computed from these rows follow. A workspace value may be a ratio or a
+ * distinct count, so each period and the total come from its own rows.
+ */
+export function applyOverviewWorkspace(data: OverviewData, overlay: Overlay<OverviewField>): OverviewData {
   const blank: OverviewMeasures = { netRevenue: null, sessions: null, adSpend: null, orders: null };
-  function overlay(row: OverviewMeasures | null | undefined, values: typeof total): OverviewMeasures {
-    const { revenue, ...rest } = values;
-    const base = row ?? blank;
-    return {
-      ...base,
-      ...rest,
-      ...(revenue !== undefined ? { netRevenue: revenue, summaryRevenue: base.netRevenue } : {}),
-    };
-  }
-  const join = (rows: OverviewDay[], buckets: typeof days) =>
-    workspace.join(new Map(rows.map((row) => [row.date, row])), buckets, (row, date, values) => ({
-      ...overlay(row, values),
+  const merge = (row: OverviewMeasures | null | undefined, values: Partial<Record<OverviewField, unknown>>) =>
+    ({ ...(row ?? blank), ...values }) as OverviewMeasures;
+  const join = (rows: OverviewDay[], buckets: Overlay<OverviewField>["days"]) =>
+    overlayDates(overlay, new Map(rows.map((row) => [row.date, row])), buckets, (row, date, values) => ({
+      ...merge(row, values),
       date,
     }));
-  const merged = join(data.days, days);
+  const { status, replaced, latest } = overlay;
   return {
     ...data,
-    workspace: status,
-    days: merged,
-    summaries: join(data.summaries, periods),
-    totals: overlay(data.totals, total),
-    workspaceLatest: workspace.latest,
-    // A whole-store default cannot be split into standard channel contributions.
-    ...(status.revisions.workspace_net_revenue ? { contributions: null } : {}),
+    workspace: { status, replaced, latest },
+    days: join(data.days, overlay.days),
+    summaries: join(data.summaries, overlay.periods),
+    totals: merge(data.totals, overlayTotal(overlay)),
+    // The channel split reconciles standard net revenue; the workspace's has no channel breakdown.
+    ...(replaced.includes("netRevenue") ? { contributions: null } : {}),
   };
 }

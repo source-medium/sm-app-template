@@ -185,6 +185,10 @@
             {
               "type": "object",
               "properties": {
+                "metric": {
+                  "type": "string",
+                  "pattern": "^(?!workspace)[a-z][a-z0-9_]{0,127}$"
+                },
                 "revision": {
                   "type": "integer",
                   "exclusiveMinimum": 0,
@@ -200,9 +204,14 @@
                   "format": "date",
                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                 },
-                "key": {
-                  "type": "string",
-                  "enum": ["workspace_cvr", "workspace_net_revenue"]
+                "channels": {
+                  "minItems": 1,
+                  "maxItems": 20,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_.]{0,63}$"
+                  }
                 },
                 "store": {
                   "type": "string"
@@ -212,12 +221,23 @@
                   "enum": ["day", "week", "month"]
                 }
               },
-              "required": ["revision", "start", "end", "key", "store", "grain"],
+              "required": [
+                "metric",
+                "revision",
+                "start",
+                "end",
+                "store",
+                "grain"
+              ],
               "additionalProperties": false
             },
             {
               "type": "object",
               "properties": {
+                "metric": {
+                  "type": "string",
+                  "pattern": "^(?!workspace)[a-z][a-z0-9_]{0,127}$"
+                },
                 "revision": {
                   "type": "integer",
                   "exclusiveMinimum": 0,
@@ -233,9 +253,14 @@
                   "format": "date",
                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                 },
-                "key": {
-                  "type": "string",
-                  "const": "workspace_net_revenue"
+                "channels": {
+                  "minItems": 1,
+                  "maxItems": 20,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_.]{0,63}$"
+                  }
                 },
                 "stores": {
                   "minItems": 1,
@@ -251,10 +276,10 @@
                 }
               },
               "required": [
+                "metric",
                 "revision",
                 "start",
                 "end",
-                "key",
                 "stores",
                 "grain"
               ],

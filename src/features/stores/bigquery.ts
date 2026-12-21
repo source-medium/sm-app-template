@@ -4,65 +4,52 @@ import { StoreAccessError } from "@/lib/auth/store-access";
 import { loadStores } from "@/lib/data/stores.server";
 import { MAX_STORES } from "@/lib/data/store-roster.server";
 import { decodeRows } from "@/lib/data/decode";
-import { WarehouseError } from "@/lib/data/warehouse-error";
-import type { Workspace, WorkspaceStatus } from "@/lib/data/workspace-metrics";
+import { earliest, workspaceStores } from "@/lib/data/workspace-metrics";
 import { periodFields, PERIOD_PREFIXES, periodParams, periodSql } from "@/lib/data/period-sql";
 import { summaryMeasure } from "@/lib/data/channel-sql";
 import type { DateRange } from "@/lib/filters";
-import { STORES_RELATION, StoreStartRow, StoreSummaryRow, StoreRevenueRow, type StoreSummary } from "./rows";
+import { STORES_RELATION, STORES_WORKSPACE, StoreStartRow, StoreSummaryRow, type StoreSummary } from "./rows";
 import { readHistory } from "@/lib/data/data-start.server";
 import { CACHE_POLICY } from "@/lib/data/query-cache";
 import type { BaselineRanges } from "@/lib/comparison";
 
-async function storeRevenue(workspace: Workspace, revision: number, stores: string[], ranges: (DateRange | null)[]) {
-  const key = "workspace_net_revenue";
-  const status: WorkspaceStatus = { revisions: { [key]: revision }, unavailable: [] };
-  const periods = await Promise.all(
-    ranges.map(async (range) => {
-      if (!range) return null;
-      try {
-        const result = await workspace.read({
-          key,
-          revision,
-          stores,
-          grain: "store",
-          start: range.from,
-          end: range.to,
-        });
-        const rows = decodeRows(StoreRevenueRow, result.rows, key);
-        const map = new Map(rows.map((row) => [row.sm_store_id, row]));
-        if (result.truncated || map.size !== rows.length || rows.some((row) => !stores.includes(row.sm_store_id)))
-          throw WarehouseError.incompatible(key, "sm_store_id");
-        return map;
-      } catch (error) {
-        if (!(error instanceof WarehouseError)) throw error;
-        status.unavailable = [key];
-        return null;
-      }
-    }),
+/**
+ * The roster's rows with every replaced number read from the workspace for
+ * each period. A store's period is complete through the earliest last date
+ * among the numbers it shows: the summary's for standard ones and the
+ * workspace read's for replaced ones. A failed read leaves the number unknown
+ * and the summary's date standing.
+ */
+function applyStoresWorkspace(
+  rows: StoreSummary[],
+  stores: string[],
+  workspace: NonNullable<Awaited<ReturnType<typeof workspaceStores<keyof typeof STORES_WORKSPACE>>>>,
+): StoreSummary[] {
+  const base = new Map(rows.map((row) => [row.sm_store_id, row]));
+  const standard = Object.keys(STORES_WORKSPACE).filter(
+    (field) => !workspace.replaced.includes(field as keyof typeof STORES_WORKSPACE),
   );
-  return {
-    status,
-    apply(rows: StoreSummary[]) {
-      const base = new Map(rows.map((row) => [row.sm_store_id, row]));
-      return stores.flatMap((id) => {
-        const summary = base.get(id);
-        if (!summary && !periods.some((period) => period?.has(id))) return [];
-        const row: StoreSummary = summary ?? {
-          sm_store_id: id,
-          ...periodFields(["spend", "orders", "revenue", "latest_date"], null),
-        };
-        PERIOD_PREFIXES.forEach((prefix, i) => {
-          const period = periods[i];
-          const value = period?.get(id);
-          row[`${prefix}revenue`] = value?.workspace_net_revenue ?? null;
-          // Revenue's coverage replaces the summary's only when its read succeeded.
-          if (period) row[`${prefix}latest_date`] = value?.latest_date ?? null;
-        });
-        return [row];
-      });
-    },
-  };
+  return stores.flatMap((id) => {
+    const summary = base.get(id);
+    const found = workspace.periods.some((period) =>
+      Object.values(period?.get(id)?.dates ?? {}).some((date) => date != null),
+    );
+    if (!summary && !found) return [];
+    const row: StoreSummary = summary
+      ? { ...summary }
+      : { sm_store_id: id, ...periodFields(["spend", "orders", "revenue", "latest_date"], null) };
+    PERIOD_PREFIXES.forEach((prefix, index) => {
+      const period = workspace.periods[index]?.get(id);
+      if (!period) return;
+      for (const field of workspace.replaced) row[`${prefix}${field}`] = period.values[field] as never;
+      const dates = Object.values(period.dates);
+      if (dates.length === 0) return;
+      // A store with no summary rows has no standard coverage to hold the date back.
+      const summaryDate = summary && standard.length ? [summary[`${prefix}latest_date`]] : [];
+      row[`${prefix}latest_date`] = earliest([...dates, ...summaryDate]);
+    });
+    return [row];
+  });
 }
 
 /** One bounded query for the canonical roster, not one job per store. Never accepts browser-supplied IDs. */
@@ -74,9 +61,7 @@ export async function queryStoreComparison(range: DateRange, baselines: Baseline
   const { warehouse } = access;
   const period = periodSql("date");
   const ids = stores.map((store) => store.id);
-  const revision = warehouse.workspace?.defaults.workspace_net_revenue;
-  const custom =
-    warehouse.workspace && revision ? storeRevenue(warehouse.workspace, revision, ids, [range, ...baselines]) : null;
+  const custom = workspaceStores(warehouse.workspace, STORES_WORKSPACE, ids, [range, ...baselines]);
   const storeIds = {
     name: "store_ids",
     type: "STRING" as const,
@@ -106,7 +91,7 @@ export async function queryStoreComparison(range: DateRange, baselines: Baseline
         });
       }).catch(() => [])
     : [];
-  const [revenue, result] = await Promise.all([
+  const [workspace, result] = await Promise.all([
     custom,
     warehouse.query({
       name: "store_comparison",
@@ -127,8 +112,8 @@ export async function queryStoreComparison(range: DateRange, baselines: Baseline
   const rows = decodeRows(StoreSummaryRow, result.rows, STORES_RELATION);
   return {
     stores,
-    workspace: revenue?.status,
-    rows: revenue ? revenue.apply(rows) : rows,
+    workspace: workspace?.status,
+    rows: workspace ? applyStoresWorkspace(rows, ids, workspace) : rows,
     starts: await starts,
   };
 }

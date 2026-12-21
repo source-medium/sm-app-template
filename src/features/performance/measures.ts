@@ -5,10 +5,11 @@ import type { BusinessRecord, PlatformRecord } from "./rows";
 /** Ratios are recomputed from full bucket sums, never averaged across dates or platforms. */
 export function businessRatios(row: BusinessRecord) {
   const spend = decimalToNumber(row.spend);
-  const revenue = decimalToNumber(row.summaryRevenue === undefined ? row.revenue : row.summaryRevenue);
+  const revenue = decimalToNumber(row.revenue);
   return {
     average: ratio(revenue, row.orders),
-    mer: ratio(revenue, spend),
+    // A workspace that replaces MER itself supplies it; otherwise it divides the (possibly replaced) inputs.
+    mer: row.mer !== undefined ? row.mer : ratio(revenue, spend),
     cpo: ratio(spend, row.orders),
     cps: ratio(spend, row.sessions === null ? null : toChartNumber(row.sessions)),
     spend_share: ratio(spend, revenue),

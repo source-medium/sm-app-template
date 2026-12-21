@@ -25,7 +25,7 @@ export const OVERVIEW_MEASURE_KEYS = [
   "spend",
   "mer",
   "sessions",
-  "commerce_cvr",
+  "conversion_rate",
 ] as const;
 export type OverviewMeasureKey = (typeof OVERVIEW_MEASURE_KEYS)[number];
 
@@ -59,9 +59,9 @@ export function presentOverviewMeasures(
   const orders = measures?.orders ?? null;
   const spend = decimalToNumber(measures?.adSpend ?? null);
   const sessions = measures?.sessions ?? null;
-  const standard = measures?.summaryRevenue === undefined ? revenue : decimalToNumber(measures.summaryRevenue);
-  const average = ratio(standard, orders);
-  const mer = ratio(standard, spend);
+  const average = ratio(revenue, orders);
+  // A workspace that replaces MER itself supplies it; otherwise it divides the (possibly replaced) inputs.
+  const mer = measures?.mer !== undefined ? measures.mer : ratio(revenue, spend);
   return {
     revenue: {
       display: formatMetricValue(
@@ -74,7 +74,7 @@ export function presentOverviewMeasures(
       amount: measures?.netRevenue ?? null,
       format: money,
       better: "higher",
-      additive: measures?.summaryRevenue === undefined,
+      additive: true,
     },
     orders: {
       display: formatMetricValue(orders, "count", overviewBindings[1].canonical.value_format, currency),
@@ -108,10 +108,10 @@ export function presentOverviewMeasures(
       better: "higher",
       additive: false,
     },
-    commerce_cvr: {
-      display: formatPercent(measures?.commerce_cvr ?? null),
-      sort: measures?.commerce_cvr ?? null,
-      amount: measures?.commerce_cvr ?? null,
+    conversion_rate: {
+      display: formatPercent(measures?.conversionRate ?? null),
+      sort: measures?.conversionRate ?? null,
+      amount: measures?.conversionRate ?? null,
       format: (value) => formatPercent(typeof value === "number" ? value : null),
       better: "higher",
       additive: false,

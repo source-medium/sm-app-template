@@ -1,4 +1,4 @@
-import { workspaceMetrics } from "@/lib/data/workspace-metrics";
+import { readWorkspace, type WorkspaceRead } from "@/lib/data/workspace-metrics";
 import { rangeLength } from "@/lib/filters";
 import { SALES_CHANNEL_PREDICATE, VALID_SALES_CHANNEL_SQL, summaryMeasure } from "@/lib/data/channel-sql";
 /**
@@ -13,8 +13,9 @@ import { appConfig } from "@/app.config";
 import { requireViewer } from "@/lib/auth/require-viewer";
 import { decodeRows } from "@/lib/data/decode";
 import { GRAIN_SQL } from "@/lib/time-grain";
-import type { OverviewData, OverviewFilters } from "./queries";
-import { applyOverviewDefaults, OVERVIEW_RELATION, OverviewChannelRow, OverviewRow, toOverviewData } from "./rows";
+import type { OverviewData, OverviewField, OverviewFilters } from "./queries";
+import { OVERVIEW_RELATION, OverviewChannelRow, OverviewRow, toOverviewData } from "./rows";
+import { OVERVIEW_WORKSPACE } from "./metrics";
 import { CACHE_POLICY } from "@/lib/data/query-cache";
 
 /**
@@ -23,7 +24,10 @@ import { CACHE_POLICY } from "@/lib/data/query-cache";
  */
 const MAX_ROWS = appConfig.summaryMaxDays + 1;
 
-export async function queryOverview(filters: OverviewFilters): Promise<OverviewData> {
+/** One range's standard rows, and the workspace's reads for the numbers it replaces (the caller applies them). */
+export async function queryOverview(
+  filters: OverviewFilters,
+): Promise<{ data: OverviewData; reads?: WorkspaceRead<OverviewField>[] }> {
   const { warehouse } = await requireViewer({ live: true, storeId: filters.storeId });
   const [result, workspace] = await Promise.all([
     warehouse.query({
@@ -102,10 +106,9 @@ export async function queryOverview(filters: OverviewFilters): Promise<OverviewD
         { name: "channel", type: "STRING", value: filters.channel ?? "" },
       ],
     }),
-    workspaceMetrics(warehouse.workspace, filters),
+    readWorkspace(warehouse.workspace, OVERVIEW_WORKSPACE, filters),
   ]);
-  const data = toOverviewData(decodeRows(OverviewRow, result.rows, OVERVIEW_RELATION));
-  return workspace ? applyOverviewDefaults(data, workspace) : data;
+  return { data: toOverviewData(decodeRows(OverviewRow, result.rows, OVERVIEW_RELATION)), reads: workspace };
 }
 
 export async function queryOverviewChannels(filters: OverviewFilters): Promise<string[]> {
