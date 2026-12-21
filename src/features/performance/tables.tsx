@@ -1,5 +1,6 @@
-import { workspaceNote } from "@/lib/data/workspace-metrics";
+import { workspaceSummary, workspaceUnavailableNotice } from "@/lib/data/workspace-metrics";
 import "server-only";
+import { ErrorState } from "@/components/patterns/data-states";
 import { DataTable, type DataTableCell, type DataTableRow } from "@/components/patterns/data-table";
 import { Disclosure } from "@/components/ui/disclosure";
 import { SelectFilter } from "@/components/patterns/select-filter";
@@ -51,6 +52,13 @@ const BUSINESS_COLUMNS: Record<MetricGroup, readonly Metric[]> = {
     ["repeat_average", "Repeat revenue / order"],
     ["repeat_share", "Repeat / net revenue"],
   ],
+};
+// Ratios that divide standard summary revenue while a workspace revenue default is shown.
+const STANDARD_REVENUE_HEADERS: Record<string, string> = {
+  average: "Standard net revenue / order",
+  mer: "MER (standard revenue)",
+  spend_share: "Spend / standard net revenue",
+  repeat_share: "Repeat / standard net revenue",
 };
 const PLATFORM_COLUMNS: readonly Metric[] = [
   ["impressions", "Impressions"],
@@ -123,7 +131,14 @@ export function BusinessTable({
   actions?: React.ReactNode;
 }) {
   const workspace = records[0]?.workspace;
-  const columns: Metric[] = [...BUSINESS_COLUMNS[group]];
+  const workspaceWarning = workspace ? workspaceUnavailableNotice(workspace) : null;
+  const workspaceActiveSummary = workspace ? workspaceSummary(workspace) : null;
+  // With a custom revenue default, ratios still divide standard summary revenue: say so in their headers.
+  const customRevenue = !!workspace?.revisions.workspace_net_revenue;
+  const columns: Metric[] = BUSINESS_COLUMNS[group].map(([key, header]) => [
+    key,
+    customRevenue ? (STANDARD_REVENUE_HEADERS[key] ?? header) : header,
+  ]);
   if (workspace?.revisions.workspace_cvr && group === "revenue") columns.push(["commerce_cvr", "Commerce CVR"]);
   const byPeriod = new Map(records.filter((row) => !row.is_total).map((row) => [row.period_date, row]));
   const movement = (row: BusinessRecord) => {
@@ -143,12 +158,8 @@ export function BusinessTable({
         actions={actions}
         description="Revenue change compares adjacent calendar periods within the selection. Partial periods and missing rows have no comparison. Channel filters apply to summary measures."
       />
-      {workspace && (
-        <p className="text-sm text-muted-foreground">
-          {workspaceNote(workspace)}
-          {workspace.revisions.workspace_net_revenue && ". Ratios and purchase splits use standard summary revenue."}
-        </p>
-      )}
+      {workspaceActiveSummary && <p className="text-sm text-muted-foreground">{workspaceActiveSummary}</p>}
+      {workspaceWarning && <ErrorState title={workspaceWarning.title} remedy={workspaceWarning.remedy} />}
       <DataTable
         totalsFirst
         caption={label}

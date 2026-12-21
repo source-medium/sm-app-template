@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
 import { ReportPage } from "@/components/shell/report-page";
 import { DataRegion } from "@/components/patterns/data-region";
-import { LoadingState } from "@/components/patterns/data-states";
+import { ErrorState, LoadingState } from "@/components/patterns/data-states";
 import { StoreComparisonTable } from "./comparison-table";
 import { ComparisonCaption } from "@/components/patterns/comparison-caption";
 import { requireViewer } from "@/lib/auth/require-viewer";
@@ -11,7 +11,7 @@ import { planRanges } from "@/lib/comparison";
 import { single, type SearchParams } from "@/lib/filters";
 import { storeReportPath, switchStoreHref } from "@/lib/store-navigation";
 import { STORES_RELATION } from "./rows";
-import { workspaceNote } from "@/lib/data/workspace-metrics";
+import { workspaceSummary, workspaceUnavailableNotice } from "@/lib/data/workspace-metrics";
 import { getStoreComparison } from "./queries";
 
 export const metadata: Metadata = { title: "All stores" };
@@ -56,23 +56,27 @@ export default async function StoresPage({ searchParams }: { searchParams: Promi
               isEmpty={(data) => !data.length}
               emptyMessage="No stores are available yet."
             >
-              {(data) => (
-                <>
-                  {data[0]?.workspace && (
-                    <p className="text-sm text-muted-foreground">
-                      {workspaceNote(data[0].workspace)} · Dates reflect revenue coverage.
-                    </p>
-                  )}
-                  <StoreComparisonTable
-                    data={data}
-                    range={filters.range}
-                    plan={plan}
-                    params={applied}
-                    dates={dates.fixed}
-                    now={new Date()}
-                  />
-                </>
-              )}
+              {(data) => {
+                const workspace = data[0]?.workspace;
+                const warning = workspace ? workspaceUnavailableNotice(workspace) : null;
+                const summary = workspace ? workspaceSummary(workspace) : null;
+                return (
+                  <div className="flex flex-col gap-4">
+                    {summary && (
+                      <p className="text-sm text-muted-foreground">{summary} Dates reflect revenue coverage.</p>
+                    )}
+                    {warning && <ErrorState title={warning.title} remedy={warning.remedy} />}
+                    <StoreComparisonTable
+                      data={data}
+                      range={filters.range}
+                      plan={plan}
+                      params={applied}
+                      dates={dates.fixed}
+                      now={new Date()}
+                    />
+                  </div>
+                );
+              }}
             </DataRegion>
           </Suspense>
         </>

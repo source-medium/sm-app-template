@@ -1,5 +1,5 @@
 import { requireViewer } from "@/lib/auth/require-viewer";
-import { workspaceNote, workspaceFilters } from "@/lib/data/workspace-metrics";
+import { workspaceSummary, workspaceUnavailableNotice, workspaceFilters } from "@/lib/data/workspace-metrics";
 import { overviewMetrics } from "./metrics";
 import { OVERVIEW_RELATION } from "./rows";
 import { appConfig } from "@/app.config";
@@ -484,7 +484,7 @@ function OverviewView({
             : compactHeadline(current.amount, current.display, binding?.format ?? "number", currency)
         }
         trend={secondary || key === "revenue" ? trend(key) : undefined}
-        compact={key === "orders" || key === "spend" || key === "mer"}
+        compact={key === "orders" || key === "spend" || key === "mer" || key === "commerce_cvr"}
         fullValue={current.display}
         deltas={key === "revenue" ? comparisons.map((row) => ({ ...row, short: undefined })) : comparisons}
       />
@@ -522,32 +522,44 @@ function OverviewView({
         </ComparisonCaption>
       )}
       {pick("note")}
-      {data.workspace && (
-        <p className="text-sm text-muted-foreground">
-          {workspaceNote(data.workspace)}
-          {customRevenue && ". Revenue per order and MER use standard summary revenue."}
-        </p>
-      )}
       <section aria-label="Period totals" className="rounded-xl border bg-card shadow-card">
         <div className="grid grid-cols-1 divide-y xl:grid-cols-[repeat(auto-fit,minmax(min(100%,19rem),1fr))] xl:divide-x xl:divide-y-0">
           <div className="min-w-0 [&>[data-slot=card]]:border-0 [&>[data-slot=card]]:shadow-none">
             {metricCard("revenue")}
           </div>
-          {data.workspace?.revisions.workspace_cvr && metricCard("commerce_cvr")}
           {pick("channels")}
           {pick("bridge")}
         </div>
-        <div className="grid divide-y overflow-clip rounded-b-xl border-t sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+        <div
+          className={
+            data.workspace?.revisions.workspace_cvr
+              ? "grid gap-px overflow-clip rounded-b-xl border-t bg-border sm:grid-cols-2 lg:grid-cols-4"
+              : "grid divide-y overflow-clip rounded-b-xl border-t sm:grid-cols-3 sm:divide-x sm:divide-y-0"
+          }
+        >
           {metricCard("orders")}
           {metricCard("spend")}
           {metricCard("mer")}
+          {data.workspace?.revisions.workspace_cvr && metricCard("commerce_cvr")}
         </div>
       </section>
-      {report.baselines.map((entry, index) =>
-        entry?.data?.workspace?.unavailable.length ? (
-          <p key={index} className="text-sm text-muted-foreground">
-            {plan?.slots[index]?.label} · {workspaceNote(entry.data.workspace)}
-          </p>
+      {(() => {
+        const notes = [
+          data.workspace && workspaceSummary(data.workspace),
+          customRevenue && "Revenue per order and MER use standard summary revenue.",
+        ].filter(Boolean);
+        return notes.length ? <p className="text-sm text-muted-foreground">{notes.join(" ")}</p> : null;
+      })()}
+      {(() => {
+        const notice = data.workspace ? workspaceUnavailableNotice(data.workspace) : null;
+        return notice ? <ErrorState title={notice.title} remedy={notice.remedy} /> : null;
+      })()}
+      {report.baselines.map((entry, index) => {
+        const notice = entry?.data?.workspace
+          ? workspaceUnavailableNotice(entry.data.workspace, plan?.slots[index]?.label)
+          : null;
+        return notice ? (
+          <ErrorState key={index} title={notice.title} remedy={notice.remedy} />
         ) : entry?.error ? (
           <ErrorState
             key={index}
@@ -556,8 +568,8 @@ function OverviewView({
             detail={entry.error.detail}
             requestId={entry.error.requestId}
           />
-        ) : null,
-      )}
+        ) : null;
+      })}
       <section id="performance-trends" aria-label="Performance trends" className="flex flex-col gap-3">
         {filters.channel && <h2 className="font-semibold wrap-anywhere">{salesChannelLabel(filters.channel)}</h2>}
         {trendMode === "cumulative" && (
@@ -578,10 +590,14 @@ function OverviewView({
       </section>
       {pick("highlights")}
       <div className="flex flex-col-reverse gap-3 text-sm">
-        <p className="text-muted-foreground">
-          Summary orders can include later Shopify cancellations. Refunds post on the refund date. Products uses valid
-          lines by order processing date.
-        </p>
+        <Disclosure summary="About these numbers" variant="note">
+          <div className="max-w-prose space-y-1.5 text-sm text-muted-foreground">
+            <p>
+              Summary orders can include later Shopify cancellations. Refunds post on the refund date. Products uses
+              valid lines by order processing date.
+            </p>
+          </div>
+        </Disclosure>
         <nav
           className="flex flex-wrap gap-2 font-medium text-accent-foreground [&_a]:rounded-md [&_a]:bg-accent [&_a]:px-3 [&_a]:py-2 [&_a]:hover:underline"
           aria-label="Investigate performance"

@@ -9,7 +9,8 @@ import { GET as overviewJson } from "@/features/overview/download-json";
 import { GET as overviewCsv } from "@/features/overview/download";
 import { GET as businessCsv } from "@/features/performance/download";
 import { getStoreComparison } from "@/features/stores/queries";
-import { getOverviewReport, getOverview } from "@/features/overview/queries";
+import { getOverviewReport, getOverview, overviewChanges, type OverviewReport } from "@/features/overview/queries";
+import { parseComparisonPlan } from "@/lib/comparison";
 import { getBusiness, getPlatforms } from "@/features/performance/queries";
 import { businessRatios, platformRatios } from "@/features/performance/measures";
 import { overviewTrends } from "@/features/overview/trends";
@@ -103,9 +104,10 @@ function setup() {
           previous_spend: null,
           second_spend: null,
           latest_date: "2026-09-07",
-          previous_latest_date: null,
+          previous_latest_date: "2026-08-30",
           second_latest_date: null,
         });
+      if (body.name === "store_data_starts") return rows({ sm_store_id: "other", data_start: "2026-08-28" });
       if (body.name === "overview_daily") return rows(standard);
       if (body.name === "performance_business") {
         const row = {
@@ -236,7 +238,8 @@ it("a broken workspace revenue result leaves CVR and unrelated metrics readable 
   const html = renderToStaticMarkup(
     createElement(BusinessTable, { records: await getBusiness(filters), group: "revenue", filters, currency: "USD" }),
   );
-  expect(html).toContain("Net revenue · workspace v3 unavailable");
+  expect(html).toContain("Custom workspace metric unavailable");
+  expect(html).toContain("Could not load the workspace definition for Net revenue.");
   expect(html).toContain("Commerce CVR");
   expect(html).toContain("12.50%");
 
@@ -252,6 +255,7 @@ it("groups the authorized roster once per range and keeps coverage and missing r
   expect(api.calls[0]).toMatchObject({
     workspace_metric: { key: "workspace_net_revenue", grain: "store", stores: ["acme-store", "other"], revision: 3 },
   });
+  // Revenue's read found no previous rows for this store, so its summary date no longer stands.
   expect(portfolio[0]?.summary).toMatchObject({
     revenue: "28",
     orders: 4,
@@ -259,6 +263,8 @@ it("groups the authorized roster once per range and keeps coverage and missing r
     latest_date: "2026-09-03",
     previous_latest_date: null,
   });
+  // A custom default still reads where each store's history begins, as Overview does.
+  expect(portfolio[1]?.dataStart).toBe("2026-08-28");
   expect(portfolio[1]?.summary).toMatchObject({
     revenue: "30",
     orders: null,
@@ -268,7 +274,8 @@ it("groups the authorized roster once per range and keeps coverage and missing r
   api.failRevenue();
   const invalid = await getStoreComparison(filters.range, [null, null]);
   expect(invalid[0]?.workspace?.unavailable).toEqual(["workspace_net_revenue"]);
-  expect(invalid[0]?.summary).toMatchObject({ revenue: null, orders: 4 });
+  // A failed workspace read leaves revenue unknown but keeps the summary's status date.
+  expect(invalid[0]?.summary).toMatchObject({ revenue: null, orders: 4, latest_date: "2026-09-07" });
 });
 
 it("exports whole-period values and CVR from the same workspace selection on both reports", async () => {
@@ -312,4 +319,27 @@ it("treats empty BigQuery GROUPING SETS (0 rows) as an empty period instead of u
   const business = await getBusiness(filters);
   expect(business[0]?.workspace?.unavailable).toEqual([]);
   expect(business.find((row) => row.is_total)).toMatchObject({ revenue: null, commerce_cvr: null });
+});
+
+it("hides workspace changes before the store's first date and when its history timed out, as standard ones are", () => {
+  const plan = parseComparisonPlan({}, filters.range, "2026-09-20");
+  const report = {
+    current: {
+      workspace: { revisions: { workspace_net_revenue: 3 }, unavailable: [] },
+      workspaceLatest: { workspace_net_revenue: "2026-09-07" },
+    },
+    baselines: [{ data: { workspaceLatest: { workspace_net_revenue: "2026-08-31" } } }, null],
+    coverage: { latest_date: null, previous_latest_date: null },
+  } as unknown as OverviewReport;
+  const [changes] = overviewChanges(report, plan, "workspace_net_revenue");
+  expect(changes).toEqual({ show: true, issue: null });
+  const dataStart = { date: "2026-08-28", label: "Aug 28, 2026" };
+  expect(overviewChanges(report, { ...plan, dataStart }, "workspace_net_revenue")[0]).toMatchObject({
+    show: false,
+    issue: expect.stringContaining("data begins on Aug 28, 2026"),
+  });
+  expect(overviewChanges(report, { ...plan, historyTimedOut: true }, "workspace_net_revenue")[0]).toMatchObject({
+    show: false,
+    issue: expect.stringContaining("history took too long"),
+  });
 });

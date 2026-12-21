@@ -84,7 +84,7 @@ export function overviewMetrics(revisions?: Defaults): readonly MetricBinding[] 
     id,
     label,
     format,
-    calculation: `${key} v${revisions[key]} in Data Catalog → Metrics`,
+    calculation: `Workspace definition for ${label} (v${revisions[key]}), managed in Data Catalog → Metrics`,
     source: "Workspace metrics",
     fields: [key],
     population: "All channels for the selected store.",

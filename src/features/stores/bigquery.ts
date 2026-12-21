@@ -53,9 +53,11 @@ async function storeRevenue(workspace: Workspace, revision: number, stores: stri
           ...periodFields(["spend", "orders", "revenue", "latest_date"], null),
         };
         PERIOD_PREFIXES.forEach((prefix, i) => {
-          const value = periods[i]?.get(id);
+          const period = periods[i];
+          const value = period?.get(id);
           row[`${prefix}revenue`] = value?.workspace_net_revenue ?? null;
-          row[`${prefix}latest_date`] = value?.latest_date ?? null;
+          // Revenue's coverage replaces the summary's only when its read succeeded.
+          if (period) row[`${prefix}latest_date`] = value?.latest_date ?? null;
         });
         return [row];
       });
@@ -82,29 +84,28 @@ export async function queryStoreComparison(range: DateRange, baselines: Baseline
   };
   // Each store's first date with rows, for ComparisonPlan.dataStart. It reads one column across each
   // store's history, so it is its own query, cached whatever dates are selected.
-  const starts =
-    !custom && baselines.some(Boolean)
-      ? readHistory(async (signal) => {
-          const result = await warehouse.query(
-            {
-              name: "store_data_starts",
-              cache: CACHE_POLICY.aggregate,
-              maxRows: MAX_STORES,
-              sql: `SELECT sm_store_id, MIN(date) AS data_start
+  const starts = baselines.some(Boolean)
+    ? readHistory(async (signal) => {
+        const result = await warehouse.query(
+          {
+            name: "store_data_starts",
+            cache: CACHE_POLICY.aggregate,
+            maxRows: MAX_STORES,
+            sql: `SELECT sm_store_id, MIN(date) AS data_start
       FROM ${warehouse.table(STORES_RELATION)}
       WHERE sm_store_id IN UNNEST(JSON_VALUE_ARRAY(@store_ids))
       GROUP BY sm_store_id`,
-              params: [storeIds],
-            },
-            { signal },
-          );
-          // A bad first date leaves only that store's history unknown.
-          return result.rows.flatMap((row) => {
-            const parsed = StoreStartRow.safeParse(row);
-            return parsed.success ? [parsed.data] : [];
-          });
-        }).catch(() => [])
-      : [];
+            params: [storeIds],
+          },
+          { signal },
+        );
+        // A bad first date leaves only that store's history unknown.
+        return result.rows.flatMap((row) => {
+          const parsed = StoreStartRow.safeParse(row);
+          return parsed.success ? [parsed.data] : [];
+        });
+      }).catch(() => [])
+    : [];
   const [revenue, result] = await Promise.all([
     custom,
     warehouse.query({

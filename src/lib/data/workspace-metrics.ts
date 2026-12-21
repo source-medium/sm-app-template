@@ -139,17 +139,34 @@ export async function workspaceMetrics(
   return { status, latest, days, periods, total: { ...empty, ...total }, join };
 }
 
-export function workspaceNote({ revisions, unavailable }: WorkspaceStatus) {
-  const label = (key: Key) => (key === "workspace_cvr" ? "Commerce CVR" : "Net revenue");
-  return (Object.keys(revisions) as Key[])
-    .map(
-      (key) =>
-        label(key) +
-        " · workspace v" +
-        revisions[key] +
-        (unavailable.includes(key) ? " unavailable (reload to retry)" : ""),
-    )
-    .join(" · ");
+function workspaceMetricLabel(key: Key) {
+  return key === "workspace_cvr" ? "Commerce CVR" : "Net revenue";
+}
+
+function joinMetricLabels(labels: string[]) {
+  if (labels.length <= 1) return labels[0] ?? "";
+  return `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
+}
+
+export function workspaceSummary({ revisions, unavailable }: WorkspaceStatus): string | null {
+  const active = (Object.keys(revisions) as Key[])
+    .filter((key) => revisions[key] && !unavailable.includes(key))
+    .map(workspaceMetricLabel);
+  if (active.length === 0) return null;
+  return `Custom workspace ${active.length === 1 ? "definition" : "definitions"} active for ${joinMetricLabels(active)}.`;
+}
+
+export function workspaceUnavailableNotice(
+  { unavailable }: WorkspaceStatus,
+  prefix?: string,
+): { title: string; remedy: string } | null {
+  if (unavailable.length === 0) return null;
+  const order: Key[] = ["workspace_net_revenue", "workspace_cvr"];
+  const names = joinMetricLabels(order.filter((key) => unavailable.includes(key)).map(workspaceMetricLabel));
+  return {
+    title: prefix ? `${prefix}: custom workspace metric unavailable` : "Custom workspace metric unavailable",
+    remedy: `Could not load the workspace definition for ${names}. Reload the page to try again.`,
+  };
 }
 
 // Keep the agent handoff aligned with the values on screen.

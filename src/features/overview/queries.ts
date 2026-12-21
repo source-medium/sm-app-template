@@ -110,18 +110,16 @@ export type OverviewSlice = {
 };
 
 // Each workspace table has its own coverage. A fresh summary cannot
-// establish that the selected metric has caught up, or vice versa.
+// establish that the selected metric has caught up, or vice versa. Both
+// presets read the store's orders, so the summary's first date still bounds them.
 export function overviewChanges(report: OverviewReport, plan: ComparisonPlan, key: keyof Defaults) {
   if (!report.current.workspace?.revisions[key]) return slotChanges(plan, report.coverage);
   const latest = (data?: OverviewData | null) => data?.workspaceLatest?.[key] ?? null;
-  return slotChanges(
-    { ...plan, dataStart: null, historyTimedOut: false },
-    {
-      latest_date: latest(report.current),
-      previous_latest_date: latest(report.baselines[0]?.data),
-      second_latest_date: latest(report.baselines[1]?.data),
-    },
-  );
+  return slotChanges(plan, {
+    latest_date: latest(report.current),
+    previous_latest_date: latest(report.baselines[0]?.data),
+    second_latest_date: latest(report.baselines[1]?.data),
+  });
 }
 
 export function overviewSlice(report: OverviewReport, slot: 0 | 1, plan: ComparisonPlan | undefined): OverviewSlice {
