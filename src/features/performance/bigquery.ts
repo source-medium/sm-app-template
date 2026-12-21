@@ -56,11 +56,19 @@ export async function queryBusiness(filters: PerformanceFilters) {
   if (!workspace) return rows;
   // Replaced numbers come from the workspace for each period and the whole selection; ratios follow them.
   const blank = Object.fromEntries(Object.keys(BUSINESS_FIELDS).map((key) => [key, null]));
-  const merge = (row: BusinessRecord | undefined, period_date: string | null, values: object): BusinessRecord => ({
-    ...(row ?? BusinessRow.parse({ ...blank, period_date, is_total: period_date === null ? "true" : "false" })),
-    ...values,
-    workspace: workspace.status,
-  });
+  const merge = (
+    row: (typeof rows)[number] | undefined,
+    period_date: string | null,
+    values: object,
+  ): BusinessRecord => {
+    const base = row ?? BusinessRow.parse({ ...blank, period_date, is_total: period_date === null ? "true" : "false" });
+    return {
+      ...base,
+      ...values,
+      workspace: workspace.status,
+      ...(workspace.standard.length ? { standard: { fields: workspace.standard, row: base } } : {}),
+    };
+  };
   const periods = overlayDates(
     workspace,
     new Map(rows.flatMap((row) => (row.period_date ? [[row.period_date, row] as const] : []))),
@@ -72,7 +80,7 @@ export async function queryBusiness(filters: PerformanceFilters) {
     merge(
       rows.find((row) => row.is_total),
       null,
-      overlayTotal(workspace),
+      overlayTotal(workspace, rows.length > 0),
     ),
   ];
 }

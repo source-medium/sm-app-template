@@ -59,7 +59,7 @@ export function presentOverviewMeasures(
   const orders = measures?.orders ?? null;
   const spend = decimalToNumber(measures?.adSpend ?? null);
   const sessions = measures?.sessions ?? null;
-  const average = ratio(revenue, orders);
+  const average = measures?.average !== undefined ? measures.average : ratio(revenue, orders);
   // A workspace that replaces MER itself supplies it; otherwise it divides the (possibly replaced) inputs.
   const mer = measures?.mer !== undefined ? measures.mer : ratio(revenue, spend);
   return {

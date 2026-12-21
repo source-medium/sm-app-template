@@ -15,7 +15,7 @@
  */
 import "server-only";
 // Types only: workspace-metrics reads page filters, which scripts under react-server conditions cannot load.
-import type { Definitions, MetricRead } from "./workspace-metrics";
+import type { Definitions, MetricRead, WorkspaceInputs } from "./workspace-metrics";
 import { queryRowLimit } from "./query-limits";
 import { z } from "zod";
 import { DeadlineCall } from "./deadline-call.server";
@@ -50,6 +50,7 @@ export type ManagedApiClient = {
 export type ManagedContext = {
   /** Active workspace replacements: catalog metric to published revision. */
   workspaceDefinitions?: Definitions;
+  workspaceInputs?: WorkspaceInputs;
   appId: string;
   projectId: string;
   transformedDatasetId: string;
@@ -101,6 +102,9 @@ const workspaceDefinitions = z
 
 const contextResponse = z.object({
   workspace_definitions: workspaceDefinitions.optional(),
+  workspace_inputs: z
+    .record(z.string(), z.object({ keys: z.array(z.string()).min(1), zero_when_absent: z.boolean() }))
+    .optional(),
   contract_version: z.literal(CONTRACT_VERSION),
   app: z.object({ id: z.string(), name: z.string() }),
   warehouse: z.object({
@@ -392,6 +396,7 @@ export async function loadManagedContext(
       const { app, warehouse } = parsed.data;
       return {
         appId: app.id,
+        ...(parsed.data.workspace_inputs ? { workspaceInputs: parsed.data.workspace_inputs } : {}),
         ...(parsed.data.workspace_definitions && Object.keys(parsed.data.workspace_definitions).length
           ? { workspaceDefinitions: parsed.data.workspace_definitions }
           : {}),

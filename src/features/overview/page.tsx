@@ -250,10 +250,10 @@ function OverviewView({
   const data = report.current;
   const replaced = data.workspace?.replaced ?? [];
   const revisions = loadedRevisions(data.workspace?.status);
-  const bindings = overviewMetrics(revisions);
+  const bindings = overviewMetrics(revisions, data.workspace?.standard);
   // Coverage follows each number's own inputs: the summary's for standard ones, the workspace read's for replaced ones.
   const changesOf = (key: OverviewMeasureKey) =>
-    plan ? overviewChanges(report, plan, trendInputs(key, replaced)) : null;
+    plan ? overviewChanges(report, plan, trendInputs(key, replaced, data.workspace?.standard)) : null;
   const standardChanges = plan ? slotChanges(plan, report.coverage) : null;
   const changes = changesOf("revenue");
   const bridgeChanges = plan ? overviewChanges(report, plan, ["netRevenue", "orders"]) : null;

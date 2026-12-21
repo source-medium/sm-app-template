@@ -318,6 +318,7 @@ describe("errors", () => {
 describe("context", () => {
   const context = contractExample("context", "developer_token").value as {
     workspace_definitions?: Record<string, number>;
+    workspace_inputs?: unknown;
     app: { id: string };
     warehouse: {
       project_id: string;
@@ -331,6 +332,7 @@ describe("context", () => {
     const fetch = reply(context);
     await expect(loadManagedContext(client(fetch))).resolves.toEqual({
       appId: context.app.id,
+      workspaceInputs: context.workspace_inputs,
       ...(context.workspace_definitions && Object.keys(context.workspace_definitions).length
         ? { workspaceDefinitions: context.workspace_definitions }
         : {}),

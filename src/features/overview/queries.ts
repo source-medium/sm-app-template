@@ -41,6 +41,8 @@ export type OverviewMeasures = {
   adSpend: string | null;
   /** A workspace's own MER, read whole for each date and period; absent unless the workspace replaces it. */
   mer?: number | null;
+  /** The standard ratio when an operand was refused. */
+  average?: number | null;
   /** A workspace's commerce conversion rate (orders per website session); absent unless the workspace replaces it. */
   conversionRate?: number | null;
 };
@@ -53,6 +55,7 @@ export type OverviewWorkspace = {
   status: WorkspaceStatus;
   /** Numbers read from the workspace, or unknown after a failed read. Never summed across dates. */
   replaced: OverviewField[];
+  standard: OverviewField[];
   latest: Partial<Record<OverviewField, string | null>>;
 };
 

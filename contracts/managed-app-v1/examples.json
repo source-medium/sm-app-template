@@ -552,6 +552,12 @@
             "kind": "developer_token",
             "user_id": "0b2c3d4e-0000-4000-8000-0000000000bb"
           },
+          "workspace_inputs": {
+            "order_net_revenue_summary": {
+              "keys": ["order_net_revenue_summary"],
+              "zero_when_absent": true
+            }
+          },
           "workspace_definitions": {
             "order_net_revenue_summary": 3
           },

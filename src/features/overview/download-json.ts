@@ -45,18 +45,19 @@ export async function GET(request: Request): Promise<Response> {
             : "Published Executive Summary rows in the applied sales-channel scope",
           attribution: "Summary reporting; MER is not platform-reported ROAS",
           ...(report.current.workspace ? { workspace: report.current.workspace.status } : {}),
-          metrics: overviewMetrics(loadedRevisions(report.current.workspace?.status)).map(
-            ({ id, canonical, calculation, source, fields, dateBasis, format }: MetricBinding) => ({
-              id,
-              canonicalMetric: canonical?.metric_name ?? null,
-              identity: canonical ? "canonical binding" : "report-specific",
-              calculation,
-              source,
-              fields,
-              dateBasis,
-              unit: format,
-            }),
-          ),
+          metrics: overviewMetrics(
+            loadedRevisions(report.current.workspace?.status),
+            report.current.workspace?.standard,
+          ).map(({ id, canonical, calculation, source, fields, dateBasis, format }: MetricBinding) => ({
+            id,
+            canonicalMetric: canonical?.metric_name ?? null,
+            identity: canonical ? "canonical binding" : "report-specific",
+            calculation,
+            source,
+            fields,
+            dateBasis,
+            unit: format,
+          })),
           query: {
             startedAt,
             queriedAt,

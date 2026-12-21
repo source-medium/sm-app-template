@@ -64,6 +64,7 @@ export type BusinessRecord = Omit<z.output<typeof BusinessRow>, "sessions"> & {
   /** A workspace's commerce conversion rate for the period; absent unless the workspace replaces it. */
   conversion_rate?: number | null;
   workspace?: WorkspaceStatus;
+  standard?: { fields: BusinessField[]; row: z.output<typeof BusinessRow> };
 };
 
 /** The catalog metric each business number is. A workspace that replaces one changes it here, and ratios follow. */

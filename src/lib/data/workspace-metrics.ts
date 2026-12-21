@@ -30,9 +30,21 @@ export const WORKSPACE_CHANNEL = /^[a-z][a-z0-9_.]{0,63}$/;
 /** Active replacements by catalog metric, as `/context` lists them (read in managed-api.server.ts). */
 export type Definitions = Record<string, number>;
 
-type Window = { metric: string; revision: number; start: string; end: string; channels?: string[] };
+export type WorkspaceInputs = Record<string, { keys: string[]; zero_when_absent: boolean }>;
+type Window = {
+  revisions?: Definitions;
+  metric: string;
+  revision: number;
+  start: string;
+  end: string;
+  channels?: string[];
+};
 export type MetricRead = Window & ({ store: string; grain: TimeGrain } | { stores: string[]; grain: "store" });
-export type Workspace = { definitions: Definitions; read: (selection: MetricRead) => Promise<QueryResult> };
+export type Workspace = {
+  inputs?: WorkspaceInputs;
+  definitions: Definitions;
+  read: (selection: MetricRead) => Promise<QueryResult>;
+};
 
 /**
  * How the page holds a replaced number: exact decimal text for money, or a
@@ -49,7 +61,13 @@ export type Value = string | number | null;
 export type Replaceable = { metric: string; label: string; kind: ValueKind; otherwise?: "ratio" | "hidden" };
 
 /** What the page did with one active definition. */
-export type MetricStatus = { metric: string; label: string; revision: number; otherwise?: "ratio" | "hidden" } & (
+export type MetricStatus = {
+  dependencies?: Definitions;
+  metric: string;
+  label: string;
+  revision: number;
+  otherwise?: "ratio" | "hidden";
+} & (
   | { state: "applied" }
   /** The definition cannot answer this view; the page shows what `otherwise` says. */
   | { state: "standard"; reason: string }
@@ -70,6 +88,9 @@ export type Overlay<F extends string> = {
    * up across dates (a ratio or distinct count), so it is never summed.
    */
   replaced: F[];
+  standard: F[];
+  absent: Values<F>;
+  absentSummary: Values<F>;
   /** Each replaced number's last date with a row. */
   latest: Partial<Record<F, string | null>>;
   days: Map<string, Values<F>>;
@@ -109,8 +130,10 @@ function combine(outcomes: readonly Outcome[]): Outcome {
   return { state: "applied" };
 }
 
-function statusOf(item: Replaceable, revision: number, outcome: Outcome): MetricStatus {
+function statusOf(item: Replaceable, revision: number, outcome: Outcome, pins?: Definitions): MetricStatus {
+  const dependencies = Object.fromEntries(Object.entries(pins ?? {}).filter(([key]) => key !== item.metric));
   return {
+    ...(Object.keys(dependencies).length ? { dependencies } : {}),
     metric: item.metric,
     label: item.label,
     revision,
@@ -119,16 +142,26 @@ function statusOf(item: Replaceable, revision: number, outcome: Outcome): Metric
   };
 }
 
+const zero = (item: Replaceable) => (item.kind === "money" ? "0" : 0);
+
 /** The page's numbers this workspace replaces. */
 function active<F extends string>(workspace: Workspace | undefined, fields: Record<F, Replaceable>) {
   if (!workspace) return [];
   return (Object.entries(fields) as [F, Replaceable][]).flatMap(([field, item]) => {
     const revision = workspace.definitions[item.metric];
-    return revision ? [{ field, item, revision }] : [];
+    const inputs = workspace.inputs?.[item.metric];
+    const pins: Definitions | undefined = inputs ? {} : undefined;
+    if (inputs && pins)
+      for (const key of inputs.keys) {
+        const pin = workspace.definitions[key];
+        if (pin !== undefined) pins[key] = pin;
+      }
+    const absent = inputs?.zero_when_absent ? zero(item) : null;
+    return revision ? [{ field, item, revision, pins, absent }] : [];
   });
 }
 
-type Series = { days: Map<string, Value>; periods: Map<string, Value>; total: Value };
+type Series = { days: Map<string, Value>; periods: Map<string, Value>; total?: Value };
 
 // Each series has a whole-range row. Its dates and period boundaries may
 // differ from the page's. Never fill gaps with the standard metric.
@@ -154,7 +187,7 @@ async function series(
   const days = new Map<string, Value>(),
     periods = new Map<string, Value>();
   // BigQuery GROUP BY GROUPING SETS returns no rows when nothing matches: an empty range.
-  if (rows.length === 0) return { days, periods, total: null };
+  if (rows.length === 0) return { days, periods };
   let total: Value | undefined;
   for (const item of rows) {
     const value = item[metric] ?? null;
@@ -182,6 +215,8 @@ export type WorkspaceRead<F extends string> = {
   revision: number;
   outcome: Outcome;
   series?: Series;
+  absent?: Value;
+  pins?: Definitions;
 };
 
 /**
@@ -198,15 +233,16 @@ export async function readWorkspace<F extends string>(
   if (!workspace || reads.length === 0) return;
   const channels = workspaceChannels(filters.channel);
   return Promise.all(
-    reads.map(async ({ field, item, revision }): Promise<WorkspaceRead<F>> => {
+    reads.map(async ({ field, item, revision, pins, absent }): Promise<WorkspaceRead<F>> => {
       if (channels === null)
-        return { field, item, revision, outcome: { state: "standard", reason: "channel_selection" } };
+        return { field, item, revision, pins, outcome: { state: "standard", reason: "channel_selection" } };
       try {
         const values = await series(
           workspace,
           {
             metric: item.metric,
             revision,
+            ...(pins ? { revisions: pins } : {}),
             store: filters.storeId,
             start: filters.range.from,
             end: filters.range.to,
@@ -215,9 +251,9 @@ export async function readWorkspace<F extends string>(
           },
           item.kind,
         );
-        return { field, item, revision, outcome: { state: "applied" }, series: values };
+        return { field, item, revision, pins, absent, outcome: { state: "applied" }, series: values };
       } catch (error) {
-        return { field, item, revision, outcome: failure(error) };
+        return { field, item, revision, pins, outcome: failure(error) };
       }
     }),
   );
@@ -242,26 +278,42 @@ export function workspaceOverlay<F extends string>(
   fields: Record<F, Replaceable>,
   reads: readonly WorkspaceRead<F>[],
 ): Overlay<F> {
-  const overlay: Overlay<F> = { status: [], replaced: [], latest: {}, days: new Map(), periods: new Map(), total: {} };
+  const overlay: Overlay<F> = {
+    status: [],
+    replaced: [],
+    standard: [],
+    absent: {},
+    absentSummary: {},
+    latest: {},
+    days: new Map(),
+    periods: new Map(),
+    total: {},
+  };
   const status: MetricStatus[] = [];
   const set = (target: Map<string, Values<F>>, date: string, field: F, value: Value) =>
     target.set(date, { ...target.get(date), [field]: value });
   const order = Object.keys(fields);
-  for (const { field, item, revision, outcome, series: values } of [...reads].sort(
+  for (const { field, item, revision, pins, absent, outcome, series: values } of [...reads].sort(
     (a, b) => order.indexOf(a.field) - order.indexOf(b.field),
   )) {
-    status.push(statusOf(item, revision, outcome));
-    if (outcome.state === "standard") continue;
-    overlay.replaced.push(field);
-    if (outcome.state !== "applied" || !values) {
-      // The definition is active but unreadable: unknown, never the standard value.
-      overlay.total[field] = null;
+    status.push(statusOf(item, revision, outcome, pins));
+    if (outcome.state === "standard") {
+      overlay.standard.push(field);
       continue;
     }
+    overlay.replaced.push(field);
+    overlay.absent[field] = outcome.state === "applied" ? (absent ?? null) : null;
+    if (outcome.state !== "applied" || !values) continue;
     for (const [date, value] of values.days) set(overlay.days, date, field, value);
     for (const [date, value] of values.periods) set(overlay.periods, date, field, value);
-    overlay.total[field] = values.total;
+    if (values.total !== undefined) overlay.total[field] = values.total;
     overlay.latest[field] = [...values.days.keys()].sort().at(-1) ?? null;
+  }
+  // Every directly displayed summary input is a sum or count. Ratios
+  // and workspace-only fields have no summary aggregate to fill.
+  for (const field of Object.keys(fields) as F[]) {
+    if (!fields[field].otherwise && !overlay.replaced.includes(field))
+      overlay.absentSummary[field] = zero(fields[field]);
   }
   overlay.status = status;
   return overlay;
@@ -279,24 +331,28 @@ export async function workspaceSeries<F extends string>(
 
 /**
  * The page's rows with the overlay applied, over every date either side has.
- * A replaced number missing on a date is unknown (null), never the page's own.
+ * A missing side contributes zero for sums and counts. A present NULL stays NULL.
  */
-export function overlayDates<T, F extends string>(
+export function overlayDates<T, F extends string, R>(
   overlay: Overlay<F>,
   base: Map<string, T>,
   buckets: Map<string, Values<F>>,
-  make: (row: T | undefined, date: string, values: Values<F>) => T,
-): T[] {
-  const blank = Object.fromEntries(overlay.replaced.map((field) => [field, null])) as Values<F>;
+  make: (row: T | undefined, date: string, values: Values<F>) => R,
+): R[] {
   return [...new Set([...base.keys(), ...buckets.keys()])]
     .sort()
-    .map((date) => make(base.get(date), date, { ...blank, ...buckets.get(date) }));
+    .map((date) => make(base.get(date), date, overlayValues(overlay, base.has(date), buckets.get(date))));
 }
 
-/** The whole-range values to overlay, with every replaced number present. */
-export function overlayTotal<F extends string>(overlay: Overlay<F>): Values<F> {
-  const blank = Object.fromEntries(overlay.replaced.map((field) => [field, null])) as Values<F>;
-  return { ...blank, ...overlay.total };
+function overlayValues<F extends string>(overlay: Overlay<F>, hasBase: boolean, values?: Values<F>): Values<F> {
+  return { ...(!hasBase ? overlay.absentSummary : {}), ...overlay.absent, ...values };
+}
+
+/** An empty range on both sides stays unknown, even for sums. */
+export function overlayTotal<F extends string>(overlay: Overlay<F>, hasBase: boolean): Values<F> {
+  if (!hasBase && !Object.keys(overlay.total).length)
+    return Object.fromEntries(overlay.replaced.map((field) => [field, null])) as Values<F>;
+  return overlayValues(overlay, hasBase, overlay.total);
 }
 
 /** One store's replaced values for one period, and each one's last date with a row. */
@@ -322,7 +378,7 @@ export async function workspaceStores<F extends string>(
   const status: MetricStatus[] = [];
   const replaced: F[] = [];
   await Promise.all(
-    reads.map(async ({ field, item, revision }) => {
+    reads.map(async ({ field, item, revision, pins, absent }) => {
       const row = z.object({
         sm_store_id: bq.string(),
         latest_date: bq.date().nullable(),
@@ -334,6 +390,7 @@ export async function workspaceStores<F extends string>(
           const result = await workspace.read({
             metric: item.metric,
             revision,
+            ...(pins ? { revisions: pins } : {}),
             stores,
             grain: "store",
             start: range.from,
@@ -360,14 +417,14 @@ export async function workspaceStores<F extends string>(
           result.status === "rejected" ? failure(result.reason) : { state: "applied" },
         ),
       );
-      status.push(statusOf(item, revision, outcome));
+      status.push(statusOf(item, revision, outcome, pins));
       if (outcome.state === "standard") return;
       replaced.push(field);
       results.forEach((result, index) => {
         const byStore = outcome.state === "applied" && result.status === "fulfilled" ? result.value : null;
         for (const [id, entry] of periods[index] ?? []) {
           const found = byStore?.get(id);
-          entry.values[field] = found?.[item.metric] ?? null;
+          entry.values[field] = byStore && !found ? absent : (found?.[item.metric] ?? null);
           if (byStore) entry.dates[field] = found?.latest_date ?? null;
         }
       });
@@ -398,6 +455,12 @@ const REASONS: Record<string, string> = {
   channel_selection: "this sales channel selection cannot be sent to it",
 };
 
+function dependencyText(item: MetricStatus) {
+  return item.dependencies
+    ? " with " + joinWords(Object.entries(item.dependencies).map(([key, revision]) => `${key} v${revision}`))
+    : "";
+}
+
 function joinWords(words: string[]) {
   if (words.length <= 1) return words[0] ?? "";
   return `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
@@ -408,13 +471,13 @@ export function workspaceSummary(status: WorkspaceStatus | undefined): string | 
   const applied = (status ?? []).filter((item) => item.state === "applied");
   if (applied.length === 0) return null;
   return `Workspace ${applied.length === 1 ? "definition" : "definitions"} in use: ${joinWords(
-    applied.map((item) => `${item.label} v${item.revision}`),
+    applied.map((item) => `${item.label} v${item.revision}${dependencyText(item)}`),
   )}.`;
 }
 
 const OTHERWISE = {
   standard: "uses the standard definition here",
-  ratio: "divides the numbers shown here",
+  ratio: "uses the standard ratio here",
   hidden: "is not shown here",
 } as const;
 
@@ -424,20 +487,25 @@ export function workspaceStandardNote(status: WorkspaceStatus | undefined): stri
     (item): item is Extract<MetricStatus, { state: "standard" }> => item.state === "standard",
   );
   if (standard.length === 0) return null;
+  const mixed =
+    standard.some((item) => !item.otherwise) && status?.some((item) => item.state === "applied" && !item.otherwise);
   const why = (reason: string) => REASONS[reason] ?? "its workspace definition cannot answer this view";
   return `${joinWords(
     standard.map(
       (item) =>
-        `${item.label} ${OTHERWISE[item.otherwise ?? "standard"]} because ${why(item.reason)} (workspace v${item.revision})`,
+        `${item.label} ${OTHERWISE[item.otherwise ?? "standard"]} because ${why(item.reason)} (workspace v${item.revision}${dependencyText(item)})`,
     ),
-  )}.`;
+  )}.${mixed ? " Ratios calculated here use both standard inputs when either input was skipped." : ""}`;
 }
 
 /** The definitions and revisions a page or download used, as `metric vN` pairs; empty when it used none. */
 export function workspaceDefinitionsUsed(status: WorkspaceStatus | undefined): string {
   return (status ?? [])
     .filter((item) => item.state === "applied")
-    .map((item) => `${item.metric} v${item.revision}`)
+    .flatMap((item) => [
+      `${item.metric} v${item.revision}`,
+      ...Object.entries(item.dependencies ?? {}).map(([key, revision]) => `${key} v${revision}`),
+    ])
     .join("; ");
 }
 

@@ -43,7 +43,7 @@ export function OverviewSummary({
   currency: string | null;
   timeZone: string;
 }) {
-  const bindings = overviewMetrics(loadedRevisions(data.workspace?.status));
+  const bindings = overviewMetrics(loadedRevisions(data.workspace?.status), data.workspace?.standard);
   const records = overviewSummaryRows(data, filters);
   const rows = records
     .filter((row) => row.rowType === "period")

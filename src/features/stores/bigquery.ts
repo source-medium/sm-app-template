@@ -41,8 +41,10 @@ function applyStoresWorkspace(
     PERIOD_PREFIXES.forEach((prefix, index) => {
       const period = workspace.periods[index]?.get(id);
       if (!period) return;
-      for (const field of workspace.replaced) row[`${prefix}${field}`] = period.values[field] as never;
       const dates = Object.values(period.dates);
+      const present = summary?.[`${prefix}latest_date`] != null || dates.some((date) => date != null);
+      for (const field of workspace.replaced)
+        row[`${prefix}${field}`] = (present ? period.values[field] : null) as never;
       if (dates.length === 0) return;
       // A store with no summary rows has no standard coverage to hold the date back.
       const summaryDate = summary && standard.length ? [summary[`${prefix}latest_date`]] : [];

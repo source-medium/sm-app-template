@@ -194,6 +194,18 @@
                   "exclusiveMinimum": 0,
                   "maximum": 9007199254740991
                 },
+                "revisions": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "pattern": "^(?!workspace)[a-z][a-z0-9_]{0,127}$"
+                  },
+                  "additionalProperties": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
                 "start": {
                   "type": "string",
                   "format": "date",
@@ -242,6 +254,18 @@
                   "type": "integer",
                   "exclusiveMinimum": 0,
                   "maximum": 9007199254740991
+                },
+                "revisions": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "pattern": "^(?!workspace)[a-z][a-z0-9_]{0,127}$"
+                  },
+                  "additionalProperties": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  }
                 },
                 "start": {
                   "type": "string",

@@ -13,7 +13,7 @@ import { getOverviewReport, getOverview, overviewChanges, type OverviewReport } 
 import { parseComparisonPlan, slotChanges } from "@/lib/comparison";
 import { getBusiness, getPlatforms } from "@/features/performance/queries";
 import { businessRatios, platformRatios } from "@/features/performance/measures";
-import { overviewTrends, sparklineValues } from "@/features/overview/trends";
+import { overviewTrends, sparklineValues, trendInputs } from "@/features/overview/trends";
 import { presentOverviewMeasures } from "@/features/overview/measures";
 import { overviewSummaryRows } from "@/features/overview/summary-rows";
 import { loadedRevisions, overviewMetrics } from "@/features/overview/metrics";
@@ -28,6 +28,7 @@ const SESSIONS = "website_sessions_summary";
 const SERIES: Record<string, [string, string | null, string, string]> = {
   [REVENUE]: ["30.05", "13.25", "36.123456789", "10"],
   [RATE]: ["0.2", null, "0.125", "0.5"],
+  total_ad_spend_summary: ["10", "5", "15", "3"],
   // A workspace may scale a count, so it need not be whole.
   [SESSIONS]: ["8.5", "3.25", "11.75", "2.5"],
 };
@@ -73,10 +74,12 @@ function setup() {
   assert(context);
   const calls: { workspace_metric: Record<string, unknown> }[] = [];
   let enabled: Record<string, number> | undefined;
+  let inputs: unknown;
   let broken = false;
   let emptyWorkspace = false;
   const refusals = new Map<string, Refusal>();
-  function open(active?: Record<string, number>) {
+  function open(active?: Record<string, number>, dependencies?: unknown) {
+    inputs = dependencies;
     enabled = active;
     broken = false;
     emptyWorkspace = false;
@@ -95,7 +98,8 @@ function setup() {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init: RequestInit) => {
-      if (url.endsWith("/context")) return Response.json({ ...context, workspace_definitions: enabled });
+      if (url.endsWith("/context"))
+        return Response.json({ ...context, workspace_definitions: enabled, workspace_inputs: inputs });
       const body = JSON.parse(String(init.body));
       if (body.name === "store_roster")
         return rows(
@@ -557,4 +561,55 @@ it("dates a comparison by the earliest coverage among its inputs, and hides it a
     show: false,
     issue: expect.stringContaining("history took too long"),
   });
+});
+
+it("uses the standard operands together for a refused ratio and retains independently readable values", async () => {
+  const api = setup();
+  for (const key of ["total_ad_spend_summary", "marketing_efficiency_ratio_summary"]) {
+    api.open({ [REVENUE]: 3, [key]: 4 });
+    api.refuse(key, { ...UNAVAILABLE, reason: "missing_inputs" });
+    const data = await getOverview(filters);
+    expect(data.totals?.netRevenue).toBe("36.123456789");
+    // A fallback uses the standard coverage even if the separate revenue
+    // card reached a different date.
+    expect(trendInputs("mer", data.workspace?.replaced ?? [], data.workspace?.standard)).toEqual([]);
+    expect(presentOverviewMeasures(data.totals, "USD").mer.amount).toBe(2);
+    expect(
+      overviewMetrics(loadedRevisions(data.workspace?.status), data.workspace?.standard).find(
+        (item) => item.id === "mer",
+      )?.calculation,
+    ).not.toContain("workspace Net revenue");
+    const business = await getBusiness(filters);
+    const total = business.find((row) => row.is_total);
+    assert(total);
+    expect(businessRatios(total).mer).toBe(2);
+  }
+});
+
+it("counts missing summary revenue as zero for a spend-only date", async () => {
+  const api = setup();
+  api.open({ total_ad_spend_summary: 2 });
+  const data = await getOverview(filters);
+  const day = data.days.find((row) => row.date === "2026-09-07");
+  assert(day);
+  expect(presentOverviewMeasures(day, "USD").mer.amount).toBe(0);
+  const period = (await getBusiness(filters)).find((row) => row.period_date === "2026-09-07");
+  assert(period);
+  expect(businessRatios(period).mer).toBe(0);
+});
+
+it("pins composed revisions in the cache and fills absent sums only when the other side has rows", async () => {
+  setQueryCacheEnabled(true);
+  const api = setup();
+  const input = "order_gross_revenue_summary";
+  for (const revision of [1, 2]) {
+    api.open({ [REVENUE]: 3, [input]: revision }, { [REVENUE]: { keys: [input, REVENUE], zero_when_absent: true } });
+    api.emptyPeriod();
+    const data = await getOverview(filters);
+    expect(data.totals?.netRevenue).toBe("0");
+    expect(presentOverviewMeasures(data.totals, "USD").mer.amount).toBe(0);
+    expect(data.workspace?.status[0]).toMatchObject({ dependencies: { [input]: revision } });
+    expect(api.calls.at(-1)?.workspace_metric.revisions).toEqual({ [input]: revision, [REVENUE]: 3 });
+  }
+  expect(api.calls).toHaveLength(2);
 });

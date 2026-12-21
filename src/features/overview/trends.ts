@@ -8,6 +8,7 @@ import { formatDate, formatDay, moneyAxis } from "@/lib/format";
 import { OVERVIEW_MEASURE_KEYS, presentOverviewMeasures, type OverviewMeasureKey } from "./measures";
 import { OVERVIEW_WORKSPACE, overviewBindings } from "./metrics";
 import type { OverviewDay, OverviewField, OverviewMeasures } from "./queries";
+import { ratioInputs } from "./rows";
 import type { MetricValue } from "@/lib/comparison";
 
 export const TREND_MODES = [
@@ -17,18 +18,22 @@ export const TREND_MODES = [
 export type TrendMode = (typeof TREND_MODES)[number]["value"];
 
 /** The stored measures each trend reads; a replaced ratio is its own input. A missing input is a gap. */
-export function trendInputs(key: OverviewMeasureKey, replaced: readonly OverviewField[]): readonly OverviewField[] {
+export function trendInputs(
+  key: OverviewMeasureKey,
+  replaced: readonly OverviewField[],
+  standard?: readonly OverviewField[],
+): readonly OverviewField[] {
+  if (key === "mer" && replaced.includes("mer")) return ["mer"];
   switch (key) {
     case "revenue":
       return ["netRevenue"];
     case "orders":
       return ["orders"];
     case "average":
-      return ["netRevenue", "orders"];
+    case "mer":
+      return ratioInputs(key, standard);
     case "spend":
       return ["adSpend"];
-    case "mer":
-      return replaced.includes("mer") ? ["mer"] : ["netRevenue", "adSpend"];
     case "sessions":
       return ["sessions"];
     case "conversion_rate":
@@ -69,6 +74,7 @@ export function trendDays(
           date,
           {
             date,
+            ...(day?.average !== undefined ? { average: day.average } : {}),
             ...(day?.mer !== undefined ? { mer: day.mer } : {}),
             ...(day?.conversionRate !== undefined ? { conversionRate: day.conversionRate } : {}),
             netRevenue: day?.netRevenue ?? null,

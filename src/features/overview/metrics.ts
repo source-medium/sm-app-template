@@ -4,7 +4,7 @@ import type { OverviewField } from "./queries";
 import type { MetricBinding } from "@/lib/metric-binding";
 import { REVIEWED_METRICS, reviewedMetric } from "@/lib/reviewed-metrics";
 import { summaryMeasure } from "@/lib/data/channel-sql";
-import { OVERVIEW_RELATION } from "./rows";
+import { OVERVIEW_RELATION, ratioInputs } from "./rows";
 
 const base = {
   source: OVERVIEW_RELATION,
@@ -138,18 +138,16 @@ const OWN_FIELD: Record<string, OverviewField> = {
   sessions: "sessions",
   mer: "mer",
 };
-/** The inputs of the ratios Overview divides itself. */
-const RATIO_INPUTS: Record<string, readonly OverviewField[]> = {
-  mer: ["netRevenue", "adSpend"],
-  average: ["netRevenue", "orders"],
-};
 
 /**
  * The definitions on screen. A replaced number has a published revision, not
  * a canonical dbt identity; a ratio with a replaced input names it and is no
  * longer the standard catalog metric.
  */
-export function overviewMetrics(revisions: OverviewRevisions = {}): readonly MetricBinding[] {
+export function overviewMetrics(
+  revisions: OverviewRevisions = {},
+  standard?: readonly OverviewField[],
+): readonly MetricBinding[] {
   if (Object.keys(revisions).length === 0) return overviewBindings;
   const workspace = (id: string, field: OverviewField, format: MetricBinding["format"]): MetricBinding => ({
     id,
@@ -166,7 +164,7 @@ export function overviewMetrics(revisions: OverviewRevisions = {}): readonly Met
   const metrics: MetricBinding[] = overviewBindings.map((item: MetricBinding) => {
     const own = OWN_FIELD[item.id];
     if (own && revisions[own]) return workspace(item.id, own, item.format);
-    const inputs = (RATIO_INPUTS[item.id] ?? []).filter((field) => revisions[field]);
+    const inputs = ratioInputs(item.id, standard).filter((field) => revisions[field]);
     if (inputs.length === 0) return item;
     const { canonical: _standard, ...rest } = item;
     return {

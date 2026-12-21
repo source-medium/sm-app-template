@@ -1,21 +1,26 @@
 import { decimalToNumber, ratio } from "@/lib/data/decimal";
 import { toChartNumber } from "@/lib/data/decode";
-import type { BusinessRecord, PlatformRecord } from "./rows";
+import type { BusinessField, BusinessRecord, PlatformRecord } from "./rows";
 
 /** Ratios are recomputed from full bucket sums, never averaged across dates or platforms. */
 export function businessRatios(row: BusinessRecord) {
-  const spend = decimalToNumber(row.spend);
-  const revenue = decimalToNumber(row.revenue);
+  const { standard } = row;
+  const inputs = (...fields: BusinessField[]) =>
+    standard && fields.some((field) => standard.fields.includes(field)) ? standard.row : row;
+  const average = inputs("revenue", "orders");
+  const mer = inputs("mer", "revenue", "spend");
+  const share = inputs("revenue", "spend");
+  const cpo = inputs("spend", "orders");
+  const cps = inputs("spend", "sessions");
   return {
-    average: ratio(revenue, row.orders),
-    // A workspace that replaces MER itself supplies it; otherwise it divides the (possibly replaced) inputs.
-    mer: row.mer !== undefined ? row.mer : ratio(revenue, spend),
-    cpo: ratio(spend, row.orders),
-    cps: ratio(spend, row.sessions === null ? null : toChartNumber(row.sessions)),
-    spend_share: ratio(spend, revenue),
+    average: ratio(decimalToNumber(average.revenue), average.orders),
+    mer: row.mer !== undefined ? row.mer : ratio(decimalToNumber(mer.revenue), decimalToNumber(mer.spend)),
+    cpo: ratio(decimalToNumber(cpo.spend), cpo.orders),
+    cps: ratio(decimalToNumber(cps.spend), cps.sessions === null ? null : toChartNumber(cps.sessions)),
+    spend_share: ratio(decimalToNumber(share.spend), decimalToNumber(share.revenue)),
     first_average: ratio(decimalToNumber(row.first_revenue), row.first_orders),
     repeat_average: ratio(decimalToNumber(row.repeat_revenue), row.repeat_orders),
-    repeat_share: ratio(decimalToNumber(row.repeat_revenue), revenue),
+    repeat_share: ratio(decimalToNumber(row.repeat_revenue), decimalToNumber(row.revenue)),
   };
 }
 export function platformRatios(row: PlatformRecord) {

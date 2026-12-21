@@ -185,6 +185,7 @@ export function managedWarehouse(
     workspace: context.workspaceDefinitions
       ? {
           definitions: context.workspaceDefinitions,
+          inputs: context.workspaceInputs,
           read: (selection) => {
             const query = {
               name: "workspace_metric",

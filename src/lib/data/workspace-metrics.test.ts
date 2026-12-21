@@ -1,6 +1,8 @@
 import { expect, it } from "vitest";
 import {
   earliest,
+  workspaceOverlay,
+  overlayTotal,
   standardSectionNote,
   workspaceChannels,
   workspaceDefinitionsUsed,
@@ -56,7 +58,7 @@ it("says what each number shows when its workspace definition cannot answer, wit
       },
     ]),
   ).toBe(
-    "MER divides the numbers shown here because a table, column or measure it reads is missing (workspace v2) and Conversion rate is not shown here because the dates reach past the store's last confirmed day (workspace v5).",
+    "MER uses the standard ratio here because a table, column or measure it reads is missing (workspace v2) and Conversion rate is not shown here because the dates reach past the store's last confirmed day (workspace v5).",
   );
   expect(workspaceStandardNote([{ ...revenue, state: "applied" }])).toBeNull();
 });
@@ -129,4 +131,30 @@ it("hands the agent only this page's definitions, and treats a missing date as n
   expect(earliest(["2026-09-07", "2026-09-03"])).toBe("2026-09-03");
   expect(earliest(["2026-09-07", null])).toBeNull();
   expect(earliest([])).toBeNull();
+});
+
+it("distinguishes a missing total from an explicit null and a failed read", () => {
+  const fields = {
+    revenue: { ...revenue, kind: "money" },
+    orders: { ...orders, kind: "number" },
+  } as const;
+  const applied = { state: "applied" } as const;
+  const empty = { days: new Map(), periods: new Map() };
+  const overlay = workspaceOverlay(fields, [
+    { field: "revenue", item: fields.revenue, revision: 3, outcome: applied, series: empty, absent: "0" },
+    { field: "orders", item: fields.orders, revision: 5, outcome: { state: "failed" } },
+  ]);
+  expect(overlayTotal(overlay, false)).toEqual({ revenue: null, orders: null });
+  expect(overlayTotal(overlay, true)).toEqual({ revenue: "0", orders: null });
+  const explicit = workspaceOverlay(fields, [
+    {
+      field: "revenue",
+      item: fields.revenue,
+      revision: 3,
+      outcome: applied,
+      series: { ...empty, total: null },
+      absent: "0",
+    },
+  ]);
+  expect(overlayTotal(explicit, true)).toEqual({ revenue: null });
 });

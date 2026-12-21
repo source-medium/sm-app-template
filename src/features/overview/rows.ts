@@ -3,6 +3,7 @@
  * the sample produce rows in BigQuery's wire format and decode through this
  * schema, so the sample cannot drift from the live shape.
  */
+import { decimalToNumber, ratio } from "@/lib/data/decimal";
 import { z } from "zod";
 import { bq } from "@/lib/data/decode";
 import { VALID_SALES_CHANNELS } from "@/lib/sales-channels";
@@ -103,6 +104,18 @@ export function toOverviewData(rows: OverviewRowData[]): OverviewData {
   };
 }
 
+/** A refused ratio or operand makes the entire ratio standard. Use this
+ * decision for values, coverage and the displayed calculation. */
+const RATIO_INPUTS: Record<string, readonly OverviewField[]> = {
+  mer: ["netRevenue", "adSpend"],
+  average: ["netRevenue", "orders"],
+};
+export function ratioInputs(key: string, standard: readonly OverviewField[] = []): readonly OverviewField[] {
+  const inputs = RATIO_INPUTS[key] ?? [];
+  if ((key === "mer" && standard.includes("mer")) || inputs.some((field) => standard.includes(field))) return [];
+  return inputs;
+}
+
 /**
  * Overview with the workspace's values in place of its own for every number
  * the workspace replaces, at each date, period and the whole range. Ratios
@@ -111,20 +124,29 @@ export function toOverviewData(rows: OverviewRowData[]): OverviewData {
  */
 export function applyOverviewWorkspace(data: OverviewData, overlay: Overlay<OverviewField>): OverviewData {
   const blank: OverviewMeasures = { netRevenue: null, sessions: null, adSpend: null, orders: null };
-  const merge = (row: OverviewMeasures | null | undefined, values: Partial<Record<OverviewField, unknown>>) =>
-    ({ ...(row ?? blank), ...values }) as OverviewMeasures;
+  const { status, replaced, latest, standard } = overlay;
+  const standardMer = !replaced.includes("mer") && ratioInputs("mer", standard).length === 0;
+  const standardAverage = ratioInputs("average", standard).length === 0;
+  const merge = (row: OverviewMeasures | null | undefined, values: Partial<Record<OverviewField, unknown>>) => {
+    const base = row ?? blank;
+    const merged = { ...base, ...values } as OverviewMeasures;
+    // A 422 applies to the whole ratio. Its individually valid inputs still
+    // display their own workspace numbers on their own cards.
+    if (standardMer) merged.mer = ratio(decimalToNumber(base.netRevenue), decimalToNumber(base.adSpend));
+    if (standardAverage) merged.average = ratio(decimalToNumber(base.netRevenue), base.orders);
+    return merged;
+  };
   const join = (rows: OverviewDay[], buckets: Overlay<OverviewField>["days"]) =>
     overlayDates(overlay, new Map(rows.map((row) => [row.date, row])), buckets, (row, date, values) => ({
       ...merge(row, values),
       date,
     }));
-  const { status, replaced, latest } = overlay;
   return {
     ...data,
-    workspace: { status, replaced, latest },
+    workspace: { status, replaced, latest, standard },
     days: join(data.days, overlay.days),
     summaries: join(data.summaries, overlay.periods),
-    totals: merge(data.totals, overlayTotal(overlay)),
+    totals: merge(data.totals, overlayTotal(overlay, !!data.totals)),
     // The channel split reconciles standard net revenue; the workspace's has no channel breakdown.
     ...(replaced.includes("netRevenue") ? { contributions: null } : {}),
   };
