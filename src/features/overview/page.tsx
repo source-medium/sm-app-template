@@ -240,7 +240,10 @@ function OverviewView({
   function trend(key: OverviewMeasureKey): KpiTrendData {
     return {
       tableHref: dailyTableHref,
-      grain: !(customRevenue && key === "revenue") && dates.length > SPARKLINE_DAILY_DAYS ? "week" : "day",
+      grain:
+        !(key === "commerce_cvr" || (customRevenue && key === "revenue")) && dates.length > SPARKLINE_DAILY_DAYS
+          ? "week"
+          : "day",
       values: sparklineValues(selectedDays, key, currency),
       comparisons: plan
         ? comparisonDays.map((slot) =>

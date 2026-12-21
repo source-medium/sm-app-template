@@ -52,6 +52,14 @@ async function series(workspace: Workspace, selection: SeriesRead) {
   if (result.truncated) throw corrupt();
   const rows =
     key === "workspace_net_revenue" ? decodeRows(revenueRow, result.rows, key) : decodeRows(cvrRow, result.rows, key);
+  // BigQuery GROUP BY GROUPING SETS returns zero rows when no rows match WHERE.
+  if (rows.length === 0) {
+    return {
+      days: new Map(),
+      periods: new Map(),
+      total: key === "workspace_net_revenue" ? { revenue: null } : { commerce_cvr: null },
+    };
+  }
   const days: Buckets = new Map(),
     periods: Buckets = new Map();
   let total: Values | undefined;

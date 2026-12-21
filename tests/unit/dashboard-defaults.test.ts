@@ -58,8 +58,10 @@ function setup() {
   const calls: unknown[] = [];
   let enabled: typeof defaults | undefined;
   let broken = false;
+  let emptyWorkspace = false;
   function open(revisions?: typeof defaults) {
     enabled = revisions;
+    emptyWorkspace = false;
     requestHeaders.current = new Headers({ host: "127.0.0.1:3000", origin: "http://127.0.0.1:3000" });
   }
   const rows = (...rows: object[]) =>
@@ -141,6 +143,7 @@ function setup() {
           : rows({ sm_store_id: "other", latest_date: "2026-08-31", [key]: "15" });
       }
       const revenue = key === "workspace_net_revenue";
+      if (emptyWorkspace) return rows();
       if (broken && revenue) return rows({ metric_date: "2026-08-31", metric_day: null, [key]: "22" });
       if (body.workspace_metric.start === previous.from)
         return rows(
@@ -163,6 +166,9 @@ function setup() {
     calls,
     failRevenue: () => {
       broken = true;
+    },
+    emptyPeriod: () => {
+      emptyWorkspace = true;
     },
   };
 }
@@ -294,4 +300,16 @@ it("identifies the published definition in the Overview JSON download", async ()
     expect.objectContaining({ id: "revenue", canonicalMetric: null, source: "Workspace metrics" }),
   );
   expect(body.results.current.totals.netRevenue).toBe("36.123456789");
+});
+
+it("treats empty BigQuery GROUPING SETS (0 rows) as an empty period instead of unavailable", async () => {
+  const api = setup();
+  api.open(defaults);
+  api.emptyPeriod();
+  const data = await getOverview(filters);
+  expect(data.workspace?.unavailable).toEqual([]);
+  expect(data.totals).toMatchObject({ netRevenue: null, commerce_cvr: null, orders: 4 });
+  const business = await getBusiness(filters);
+  expect(business[0]?.workspace?.unavailable).toEqual([]);
+  expect(business.find((row) => row.is_total)).toMatchObject({ revenue: null, commerce_cvr: null });
 });
