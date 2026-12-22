@@ -11,7 +11,7 @@ export const liveMetrics: ReadonlyMap<string, LiveMetric> = new Map(
 /**
  * One reader's SQL over `relation`, a code-owned subquery of the delivered
  * table. Viewer values stay named query parameters: today is each store's
- * local date at query time, and @channels narrows sales.
+ * local date at query time, and @channels narrows every metric to those channels' rows.
  */
 export function reader(name: keyof typeof readers.templates, relation: string) {
   const bindings: Record<string, string> = {
