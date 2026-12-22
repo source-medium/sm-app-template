@@ -1,7 +1,8 @@
+import { orderScope, scopeParams } from "@/lib/attribution-scope";
 import { z } from "zod";
 import { bq } from "@/lib/data/decode";
 import { safeImageUrl } from "@/lib/image-url";
-import { single, withParams, type SearchParams } from "@/lib/filters";
+import { parseChoice, reportLink, single, withParams, type SearchParams } from "@/lib/filters";
 import { CREATIVE_VIEWS } from "./filters";
 
 export const ASSET_RELATION = "rpt_ad_creative_assets";
@@ -110,10 +111,22 @@ export function humanize(value: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-export type AssetScope = { storeId: string; channel: string; entity: string; role: string; cursor: string };
+export type AssetScope = {
+  storeId: string;
+  channel: string;
+  entity: string;
+  /** One ad's assets, when another report links to them; empty for every ad. */
+  ad: string;
+  role: string;
+  cursor: string;
+};
 
 /** The asset view's own URL parameters. The others are Creative performance's and ride along, so returning keeps them. */
-export const ASSET_PARAMS = ["view", "channel", "role", "entity", "cursor"];
+export const ASSET_PARAMS = ["view", "channel", "role", "entity", "ad", "back", "cursor"];
+
+/** Reports other than Creative performance that link to one ad's assets, and where Back returns for each. */
+export const ASSET_RETURNS = ["mta"] as const;
+export type AssetReturn = (typeof ASSET_RETURNS)[number];
 
 /**
  * Creative performance's own parameters that the asset view also uses (its layout and its ad platform),
@@ -142,6 +155,7 @@ export function assetHref(params: SearchParams, channel?: string | null, entity?
     view: "assets",
     channel: channel || null,
     entity: entity || null,
+    ad: null,
     role: null,
     cursor: null,
   });
@@ -161,7 +175,30 @@ export function reportHref(params: SearchParams) {
     ...Object.fromEntries(REPORT_OWNED.map((name) => [stashed(name), null])),
     role: null,
     entity: null,
+    ad: null,
+    back: null,
     cursor: null,
   });
   return anchor && ANCHOR_ID.test(anchor) ? `${href}#${anchor}` : href;
+}
+
+/**
+ * Multi-touch attribution's own choices an ad's link carries, so Back restores its breakdown, each kept only when it
+ * has the shape of a choice. That report checks them against its own lists again; this feature does not import it,
+ * so either can be removed alone.
+ */
+const MTA_KEPT = { dimension: /^[a-z_]{1,40}$/, min: /^[1-9]$/ } as const;
+
+/** Where Back goes: the report that linked to one ad's assets, else Creative performance. Never a path from the URL. */
+export function backLink(params: SearchParams) {
+  const from = parseChoice(params, "back", [...ASSET_RETURNS, ""], "");
+  if (from !== "mta") return { href: reportHref(params), label: "Back to creative performance" };
+  const kept = Object.entries(MTA_KEPT).flatMap(([name, shape]) => {
+    const value = single(params, name);
+    return value && shape.test(value) ? [[name, value] as const] : [];
+  });
+  return {
+    href: `${reportLink("/multi-touch-attribution", params, { ...Object.fromEntries(kept), ...scopeParams(orderScope(params)) })}#mta-ads`,
+    label: "Back to multi-touch attribution",
+  };
 }

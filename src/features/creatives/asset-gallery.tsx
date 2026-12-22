@@ -23,8 +23,8 @@ import {
   assetHref,
   assetLabel,
   assetRoles,
+  backLink,
   humanize,
-  reportHref,
   type CreativeAsset,
   type CreativeAssetGroup,
 } from "./assets";
@@ -207,21 +207,25 @@ export function CreativeAssetCard({ creative }: { creative: CreativeAssetGroup }
   );
 }
 
+/** The longest ad ID the view reads from its URL; platform IDs are far shorter. */
+const MAX_AD_ID_CHARS = 200;
+
 export function AssetGallery({ params }: { params: SearchParams }) {
   const entity = single(params, "entity") ?? "";
+  const ad = (single(params, "ad") ?? "").slice(0, MAX_AD_ID_CHARS);
   const channel = parseAdPlatform(params, "channel") ?? "";
   const role = single(params, "role") ?? "";
   const cursor = single(params, "cursor") ?? "";
   return (
     <ReportPage
       title="Creative assets"
-      back={{ href: reportHref(params), label: "Back to creative performance" }}
+      back={backLink(params)}
       description="Each creative's current images, videos, copy and destinations, as the ad platforms publish them."
       pathname="/creatives"
       dates={false}
       params={params}
       agentFilters={{ channel, role }}
-      agentOmissions={entity ? ["Selected creative identity"] : []}
+      agentOmissions={[...(entity ? ["Selected creative identity"] : []), ...(ad ? ["Selected ad identity"] : [])]}
       sources={[
         {
           relation: ASSET_RELATION,
@@ -230,7 +234,7 @@ export function AssetGallery({ params }: { params: SearchParams }) {
       ]}
     >
       {({ filters: { storeId }, params: applied, today, timeZone }) => {
-        const scope = { storeId, entity, channel, role, cursor };
+        const scope = { storeId, entity, ad, channel, role, cursor };
         // Creative performance's own choices, which Find assets submits unchanged; the filter bar carries the rest.
         const carried = Object.keys(applied).flatMap((name) => {
           const value = single(applied, name);
@@ -239,7 +243,7 @@ export function AssetGallery({ params }: { params: SearchParams }) {
         });
         return (
           <>
-            {(entity || channel || role || cursor) && (
+            {(entity || ad || channel || role || cursor) && (
               <Link prefetch={false} className={linkStyle} href={assetHref(applied)}>
                 All creative assets
               </Link>
@@ -286,7 +290,11 @@ export function AssetGallery({ params }: { params: SearchParams }) {
                 timestamp={timeZone}
                 load={() => getCreativeAssets(scope, today)}
                 isEmpty={(data) => !data.creatives.length}
-                emptyMessage="No published assets match this selection."
+                emptyMessage={
+                  ad
+                    ? "The ad platform has published no assets for this ad."
+                    : "No published assets match this selection."
+                }
               >
                 {({ creatives, truncated }) => (
                   <>

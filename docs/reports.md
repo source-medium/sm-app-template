@@ -196,8 +196,13 @@ Lists `obt_orders` newest first by processed time, 25 per page, searchable by
 order number or ID. It opens on valid orders; `?population=all` adds drafts,
 exchanged, excluded and other orders. **Why attributed here?** reads up to 100
 rows from `fct_order_attribution_signals` on request. Priority 1 is the published
-winner; a missing or multiple winner is shown as such. Order queries are never
-cached.
+winner; a missing or multiple winner is shown as such. Above the evidence,
+**Order source** (that winner) and **Journey credit** (the `mta_first_touch` and
+`mta_last_touch` rows: the first and last creditable marketing-channel touches)
+sit side by side; they can differ. When every row was read and none is an MTA
+touch, Journey credit says the models credit no marketing channel: the order has
+no tracked journey, or none of its touches is a creditable channel touch.
+Order queries are never cached.
 
 ## Operations reports
 
@@ -279,19 +284,185 @@ and outcomes.
 - Signup cohorts: subscriber retention by signup month, first paid renewal within
   90 days, and 90-day net revenue per subscriber (Recharge).
 
-## Attribution
+## Order journeys
 
-Uses three populations. Primary-channel assignment includes every valid order,
-with or without a signal. Online purchase journeys start from valid online DTC
-orders by local processed date; missing and incomplete journeys stay in coverage.
-Channel roles compare only purchases with one purchase event and one full unit of
-named channel credit under each model. First, linear and last touch each allocate
-the same purchase, so adding the columns triple counts it.
+`/attribution` (the URL keeps its earlier name) covers journeys, order evidence
+and all-order coverage. Model credit by channel and ad performance are on
+[Multi-touch attribution](#multi-touch-attribution).
 
-**Paid creative** ranks the top 100 placements by spend on touch dates; a
-conversion may fall outside those dates. Check the credit scope before reading a
-row as ad-level. Platform conversions can overlap. Journeys and paid credit come
-from experimental models, and a section says so when yours does not publish them.
+It uses three populations, named the same on the cards and in About this data:
+
+- **All orders** (the **All orders** section): every valid order
+  (`is_order_sm_valid`) from every sales channel, with or without a signal. Valid
+  leaves out orders on sales channels outside the counted list, orders whose
+  payment status is missing, voided, cancelled, uncollectible, draft or refunded,
+  fraud or declined cancellations, and $0 orders when the store excludes them;
+  both cards' definitions say so. One primary label, No signals, and
+  Missing or conflicting primary channel add up to it; Placeholder labels
+  (`(none)`, `(other)`) are part of One primary label.
+- **Online orders**: valid Online DTC orders (`ONLINE_DTC_ORDER_SQL`) by local processed date. Missing and
+  incomplete journeys stay in its coverage cards.
+- **Orders with credit under every model**: online orders with one purchase event
+  and one full unit of named channel credit under first touch, linear and last
+  touch. Channel roles, timing and paths count only these. Each model allocates
+  the same order, so adding the columns triple counts it.
+
+**Trace the orders whose first and last channels differ**, under the cards,
+narrows the evidence table to those orders by path (first and last channel),
+the same count as **Different first and last**. Orders with no channel credit
+stay out of it. Each path keeps its **View evidence** link, and the choice is in
+the URL (`paths=changed`) without reloading data.
+
+Journeys come from an experimental model, and the section says so when yours does
+not publish it.
+
+## Multi-touch attribution
+
+This report, [Order journeys](#order-journeys) and Attribution health share the
+**Attribution** sidebar group and read the same journey and ad tables, so each
+names the others in a **Related** row under its title, with a few words on what
+each answers (`src/lib/attribution-reports.ts`): Order journeys is order coverage
+and each channel's role in a journey; Attribution health is whether attribution
+can credit what was tracked, and why not; this one is model credit by any of six
+dimensions. The Related link between this report and Attribution health carries
+the current breakdown (`dimension`), and Attribution health marks that row in
+**What attribution can credit**. Neither link carries the minimum, and Order
+journeys has no such breakdown.
+
+`/multi-touch-attribution` and `/attribution-health` start with valid Online DTC
+orders processed in the selected period. Both use purchases in the same date
+range from `obt_purchase_journeys_with_mta_models`. Model revenue comes from the
+purchase journey. Health and Compare show net revenue from `obt_orders`, including
+orders with no journey. Ad spend and **Ad creatives** use touch dates and stay
+independent of order filters.
+
+`/attribution-health` (in `src/features/mta/health-page.tsx`) asks whether
+attribution can work with what was tracked. Every count is of one population:
+valid Online DTC orders by processed date (`ONLINE_DTC_ORDER_SQL` on `obt_orders`,
+the population Order journeys counts), each joined to its tracked purchase
+journey by order key. Revenue is the order's net revenue, so an untracked order
+has revenue too. An order is creditable to a channel when the journeys table marks
+its purchase attributable by marketing channel
+(`sm_is_purchase_attributable_by.marketing_channels`), the same count as that row
+of the coverage table.
+
+**Filters** (`src/features/mta/scope-controls.tsx`) chooses the orders and lists
+the choices in force while it is closed. The two reports carry them between
+them. Subscription renewals (a repeat order that is a recurring subscription
+order, Order journeys' **Repeat recurring**; an order missing either field is
+not one) are left out by default, because on a subscription store they are most
+orders and usually record only the purchase. Attribution health names how many it
+left out and offers to include them (`renewals=include`). Choosing Recurring
+includes them. Purchase sequence, subscription type, mixed carts and survey
+answers are independent. The text filters match part of the survey answer,
+referral domain or order landing page. Inspect or exclude `(none) / (none)`,
+`(direct) / (none)` and campaign `(not set)` on the order; a campaign can overlap
+either source / medium, so **Exclude all three** (Multi-touch attribution only)
+removes an order once. A choice that would contradict another clears it, and a
+section with nothing to show offers to reset the order filters before it offers
+wider dates.
+
+**Compare order sources** compares the single priority-1 marketing channel in
+`fct_order_attribution_signals` with the channel that received last-touch credit.
+The first touch provides context. Each order counts in the first group that
+applies:
+
+- **No journey credit**: the journey has no single credited last touch; it is
+  missing, incomplete or conflicting.
+- **No clear order source**: the winner is missing or ambiguous, or names no
+  channel: `(none)`, a direct visit, or `(other)`, a tag no channel rule matched.
+- **Same channel**: the two match.
+- **Order source the models don't credit**: they differ, and no journey in the
+  selected dates, whatever the order filters, credits the order source with a
+  last touch, so the two could not have matched. Brand search, email and survey
+  answers usually fall here. The rule reads the journeys; it holds no channel
+  list.
+- **Different channel**: they differ, and the models credit both.
+
+Each group shows its full count and net revenue with up to 25 recent examples.
+Selecting a Health reason also shows up to 25 orders with a next step. The visit
+example shows one unmatched tag or excluded channel alongside the order's own
+source and medium. Open a live order to read **Why attributed here?**.
+
+- **Orders tracked**, **With a visit before purchase** (a tracked journey with
+  any row besides the purchase) and **Creditable to a channel** are shares of
+  the orders. These three and order revenue compare with the selected comparison
+  periods; higher shares are better, revenue is neutral. Order revenue compares
+  when the orders reach the end of both periods. The shares also need tracked
+  orders to reach it, so when tracking stopped they show no change and say how
+  many days have no tracked orders. A share's change is in percentage points
+  (40% to 50% is +10.00 pts), on the card and in its details.
+- **Tracked orders by day**: one line per tracking source (the top seven and
+  the rest as one when there are more than eight). A source with none on a day
+  others have is 0; a day with none at all is a gap. The journeys table keeps one
+  source per order, the most complete journey when several tools recorded the
+  purchase, so a source can fall because another recorded more.
+- **What attribution can credit**: per breakdown, the share of orders it can
+  credit, with those orders and their revenue. An order can count in several
+  rows. Each row opens that breakdown on Multi-touch attribution.
+- **Why orders cannot be credited to a channel**: every order not creditable
+  falls in the first reason that applies, and the reasons are listed in two
+  tables. **Worth checking** can point to a tracking or tagging problem: no
+  tracked journey; no qualifying visit (the purchase, and no visit before it the
+  models can read); tagged (a UTM source or medium, or a referrer) but no channel
+  rule matched (`(other)`); or only untagged visits. **Not credited by design**
+  is how the channel models work: email or SMS with no creditable channel touch
+  (valid for the all-channels rule, `is_valid_touch.marketing_channel_all`, but
+  not the non-brand rule), or a visit from a channel the models never credit,
+  such as brand search. An order that fits several reasons counts under the
+  first, so its later tags are not listed. Tags compare trimmed and lower-cased,
+  and an empty or `(not set)` value is no tag. The reasons and the creditable
+  orders add up to the orders, and so does their revenue. Beneath, **Tags
+  behind** each of the two tagged reasons lists its tags (source / medium, or the
+  referrer when the touch had no UTM, spelled as most often recorded) with their
+  orders and revenue, the 25 with the most orders and how many there are. An
+  order with several tags is under each. **Ask SourceMedium to review these
+  tags** is a request to copy listing the unmatched UTM tags; referrers are left
+  out, since they are often post-purchase or subscription apps. It sends nothing.
+- **Tracking sources**: orders, revenue and each source's shares with a visit
+  before purchase and creditable, then one row for orders with no tracked journey.
+- **Ad spend attribution can see** (its own section, gated on the ad table; order
+  filters do not apply): Online DTC spend from
+  `rpt_ad_attribution_performance_daily` by `waterfall_level`, and the share on
+  rows whose first-touch, linear or last-touch conversions, summed per platform
+  and ad, ad group or campaign over the dates, are above zero. The table gives
+  brand campaigns and spend reported only by channel no credit, so both are in the
+  total and never in the share.
+
+**Break down by** and the minimum below it (**Channels involved**, **Campaigns
+involved** and so on, named for the breakdown), on Credit by model, choose the
+creditable purchases: those the dimension can credit, with a single purchase
+event, that touched at least that many distinct values. **Credit by model**, its
+depth table and **Days to conversion** all count that one population, so their
+purchases agree. A purchase that involved one value (one channel, say) usually
+gives it the same credit in every model. **Models can differ** counts the
+purchases that involved two or more, and those whose last touch credits another
+value than the first: last touch also credits an ad, ad group or campaign
+through visits that the other two models and the distinct counts leave out, such
+as brand search. **First to last change** is last-touch revenue less first-touch
+revenue: above zero, the row closes more than it opens. Campaign, ad group and
+ad credit a touch only when it matches an ID the ad platforms report. Each model
+divides the same revenue, so do not add the columns. Purchases that only such a
+last touch reaches are left out here, so last-touch totals can be lower than
+**Ad creatives**, which keeps them. Linear credit and platform revenue are
+FLOAT64. Lists show up to 100 values; above that, they show the first 99 and sum
+the rest into one row.
+
+**Ad creatives** covers Online DTC ad spend outside brand campaigns and lists
+the 200 ads with the most spend, each with its most recent campaign name so ads
+that share a name can be told apart. Its totals and ROAS cover every ad and
+**Not matched to a specific ad**, a row pinned under the list: credit for visits
+matched only to a campaign or ad group, and spend the platform reports above the
+ad. The table holds no credit for a visit that matches none of the three. That
+row has no ROAS of its own, because most of the spend behind its credit is on
+the ads listed. Platform revenue is what the ad platform reports with its own
+window, so it is shown beside the models, not compared with them. Its credit
+includes subscription renewals and is dated by the touch, so a touch's credit
+keeps growing while later purchases arrive within the attribution window (120
+days by default); when the dates end inside that window the section says ROAS
+may still grow. Each ad's name opens its current assets on Creatives
+(`view=assets&ad=<ad_id>&back=mta`), whose Back link returns to this report with
+its breakdown. Back is chosen from a fixed list, never a path from the URL.
 
 ## Templates and Explore your data
 
