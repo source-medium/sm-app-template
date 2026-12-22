@@ -44,8 +44,9 @@ const PRIOR: Record<"prior_day" | "prior_week", typeof TODAY> = {
   },
 };
 
-// As in the sample executive summary, orders come from Online DTC and Amazon.
-// Allocate whole orders and dollars once, leaving sessions and ads unfiltered.
+// As in the sample executive summary, orders come from Online DTC and Amazon, and sessions
+// from Online DTC. The sample's ads are all Online DTC's: Live reads no Amazon Ads. Allocate
+// whole orders and dollars once.
 function sampleTotals(channels: string[]) {
   const online = !channels.length || channels.includes("online_dtc");
   const amazon = !channels.length || channels.includes("amazon");
@@ -58,8 +59,13 @@ function sampleTotals(channels: string[]) {
     const repeat = sales(day.repeat_customer_order_count);
     const gross = sales(day.order_gross_revenue);
     const discounts = sales(day.order_discounts);
+    const onlineOnly = (total: number) => (online ? total : 0);
     return {
-      ...day,
+      website_sessions: onlineOnly(day.website_sessions),
+      ad_spend: onlineOnly(day.ad_spend),
+      ad_spend_with_delivery: onlineOnly(day.ad_spend_with_delivery),
+      ad_impressions: onlineOnly(day.ad_impressions),
+      ad_clicks: onlineOnly(day.ad_clicks),
       new_customer_order_count: first,
       repeat_customer_order_count: repeat,
       order_count: first + repeat,

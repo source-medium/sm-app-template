@@ -317,7 +317,8 @@ function AboutLive({ data, all }: { data: Awaited<ReturnType<typeof loadToday>> 
       <p>
         Live rebuilds every hour; numbers older than {staleHours} hours show as delayed. Each change compares with the
         same hours of the comparison day. Sales retain Shopify checkout tax treatment; refunds and edits settle in Core.
-        Sessions and ads are independent of the sales-channel filter.
+        An ad counts toward the sales channel its name gives, Online DTC unless it names another. Every session is
+        Online DTC&apos;s.
       </p>
     </Disclosure>
   );

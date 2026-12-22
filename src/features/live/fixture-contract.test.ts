@@ -63,23 +63,27 @@ it("ticks show the hour alone, and keep the offset only on a day that changes it
   expect(fallBack.every((point) => point.axisLabel === undefined)).toBe(true);
 });
 
-it("filters sample sales and comparison curves by channel without narrowing ad spend or sessions", () => {
+it("filters sample sales, ads, sessions and comparison curves by channel", () => {
   const stores = [SAMPLE_STORES[0]];
   const now = new Date("2026-12-11T19:00:00Z");
-  for (const [channel, gross] of [
-    ["online_dtc", 3150],
-    ["amazon", 1050],
-    ["retail", 0],
+  for (const [channel, gross, spend, sessions] of [
+    ["online_dtc", 3150, 600, 2400],
+    ["amazon", 1050, 0, 0],
+    ["retail", 0, 0, 0],
   ] as const) {
     const today = new Map(sampleLiveToday(stores, now, [channel]).map((row) => [row.metric_name, row]));
     const metric = "order_gross_revenue_after_discounts_summary";
     const sales = today.get(metric);
     expect(sales?.value).toBe(String(gross));
-    expect(today.get("online_dtc_orders_per_website_session_summary")?.value).toBe(
-      channel === "online_dtc" ? "0.013333333" : "0",
+    expect(today.get("total_ad_spend_summary")?.value).toBe(String(spend));
+    expect(today.get("website_sessions_summary")?.value).toBe(String(sessions));
+    // A ratio divides the channel's own figures, so a channel with no spend or sessions has none.
+    expect(today.get("marketing_efficiency_ratio_gross_after_discounts_summary")?.value ?? null).toBe(
+      spend ? "5.25" : null,
     );
-    expect(today.get("total_ad_spend_summary")?.value).toBe("600");
-    expect(today.get("website_sessions_summary")?.value).toBe("2400");
+    expect(today.get("online_dtc_orders_per_website_session_summary")?.value ?? null).toBe(
+      sessions ? "0.013333333" : null,
+    );
     expect(
       sampleLiveHours(stores, now, [channel])
         .filter((row) => row.metric_name === metric)
