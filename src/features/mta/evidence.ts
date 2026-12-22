@@ -8,7 +8,8 @@ export const NEXT_STEP: Record<UncreditedReason, string> = {
     "Check that visits before the purchase are tracked and tied to the same shopper. A renewal has none to record.",
   email_sms_only:
     "Review Email & SMS credit first. These messages alone do not qualify an order for the channel models.",
-  unmatched_tags: "Inspect the visit tags below. If a channel should match, copy the request for SourceMedium support.",
+  unmatched_tags:
+    "Inspect the visit tags below. A UTM tag that should match a channel may need renaming where it is set.",
   excluded_channel:
     "Nothing to fix if the channel is right. The models leave brand search out, so its orders keep only their order source.",
   untagged: "Check the entry link and redirects for missing tags. A direct visit can be legitimate.",

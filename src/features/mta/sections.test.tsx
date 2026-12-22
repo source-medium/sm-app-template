@@ -52,6 +52,21 @@ it("shows marketing channels as the Order journeys page does and keeps other val
   expect(chartData()[0]).toMatchObject({ label: "https://example.com/some_page" });
 });
 
+it("marks marketing channel values, and no other dimension's even when one reads like a platform", () => {
+  const marked = (value: string) => {
+    render(
+      <ModelView dimension={dimension(value)} depth={[]} credit={[credit("meta")]} money={money} currency={null} />,
+    ).unmount();
+    // The credit table is the chart card's table view.
+    const table = render(<>{vi.mocked(ChartCard).mock.calls.at(-1)?.[0].tableView}</>);
+    const found = table.container.querySelector("td img") !== null;
+    table.unmount();
+    return found;
+  };
+  expect(marked("marketing_channel")).toBe(true);
+  expect(marked("campaign")).toBe(false);
+});
+
 it("gives a long value a short axis label and keeps the full value for hover and the table", () => {
   render(<ModelView dimension={dimension("ad")} depth={[]} credit={[credit(LONG_AD)]} money={money} currency={null} />);
   const [point] = chartData();

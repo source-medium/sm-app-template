@@ -29,7 +29,7 @@ import {
   HealthTrend,
   LeftOutRenewals,
 } from "./health-sections";
-import { emptyAction, healthChanges, leftOutRenewals, splitHealth, supportRequest, widerDates } from "./health-summary";
+import { emptyAction, healthChanges, leftOutRenewals, splitHealth, widerDates } from "./health-summary";
 
 export const metadata: Metadata = { title: "Attribution health" };
 
@@ -53,23 +53,9 @@ type Context = {
   selected: string | undefined;
 };
 
-/** The tags behind the tagged reasons and the support request; its own boundary keeps the reasons up if it fails. */
+/** The tags behind the tagged reasons; its own boundary keeps the reasons up if it fails. */
 async function ReasonTagsRegion({ filters, money }: { filters: HealthFilters; money: Money }) {
-  const tags = await getHealthTags(filters);
-  const context = shareableScope(filters);
-  const request = supportRequest(tags, {
-    extra: Object.entries(context.filters)
-      .filter(([k]) => k !== "renewals")
-      .map(([k, v]) => k + " = " + v)
-      .concat(context.omissions)
-      .join(", "),
-    money,
-    store: filters.storeId,
-    from: filters.range.from,
-    to: filters.range.to,
-    renewals: filters.renewals,
-  });
-  return <ReasonTags tags={tags} request={request} money={money} />;
+  return <ReasonTags tags={await getHealthTags(filters)} money={money} />;
 }
 
 /** Every journeys section, each in its own boundary so one failure stays in its section. */

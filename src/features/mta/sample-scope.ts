@@ -21,7 +21,7 @@ export function profile(seed: string, tracked = true) {
     survey,
     referrer: pick(["google.com", "instagram.com", "", "example.org"]),
     landing: pick(["/", "/products/starter", "/collections/all"]),
-    source: pick(["email", "meta", "organic_search", "google_search_brand", "referral"]),
+    source: pick(["email", "meta", "organic_search", "brand_search", "affiliate"]),
     pair,
     campaign,
     none: pair === "(none) / (none)",

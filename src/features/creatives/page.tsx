@@ -714,7 +714,7 @@ function CreativesView({
                   ),
                 },
                 assets: { display: action.href ? "Available" : action.display },
-                channel: { display: adPlatformLabel(c.channel), leading: <PlatformMark platform={c.channel} /> },
+                channel: { display: adPlatformLabel(c.channel), platform: c.channel },
                 format: { display: creativeFormatLabel(c.format) },
                 // An older creative sorts before every dated one.
                 first: {

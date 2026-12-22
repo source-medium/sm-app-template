@@ -7,14 +7,7 @@ import { MAX_ADS, MTA_DIMENSIONS, stillMaturing } from "./rows";
 import { sampleAds, sampleCredit, sampleDays, sampleDepth } from "./sample";
 import { EXAMPLES } from "./evidence";
 import { sampleExamples, sampleComparison, sampleHealth, sampleHealthTags, sampleSpend } from "./health-sample";
-import {
-  emptyAction,
-  leftOutRenewals,
-  splitHealth,
-  supportRequest,
-  uncreditedRows,
-  widerDates,
-} from "./health-summary";
+import { emptyAction, leftOutRenewals, splitHealth, uncreditedRows, widerDates } from "./health-summary";
 import { MAX_TAGS_PER_REASON, SPEND_LEVELS, UNCREDITED_REASONS } from "./health-rows";
 
 const range = { from: "2026-09-01", to: "2026-09-28" };
@@ -175,7 +168,7 @@ it("keeps the total when orders exist but nothing was tracked", () => {
   expect(health.days).toEqual([]);
 });
 
-it("lists the tags behind the tagged reasons, tied to their reasons, and asks only about UTM tags", () => {
+it("lists the tags behind the tagged reasons, tied to their reasons", () => {
   const [total] = sampleHealth(excluded, [null, null]);
   const tags = sampleHealthTags(excluded);
   assert(total);
@@ -186,25 +179,6 @@ it("lists the tags behind the tagged reasons, tied to their reasons, and asks on
     // An order with several tags is listed under each, so a reason's tags add up to at least its orders.
     expect(mine.reduce((sum, tag) => sum + tag.orders, 0n)).toBeGreaterThanOrEqual(total[reason]);
   }
-  const request = supportRequest(tags, { store, from: range.from, to: range.to, renewals: "exclude" });
-  assert(request);
-  expect(request).toContain("Shopify / Web");
-  expect(request).toContain("excluding subscription renewals");
-  expect(request).not.toContain("loopreturns");
-  expect(request).not.toContain("google / cpc");
-  expect(request).not.toContain("partial");
-  expect(supportRequest([], { store, from: range.from, to: range.to, renewals: "exclude" })).toBeNull();
-  // More tags than the list holds: the request says it is partial and how many there are.
-  const [utm] = tags.filter((tag) => tag.reason === "unmatched_tags" && tag.utm_source !== null);
-  assert(utm);
-  const many = Array.from({ length: MAX_TAGS_PER_REASON + 1 }, (_, index) => ({
-    ...utm,
-    utm_source: `source-${index}`,
-    tags: 40n,
-  }));
-  const cut = supportRequest(many, { store, from: range.from, to: range.to, renewals: "exclude" });
-  expect(cut?.split("\n").filter((line) => line.startsWith("- "))).toHaveLength(MAX_TAGS_PER_REASON);
-  expect(cut).toContain("of 40 unmatched tags in all");
 });
 
 it("fills each comparison period that is on, and only those", () => {

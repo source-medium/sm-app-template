@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import { assert, beforeEach, expect, it, vi } from "vitest";
 import { ChartCard } from "@/components/charts/chart-card";
 import { sampleHealth, sampleHealthTags, sampleSpend } from "./health-sample";
-import { healthChanges, splitHealth, supportRequest } from "./health-summary";
+import { healthChanges, splitHealth } from "./health-summary";
 import {
   HealthCoverage,
   HealthHeadline,
@@ -118,23 +118,18 @@ it("separates reasons worth checking from those by design, and accounts for ever
   );
 });
 
-it("shows each tagged reason's tags and a request to copy about unmatched UTM tags", () => {
+it("shows each tagged reason's tags", () => {
   const tags = sampleHealthTags(filters);
-  const request = supportRequest(tags, {
-    store: "sample-store-a",
-    from: range.from,
-    to: range.to,
-    renewals: "exclude",
-  });
-  render(<ReasonTags tags={tags} request={request} money={money} />);
+  render(<ReasonTags tags={tags} money={money} />);
   const unmatched = screen.getByRole("table", { name: "Tags behind Tagged, but no channel rule matches" });
   expect(within(unmatched).getByText("Shopify / Web")).toBeTruthy();
   expect(within(unmatched).getByText("Referrer loopreturns, no UTM")).toBeTruthy();
   expect(screen.getByRole("table", { name: "Tags behind A channel the models never credit" })).toBeTruthy();
-  expect(
-    (screen.getByRole("textbox", { name: "Ask SourceMedium to review these tags" }) as HTMLTextAreaElement).value,
-  ).toBe(request);
-  expect(screen.getByRole("button", { name: "Copy request" })).toBeTruthy();
+  // Only the unmatched tags have something to do: the guide, and when to ask SourceMedium.
+  expect(screen.getByRole("link", { name: "UTM setup guide" })).toHaveAttribute(
+    "href",
+    "https://sourcemedium.com/docs/help-center/core-concepts/attribution/utm-setup",
+  );
 });
 
 it("sorts what attribution can credit by share, linking each row to its breakdown, without the word dimension", () => {
@@ -187,7 +182,13 @@ it("keeps the tracking sources table with a single source, and charts that sourc
   const table = screen.getByRole("table", { name: "Orders by tracking source" });
   // The one source, then the orders with no tracked journey.
   expect(within(table).getAllByRole("row")).toHaveLength(3);
-  expect(within(table).getByText("No tracked journey")).toBeTruthy();
+  const [tracked, untracked] = within(table)
+    .getAllByRole("row")
+    .slice(1)
+    .map((row) => within(row).getAllByRole("cell")[0]);
+  expect(tracked?.querySelector("img")).not.toBeNull();
+  expect(untracked).toHaveTextContent("No tracked journey");
+  expect(untracked?.querySelector(".size-5:empty")).not.toBeNull();
   render(<HealthTrend parts={one} range={range} />);
   expect(chartProps()?.series).toHaveLength(1);
   expect(chartProps()?.data).toHaveLength(28);

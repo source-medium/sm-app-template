@@ -5,7 +5,6 @@ import {
   type DataTableColumn,
   type DataTableRow,
 } from "@/components/patterns/data-table";
-import { PlatformMark } from "@/components/patterns/platform-mark";
 import { KpiCard, kpiPairs, kpiPhonePairs, kpiStrip } from "@/components/patterns/kpi-card";
 import { SectionHeader } from "@/components/patterns/section-header";
 import { Disclosure } from "@/components/ui/disclosure";
@@ -55,6 +54,11 @@ const rollupLabel = (count: bigint) => `All other values (${formatCount(count)})
 /** Marketing channels are warehouse codes, shown as the Order journeys page shows them; other values are names. */
 const valueText = (dimension: Dimension, value: string) =>
   dimension.value === "marketing_channel" ? formatLabel(value) : value;
+/** A dimension value's cell, which names a platform where the values are marketing channels. */
+const dimensionCell = (dimension: Dimension, label: string, value: string | null): DataTableCell => ({
+  ...valueCell(label, value),
+  platform: dimension.value === "marketing_channel" ? value : null,
+});
 const TAG_PREFIX = /^\[[^\]]*\]\s*/;
 /** A platform ID is a long run of digits; a short number in parentheses, such as a year, stays part of the name. */
 const ID_SUFFIX = /\s*\((\d{6,})\)$/;
@@ -124,7 +128,7 @@ export function ModelView({
     return {
       id: row.dimension_value ?? "(all other values)",
       cells: {
-        value: valueCell(valueLabel(row), row.dimension_value),
+        value: dimensionCell(dimension, valueLabel(row), row.dimension_value),
         first_revenue: cell(money(row.first_revenue), amount(row.first_revenue)),
         linear_revenue: cell(money(row.linear_revenue), row.linear_revenue),
         last_revenue: cell(money(row.last_revenue), amount(row.last_revenue)),
@@ -248,7 +252,8 @@ export function DaysView({
     return {
       id: row.first_value ?? "(all other values)",
       cells: {
-        value: valueCell(
+        value: dimensionCell(
+          dimension,
           row.first_value === null ? rollupLabel(row.value_count) : valueText(dimension, row.first_value),
           row.first_value,
         ),
@@ -320,7 +325,7 @@ export function AdsView({
       campaign: { ...cell(row.campaign_name ?? EMPTY_VALUE, row.campaign_name), clamp: true },
       platform: {
         ...cell(row.platform ? adPlatformLabel(row.platform) : "—", row.platform),
-        leading: row.platform ? <PlatformMark platform={row.platform} /> : undefined,
+        platform: row.platform,
       },
       spend: cell(money(row.spend), amount(row.spend)),
       first_revenue: credited(amount(row.first_revenue), amount(row.spend)),

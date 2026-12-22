@@ -25,7 +25,7 @@ export const UNCREDITED_REASONS = [
   { value: "untagged", group: "check", label: "Only untagged visits" },
 ] as const;
 export type UncreditedReason = (typeof UNCREDITED_REASONS)[number]["value"];
-/** The reasons whose touches carry tags worth listing: what the tags table and support request read. */
+/** The reasons whose touches carry tags worth listing: what the tags table reads. */
 export const TAGGED_REASONS = ["unmatched_tags", "excluded_channel"] as const satisfies readonly UncreditedReason[];
 export type TaggedReason = (typeof TAGGED_REASONS)[number];
 

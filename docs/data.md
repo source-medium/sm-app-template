@@ -102,10 +102,12 @@ An ad platform is `rpt_ad_performance_daily.source_system`, such as `meta_ads` o
 `google_ads`. That relation's `sm_channel` is the sales channel an ad is credited
 to (for example `online_dtc` for every platform), so it never identifies the
 platform. Show platform names with `adPlatformLabel()` (`src/lib/ad-platforms.ts`)
-and keep the published value in URLs, SQL and CSV. `facebook_ads` reads as
-`meta_ads` and `tiktok` as `tiktok_ads` (`AD_PLATFORM_ALIASES`), including in old
-links, so a store with both counts each campaign and creative once. Campaign and
-creative IDs are unique only within an ad platform. Never carry a sales channel
+and keep the published value in URLs, SQL and CSV. A platform published under two
+keys reads as one of them (`AD_PLATFORM_ALIASES`): `facebook_ads` as `meta_ads`,
+`tiktok` as `tiktok_ads`, `pinterest_ads` as `pinterest`, and `bing_ads` and
+`microsoft_advertising` as `microsoft_ads`, including in old links, so a store
+with both counts each campaign and creative once. Campaign and creative IDs are
+unique only within an ad platform. Never carry a sales channel
 into an ad platform filter or the reverse.
 
 ## Store scope

@@ -420,9 +420,9 @@ source and medium. Open a live order to read **Why attributed here?**.
   behind** each of the two tagged reasons lists its tags (source / medium, or the
   referrer when the touch had no UTM, spelled as most often recorded) with their
   orders and revenue, the 25 with the most orders and how many there are. An
-  order with several tags is under each. **Ask SourceMedium to review these
-  tags** is a request to copy listing the unmatched UTM tags; referrers are left
-  out, since they are often post-purchase or subscription apps. It sends nothing.
+  order with several tags is under each. Under the unmatched tags, the report
+  links the UTM setup guide and says to ask SourceMedium only when a tag that
+  follows it still matches no rule.
 - **Tracking sources**: orders, revenue and each source's shares with a visit
   before purchase and creditable, then one row for orders with no tracked journey.
 - **Ad spend attribution can see** (its own section, gated on the ad table; order

@@ -1,16 +1,21 @@
+import { PlatformMark } from "@/components/patterns/platform-mark";
+import { hasPlatformMark } from "@/lib/platform-marks";
 import { EvidenceHeading } from "./evidence-heading";
 import { formatCount, formatLabel } from "@/lib/format";
 import { orderAnswers, signalGroup, type Answer, type OrderAttribution } from "./attribution";
 
 /** A channel with the source / medium behind it, or a dash for none. */
-function AnswerValue({ answer }: { answer: Answer | null }) {
+function AnswerValue({ answer, reserve }: { answer: Answer | null; reserve?: boolean }) {
   if (!answer) return <dd>—</dd>;
   const tag = [answer.source, answer.medium].some((value) => value !== null)
     ? `${answer.source ?? "(none)"} / ${answer.medium ?? "(none)"}`
     : null;
   return (
     <dd className="break-words">
-      <span className="font-medium">{formatLabel(answer.channel)}</span>
+      <span className="flex items-center gap-2 font-medium">
+        <PlatformMark platform={answer.channel} reserve={reserve} />
+        {formatLabel(answer.channel)}
+      </span>
       {tag && <span className="block text-xs text-muted-foreground">{tag}</span>}
     </dd>
   );
@@ -22,6 +27,8 @@ function AnswerValue({ answer }: { answer: Answer | null }) {
  */
 function OrderAnswers({ data }: { data: OrderAttribution }) {
   const { source, journey } = orderAnswers(data);
+  // The first and last touch are stacked, so their names line up like a column's.
+  const reserve = !journey.empty && hasPlatformMark([journey.first?.channel, journey.last?.channel]);
   return (
     <div className="grid gap-3 sm:grid-cols-2" data-testid="order-answers">
       <section aria-labelledby="order-source-heading" className="space-y-2 rounded-md border p-3">
@@ -50,9 +57,9 @@ function OrderAnswers({ data }: { data: OrderAttribution }) {
         ) : (
           <dl className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-x-3 gap-y-2">
             <dt className="text-muted-foreground">First creditable touch</dt>
-            <AnswerValue answer={journey.first} />
+            <AnswerValue answer={journey.first} reserve={reserve} />
             <dt className="text-muted-foreground">Last creditable touch</dt>
-            <AnswerValue answer={journey.last} />
+            <AnswerValue answer={journey.last} reserve={reserve} />
           </dl>
         )}
       </section>
@@ -87,19 +94,29 @@ export function AttributionView({ data }: { data: OrderAttribution }) {
           <li key={index} className="space-y-2 rounded-md border p-3">
             <p className="font-medium">{signalGroup(row)}</p>
             <dl className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-x-3 gap-y-2">
-              {[
-                ["Evidence source", row.evidence_source],
+              {(
                 [
-                  "Rank",
-                  row.sm_utm_final_source_priority === null
-                    ? "Not ranked"
-                    : formatCount(row.sm_utm_final_source_priority),
-                ],
-                ["Marketing channel", row.sm_marketing_channel],
-                ["Canonical source", row.sm_utm_source],
-                ["Canonical medium", row.sm_utm_medium],
-                ["Inference method", row.sm_attribution_inference_method],
-              ].map(([label, value]) => (
+                  ["Evidence source", row.evidence_source],
+                  [
+                    "Rank",
+                    row.sm_utm_final_source_priority === null
+                      ? "Not ranked"
+                      : formatCount(row.sm_utm_final_source_priority),
+                  ],
+                  [
+                    "Marketing channel",
+                    row.sm_marketing_channel && (
+                      <span className="flex items-center gap-2">
+                        <PlatformMark platform={row.sm_marketing_channel} />
+                        {formatLabel(row.sm_marketing_channel)}
+                      </span>
+                    ),
+                  ],
+                  ["Canonical source", row.sm_utm_source],
+                  ["Canonical medium", row.sm_utm_medium],
+                  ["Inference method", row.sm_attribution_inference_method],
+                ] satisfies [string, React.ReactNode][]
+              ).map(([label, value]) => (
                 <div className="contents" key={label}>
                   <dt className="text-muted-foreground">{label}</dt>
                   <dd className="break-words">{value ?? "Unavailable / not applicable"}</dd>

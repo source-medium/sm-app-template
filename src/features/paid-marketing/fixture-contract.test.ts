@@ -79,7 +79,7 @@ describe("paid marketing fixture contract", () => {
   it("decodes through the live row schemas and covers every ad platform and date", async () => {
     const data = await samplePaidMarketing(FILTERS);
     const platforms = new Set(data.channelDays.map((day) => day.channel));
-    expect(platforms).toEqual(new Set(["meta_ads", "google_ads", "tiktok_ads", "pinterest_ads"]));
+    expect(platforms).toEqual(new Set(["meta_ads", "google_ads", "tiktok_ads", "pinterest"]));
     expect(data.channelDays).toHaveLength(platforms.size * 14);
   });
 
@@ -95,7 +95,7 @@ describe("paid marketing fixture contract", () => {
     expect(breakdown.rows.map((row) => row.dimension_key).sort()).toEqual([
       "google_ads",
       "meta_ads",
-      "pinterest_ads",
+      "pinterest",
       "tiktok_ads",
     ]);
     const campaigns = await sampleSpendBreakdown(FILTERS, "campaign", [null, null]);

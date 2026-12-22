@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePresentationParams, writePresentationUrl } from "@/hooks/use-presentation-params";
 import { DataTable } from "@/components/patterns/data-table";
+import { alignedPlatformMarks, PlatformMark } from "@/components/patterns/platform-mark";
 import { SectionHeader } from "@/components/patterns/section-header";
 import { Disclosure } from "@/components/ui/disclosure";
 import type { JourneyView } from "./journey-view";
@@ -148,10 +149,14 @@ export function JourneyBoard({ views, params: applied }: { views: JourneyView[];
                     channel: {
                       display: label,
                       ...localLink(link({ focus: channel })),
-                      leading:
-                        channel === focus ? (
-                          <span className="size-2 shrink-0 rounded-full bg-primary" aria-hidden />
-                        ) : undefined,
+                      // Every row keeps the focus dot's space, so selecting one does not move its name.
+                      leading: (
+                        <span
+                          className={`size-2 shrink-0 rounded-full ${channel === focus ? "bg-primary" : ""}`}
+                          aria-hidden
+                        />
+                      ),
+                      platform: channel,
                     },
                     ...cells,
                   },
@@ -162,12 +167,16 @@ export function JourneyBoard({ views, params: applied }: { views: JourneyView[];
               className="min-w-0 space-y-4 rounded-xl border bg-card p-5 text-sm"
               aria-label="Selected channel paths"
             >
-              <h3 className="text-lg font-semibold">{selected.label}</h3>
+              <h3 className="flex items-center gap-2 text-lg font-semibold">
+                <PlatformMark platform={selected.channel} />
+                {selected.label}
+              </h3>
               <p>
                 {selected.unchanged} started and ended here.
                 {selected.middleOnly && ` ${selected.middleOnly} involved this channel only in the middle.`}
               </p>
               {selected.flows.map(({ key, total, destinations }) => {
+                const destinationMark = alignedPlatformMarks(destinations.map((d) => d.name));
                 return (
                   <div key={key}>
                     <h4 className="mb-2 font-medium">
@@ -176,7 +185,10 @@ export function JourneyBoard({ views, params: applied }: { views: JourneyView[];
                     {destinations.map(({ name, label, orders, width }) => (
                       <div key={name} className="mb-2">
                         <div className="flex justify-between gap-2">
-                          <span>{label}</span>
+                          <span className="flex items-center gap-2">
+                            {destinationMark(name)}
+                            {label}
+                          </span>
                           <span className="tabular-nums">{orders}</span>
                         </div>
                         {width !== null && (

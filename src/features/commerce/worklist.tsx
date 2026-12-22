@@ -120,7 +120,7 @@ const oneDecimalColumns = new Set([
   REPLIED_WITHIN,
   SHIPPED_WITHIN,
 ]);
-const categoryColumns = new Set(["Billing type", "Billing status", "Channel", "Status", "Priority"]);
+const categoryColumns = new Set(["Billing type", "Billing status", "Channel", "Help desk", "Status", "Priority"]);
 // Quantities a source may not report: blank rather than unknown.
 const reportedColumns = new Set(["On hand", "Committed", "Incoming"]);
 // One value for the whole section, shown once above the table rather than in every row.
@@ -205,6 +205,9 @@ export function worklistSummary(section: CommerceModule) {
   return sentences(section)[0] ?? "";
 }
 
+/** Columns whose values name a platform. */
+const platformColumns = new Set(["Primary marketing channel", "Help desk"]);
+
 export function CommerceWorklist({
   section,
   rows,
@@ -273,8 +276,7 @@ export function CommerceWorklist({
         display = header.toLowerCase().includes("month") ? formatMonth(raw) : formatDate(raw);
       } else if (header.endsWith("(UTC)")) {
         display = formatUtcObservation(raw);
-      } else if (categoryColumns.has(header) || (section === "attribution" && i === 0 && raw.includes("_")))
-        display = formatLabel(raw);
+      } else if (categoryColumns.has(header) || (section === "attribution" && i === 0)) display = formatLabel(raw);
       if (reportedColumns.has(header) && raw === "Unknown") display = EMPTY_VALUE;
       if ((header === "Team" || header === "Assignee") && section === "customer-service" && raw === "Unknown")
         display = "Unassigned";
@@ -290,6 +292,7 @@ export function CommerceWorklist({
         tone: header === "Available units" && value !== null && value <= 0n ? "bad" : undefined,
         href,
         external: href !== undefined && link?.opens === header,
+        platform: platformColumns.has(header) ? raw : undefined,
       };
     });
     if (section === "attribution") {

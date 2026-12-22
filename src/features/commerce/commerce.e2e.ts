@@ -164,9 +164,9 @@ test("purchase cohorts and endpoint selection survive a shared link", async ({ p
   await expect(page).not.toHaveURL(/focus=/);
   await expect(journey.getByRole("link", { name: "Repeat recurring" })).toHaveAttribute("aria-current", "true");
   const assignments = journey.locator("#assignment-detail");
-  await assignments.getByRole("link", { name: "Paid social", exact: true }).first().click();
-  await expect(assignments.getByRole("heading", { name: "Paths for Paid social" })).toBeVisible();
-  await expect(page).toHaveURL(/primary=paid_social/);
+  await assignments.getByRole("link", { name: "Meta", exact: true }).first().click();
+  await expect(assignments.getByRole("heading", { name: "Paths for Meta" })).toBeVisible();
+  await expect(page).toHaveURL(/primary=meta/);
   expect(reads).toEqual([]);
   // The orders whose first and last channels differ are one selectable group, without a new query.
   await journey.getByRole("link", { name: /^Trace the [\d,]+ orders whose first and last channels differ$/ }).click();
