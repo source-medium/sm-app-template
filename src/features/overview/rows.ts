@@ -3,12 +3,10 @@
  * the sample produce rows in BigQuery's wire format and decode through this
  * schema, so the sample cannot drift from the live shape.
  */
-import { decimalToNumber, ratio } from "@/lib/data/decimal";
 import { z } from "zod";
 import { bq } from "@/lib/data/decode";
 import { VALID_SALES_CHANNELS } from "@/lib/sales-channels";
-import { overlayDates, overlayTotal, type Overlay } from "@/lib/data/workspace-metrics";
-import type { OverviewData, OverviewMeasures, OverviewDay, OverviewField } from "./queries";
+import type { OverviewData, OverviewField } from "./queries";
 
 export const OVERVIEW_RELATION = "rpt_executive_summary_daily";
 export const OverviewChannelRow = z.object({ channel: bq.string() });
@@ -114,40 +112,4 @@ export function ratioInputs(key: string, standard: readonly OverviewField[] = []
   const inputs = RATIO_INPUTS[key] ?? [];
   if ((key === "mer" && standard.includes("mer")) || inputs.some((field) => standard.includes(field))) return [];
   return inputs;
-}
-
-/**
- * Overview with the workspace's values in place of its own for every number
- * the workspace replaces, at each date, period and the whole range. Ratios
- * computed from these rows follow. A workspace value may be a ratio or a
- * distinct count, so each period and the total come from its own rows.
- */
-export function applyOverviewWorkspace(data: OverviewData, overlay: Overlay<OverviewField>): OverviewData {
-  const blank: OverviewMeasures = { netRevenue: null, sessions: null, adSpend: null, orders: null };
-  const { status, replaced, latest, standard } = overlay;
-  const standardMer = !replaced.includes("mer") && ratioInputs("mer", standard).length === 0;
-  const standardAverage = ratioInputs("average", standard).length === 0;
-  const merge = (row: OverviewMeasures | null | undefined, values: Partial<Record<OverviewField, unknown>>) => {
-    const base = row ?? blank;
-    const merged = { ...base, ...values } as OverviewMeasures;
-    // A 422 applies to the whole ratio. Its individually valid inputs still
-    // display their own workspace numbers on their own cards.
-    if (standardMer) merged.mer = ratio(decimalToNumber(base.netRevenue), decimalToNumber(base.adSpend));
-    if (standardAverage) merged.average = ratio(decimalToNumber(base.netRevenue), base.orders);
-    return merged;
-  };
-  const join = (rows: OverviewDay[], buckets: Overlay<OverviewField>["days"]) =>
-    overlayDates(overlay, new Map(rows.map((row) => [row.date, row])), buckets, (row, date, values) => ({
-      ...merge(row, values),
-      date,
-    }));
-  return {
-    ...data,
-    workspace: { status, replaced, latest, standard },
-    days: join(data.days, overlay.days),
-    summaries: join(data.summaries, overlay.periods),
-    totals: merge(data.totals, overlayTotal(overlay, !!data.totals)),
-    // The channel split reconciles standard net revenue; the workspace's has no channel breakdown.
-    ...(replaced.includes("netRevenue") ? { contributions: null } : {}),
-  };
 }
