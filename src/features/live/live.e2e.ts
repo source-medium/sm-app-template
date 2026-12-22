@@ -25,11 +25,11 @@ test("Live leads with today's sales over the pacing chart, then cards whose spar
   await expect(lead.getByRole("button", { name: "Measure: New customer orders" })).toBeVisible();
   await expect(page).toHaveURL(/live_metric=new_customer_order_count_summary#live-pacing$/);
   expect(await page.evaluate(() => "liveMark" in window)).toBe(true);
-  await page.goto(
-    "/live?store=sample-store-a&live_channel=amazon&live_metric=order_gross_revenue_after_discounts_summary",
-  );
+  await page.goto("/live?store=sample-store-a&live_channel=amazon");
   await expect(page.getByText("Live doesn't include this channel's numbers.").first()).toBeVisible();
-  await page.goto("/live?store=sample-store-a&live_channel=online_dtc");
+  await page.goto(
+    "/live?store=sample-store-a&live_channel=online_dtc&live_metric=order_gross_revenue_after_discounts_summary",
+  );
   await expect(lead.getByText("$4,200.00", { exact: true })).toBeVisible();
   await page.goto("/live?scope=all&store=sample-store-a");
   await expect(page.getByText(/Sample Store B ·/).first()).toBeVisible();
