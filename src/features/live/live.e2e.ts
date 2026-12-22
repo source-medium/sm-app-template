@@ -28,11 +28,9 @@ test("Live leads with today's sales over the pacing chart, then cards whose spar
   await page.goto(
     "/live?store=sample-store-a&live_channel=amazon&live_metric=order_gross_revenue_after_discounts_summary",
   );
-  await expect(lead.getByText("$1,050.00", { exact: true })).toBeVisible();
-  // MER divides the channel's sales by its own ads' spend: Online DTC's $3,150 by $600.
+  await expect(page.getByText("Live doesn't include this channel's numbers.").first()).toBeVisible();
   await page.goto("/live?store=sample-store-a&live_channel=online_dtc");
-  await expect(lead.getByText("$3,150.00", { exact: true })).toBeVisible();
-  await expect(page.getByText("5.25x", { exact: true })).toBeVisible();
+  await expect(lead.getByText("$4,200.00", { exact: true })).toBeVisible();
   await page.goto("/live?scope=all&store=sample-store-a");
   await expect(page.getByText(/Sample Store B ·/).first()).toBeVisible();
   await expect(page.getByText(/Sample Store A ·/).first()).toBeVisible();

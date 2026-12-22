@@ -25,6 +25,16 @@ it("says what to expect for reasons that resolve on their own", () => {
   );
 });
 
+it("says where to find the numbers of a channel Live has no source for", () => {
+  const amazon = { state: "unavailable", reason: "channel_outside_live" };
+  expect(liveStatusLine("orders", amazon)).toBe(
+    "Unavailable · Live doesn't include this channel's numbers. See them in a completed period.",
+  );
+  expect(livePacingEmptyMessage("Store A", amazon)).toBe(
+    "Live pacing for Store A: Unavailable · Live doesn't include this channel's numbers. See them in a completed period.",
+  );
+});
+
 it("names any other reason, and a ready family by its state alone", () => {
   expect(liveStatusLine("ads", { state: "degraded", reason: "account_timezone_unaligned" })).toBe(
     "Degraded · Account timezone unaligned",
