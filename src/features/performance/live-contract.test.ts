@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
-import { goLive, rowsResponse } from "../../../tests/helpers/live";
+import { parseCsv } from "../../../scripts/lib/reconciliation";
+import { goLive, rowsResponse, withStores } from "../../../tests/helpers/live";
 import { AD_PLATFORM_SQL } from "@/lib/data/channel-sql";
 import { BUSINESS_FIELDS, PLATFORM_FIELDS } from "./rows";
 import type { PerformanceFilters } from "./queries";
@@ -24,7 +25,7 @@ const platformFields = [
   { name: "platform", type: "STRING" },
   ...Object.keys(PLATFORM_FIELDS).map((name) => ({
     name,
-    type: ["clicks", "impressions"].includes(name) ? "INTEGER" : name === "spend" ? "NUMERIC" : "FLOAT",
+    type: ["clicks", "impressions"].includes(name) ? "INTEGER" : name.endsWith("spend") ? "NUMERIC" : "FLOAT",
   })),
 ];
 const filters: PerformanceFilters = {
@@ -87,7 +88,12 @@ it.each(["business", "platforms"] as const)(
       parameterType: { type: "STRING" },
       parameterValue: { value: filters.storeId },
     });
-    if (kind === "platforms") expect(body.query).toContain(`${AD_PLATFORM_SQL} AS platform`);
+    if (kind === "platforms") {
+      expect(body.query).toContain(`${AD_PLATFORM_SQL} AS platform`);
+      expect(body.query).toContain(
+        "IF(ad_impressions IS NOT NULL OR ad_clicks IS NOT NULL, ad_spend, NULL) AS delivered_spend",
+      );
+    }
   },
 );
 it.each(
@@ -158,4 +164,35 @@ it("queries a store/date-scoped roster from both sources without the active chan
   const body = fake.calls.find((call) => call.kind === "submit")?.body as { query: string };
   expect(body.query.match(/sm_store_id = @store_id/g)).toHaveLength(2);
   expect(body.query).not.toContain("@channel");
+});
+it.each([
+  { view: "business", ratios: { mer: "5", net_revenue_per_order: "50", repeat_revenue_per_order: "" } },
+  // 20 of the 24 spent came with impressions or clicks, and 4 of the 6 conversions.
+  { view: "platforms", ratios: { cpc: "2", cpm: "20", platform_cvr_fraction: "0.4", platform_cpo: "4" } },
+])("exports the $view ratios the page shows beside their measures", async ({ view, ratios }) => {
+  await goLive({
+    submit: withStores(
+      () =>
+        rowsResponse(view === "business" ? businessFields : platformFields, [
+          {
+            period_date: null,
+            is_total: "true",
+            combined: "true",
+            revenue: "120",
+            spend: "24",
+            orders: "2.4",
+            delivered_spend: "20",
+            impressions: "1000",
+            clicks: "10",
+            conversions: "6",
+            delivered_conversions: "4",
+          },
+        ]),
+      ["store-1"],
+    ),
+  });
+  const { GET } = await import("./download");
+  const query = `store=store-1&from=2026-09-01&to=2026-09-02&view=${view}&grain=day`;
+  const [row] = parseCsv(await (await GET(new Request(`https://example.test/performance/export?${query}`))).text());
+  expect(row).toMatchObject({ row_type: "total", spend: "24", ...ratios });
 });

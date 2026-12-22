@@ -2,6 +2,7 @@ import { datesInRange } from "@/lib/filters";
 import { periodStart } from "@/lib/time-grain";
 import { z } from "zod";
 import { appConfig } from "@/app.config";
+import { deliveredOnly } from "@/lib/data/channel-sql";
 import { bq } from "@/lib/data/decode";
 
 export const BUSINESS_RELATION = "rpt_executive_summary_daily";
@@ -27,6 +28,8 @@ export const PLATFORM_FIELDS = {
   clicks: "ad_clicks",
   conversions: "ad_platform_reported_conversions",
   revenue: "ad_platform_reported_revenue",
+  delivered_spend: deliveredOnly("ad_spend"),
+  delivered_conversions: deliveredOnly("ad_platform_reported_conversions"),
 } as const;
 const period = { period_date: bq.date().nullable(), is_total: bq.bool() };
 export const BusinessRow = z.object({
@@ -53,6 +56,8 @@ export const PlatformRow = z.object({
   clicks: bq.int64().nullable(),
   conversions: bq.float64().nullable(),
   revenue: bq.float64().nullable(),
+  delivered_spend: bq.numeric().nullable(),
+  delivered_conversions: bq.float64().nullable(),
 });
 export type BusinessRecord = z.output<typeof BusinessRow>;
 export type PlatformRecord = z.output<typeof PlatformRow>;

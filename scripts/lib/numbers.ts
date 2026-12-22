@@ -15,10 +15,11 @@ export type NumbersRequest = {
 };
 export type ShownNumber = Window & {
   output: string;
-  metric: string;
   where: Record<string, string>;
   value: string | null;
-};
+} & ({ metric: string } | { ratio: Pair });
+/** Two catalog metrics divided, for a ratio the catalog does not publish itself. */
+type Pair = readonly [string, string];
 export type Report = {
   page: string;
   /** Prefix of each output's name; a page can export more than one table. */
@@ -27,8 +28,8 @@ export type Report = {
   query: Record<string, string>;
   /** The report also owes a row for each day of the window. */
   daily: boolean;
-  /** Each exported column and the catalog metric it claims to be, or null when it claims none. */
-  claims: Record<string, string | null>;
+  /** Each exported column and the catalog metric it claims to be, or two divided, or null when it claims none. */
+  claims: Record<string, string | Pair | null>;
 };
 
 /** The metric a report's own definition panel binds a measure to. */
@@ -72,6 +73,14 @@ export const REPORTS: readonly Report[] = [
       first_orders: "new_customer_order_count_summary",
       repeat_orders: "repeat_customer_order_count_summary",
       sessions: "website_sessions_summary",
+      net_revenue_per_order: ["order_net_revenue_summary", "order_count_summary"],
+      mer: "marketing_efficiency_ratio_summary",
+      spend_per_order: ["total_ad_spend_summary", "order_count_summary"],
+      spend_per_session: ["total_ad_spend_summary", "website_sessions_summary"],
+      spend_fraction_of_net_revenue: ["total_ad_spend_summary", "order_net_revenue_summary"],
+      first_revenue_per_order: null,
+      repeat_revenue_per_order: null,
+      repeat_fraction_of_net_revenue: null,
     },
   },
   {
@@ -86,6 +95,15 @@ export const REPORTS: readonly Report[] = [
       clicks: "total_ad_clicks",
       conversions: "platform_reported_conversions",
       revenue: "platform_reported_revenue",
+      delivered_spend: null,
+      delivered_conversions: null,
+      ctr_fraction: "click_through_rate",
+      cpm: "cost_per_thousand_impressions",
+      cpc: "cost_per_click",
+      platform_cvr_fraction: "conversion_rate",
+      platform_roas: "platform_return_on_ad_spend",
+      platform_revenue_per_conversion: "platform_revenue_per_conversion",
+      platform_cpo: "platform_cost_per_conversion",
     },
   },
   {
@@ -130,14 +148,14 @@ export function numbersFrom(
   const where: Record<string, string> = channel === null ? {} : { sm_channel: channel };
   const absent = owed.filter((due) => !shown.some((item) => item.from === due.from && item.to === due.to));
   return [...shown, ...absent].flatMap(({ from, to, row }: (typeof shown)[number]) =>
-    Object.entries(report.claims).flatMap(([column, metric]) => {
+    Object.entries(report.claims).flatMap(([column, claim]) => {
       const value = row ? row[column] : "";
       if (value === undefined) throw new Error(`${report.name}: the export has no ${column} column`);
-      if (metric === null) return [];
+      if (claim === null) return [];
       return [
         {
           output: `${report.name}.${column}`,
-          metric,
+          ...(typeof claim === "string" ? { metric: claim } : { ratio: claim }),
           from,
           to,
           where,
@@ -156,7 +174,7 @@ export function skipped(pages: readonly string[]): { output: string; reason: str
       .map((page) => ({ output: page, reason: "the page has no export of period totals to read" })),
     ...REPORTS.flatMap((report) =>
       Object.entries(report.claims)
-        .filter(([, metric]) => metric === null)
+        .filter(([, claim]) => claim === null)
         .map(([column]) => ({ output: `${report.name}.${column}`, reason: "names no catalog metric" })),
     ),
     { output: "geography.locations", reason: "rows split by location are not compared yet" },

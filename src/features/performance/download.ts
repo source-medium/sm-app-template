@@ -3,10 +3,32 @@ import { requireViewer } from "@/lib/auth/require-viewer";
 import { csvExport, csvResponse, scopeColumns } from "@/lib/csv.server";
 import { periodRange } from "@/lib/time-grain";
 import { getBusiness, getPlatforms } from "./queries";
+import { businessRatios, platformRatios } from "./measures";
 import { BUSINESS_FIELDS, PLATFORM_FIELDS, scopePlatformRecords } from "./rows";
 import { performanceOptions } from "./filters";
 
-/** Exact source measures and full-selection totals, scoped identically to the report. */
+/** The report's ratios by the names a file gives them, which has no column heads to explain a short one. */
+const BUSINESS_RATIOS = {
+  average: "net_revenue_per_order",
+  mer: "mer",
+  cpo: "spend_per_order",
+  cps: "spend_per_session",
+  spend_share: "spend_fraction_of_net_revenue",
+  first_average: "first_revenue_per_order",
+  repeat_average: "repeat_revenue_per_order",
+  repeat_share: "repeat_fraction_of_net_revenue",
+} satisfies Record<keyof ReturnType<typeof businessRatios>, string>;
+const PLATFORM_RATIOS = {
+  ctr: "ctr_fraction",
+  cpm: "cpm",
+  cpc: "cpc",
+  cvr: "platform_cvr_fraction",
+  roas: "platform_roas",
+  average: "platform_revenue_per_conversion",
+  cpo: "platform_cpo",
+} satisfies Record<keyof ReturnType<typeof platformRatios>, string>;
+
+/** Exact source measures, the report's own ratios of them and full-selection totals, scoped identically to the report. */
 export async function GET(request: Request): Promise<Response> {
   await requireViewer();
   return csvExport(
@@ -16,8 +38,15 @@ export async function GET(request: Request): Promise<Response> {
       const { view, grain, channel, platform } = performanceOptions(params);
       const filters = { storeId, range, grain, channel };
       const rows =
-        view === "business" ? await getBusiness(filters) : scopePlatformRecords(await getPlatforms(filters), platform);
-      const fields = Object.keys(view === "business" ? BUSINESS_FIELDS : PLATFORM_FIELDS);
+        view === "business"
+          ? (await getBusiness(filters)).map((row) => ({ ...row, ...businessRatios(row) }))
+          : scopePlatformRecords(await getPlatforms(filters), platform).map((row) => ({
+              ...row,
+              ...platformRatios(row),
+            }));
+      const [measures, ratios] =
+        view === "business" ? [BUSINESS_FIELDS, BUSINESS_RATIOS] : [PLATFORM_FIELDS, PLATFORM_RATIOS];
+      const fields = [...Object.keys(measures).map((field) => [field, field] as const), ...Object.entries(ratios)];
       return csvResponse(
         `${mode}-performance-${view}-${grain}-${range.from}-${range.to}.csv`,
         [
@@ -34,8 +63,8 @@ export async function GET(request: Request): Promise<Response> {
             header: "period_to",
             value: (row) => (row.period_date ? periodRange(row.period_date, grain, range).to : range.to),
           },
-          ...fields.map((field) => ({
-            header: field,
+          ...fields.map(([field, header]) => ({
+            header,
             numeric: true,
             value: (row: (typeof rows)[number]) => {
               const value = row[field as keyof typeof row];

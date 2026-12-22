@@ -10,6 +10,7 @@
     "performance.business.discounts": "order_discounts_summary",
     "performance.business.first_orders": "new_customer_order_count_summary",
     "performance.business.gross": "order_gross_revenue_summary",
+    "performance.business.mer": "marketing_efficiency_ratio_summary",
     "performance.business.orders": "order_count_summary",
     "performance.business.refunds": "order_refunds_summary",
     "performance.business.repeat_orders": "repeat_customer_order_count_summary",
@@ -18,9 +19,21 @@
     "performance.business.spend": "total_ad_spend_summary",
     "performance.platforms.clicks": "total_ad_clicks",
     "performance.platforms.conversions": "platform_reported_conversions",
+    "performance.platforms.cpc": "cost_per_click",
+    "performance.platforms.cpm": "cost_per_thousand_impressions",
+    "performance.platforms.ctr_fraction": "click_through_rate",
     "performance.platforms.impressions": "total_ad_impressions",
+    "performance.platforms.platform_cpo": "platform_cost_per_conversion",
+    "performance.platforms.platform_cvr_fraction": "conversion_rate",
+    "performance.platforms.platform_revenue_per_conversion": "platform_revenue_per_conversion",
+    "performance.platforms.platform_roas": "platform_return_on_ad_spend",
     "performance.platforms.revenue": "platform_reported_revenue",
     "performance.platforms.spend": "total_ad_spend"
   },
-  "unproven": {}
+  "unproven": {
+    "performance.business.net_revenue_per_order": "order_net_revenue_summary / order_count_summary",
+    "performance.business.spend_fraction_of_net_revenue": "total_ad_spend_summary / order_net_revenue_summary",
+    "performance.business.spend_per_order": "total_ad_spend_summary / order_count_summary",
+    "performance.business.spend_per_session": "total_ad_spend_summary / website_sessions_summary"
+  }
 }
