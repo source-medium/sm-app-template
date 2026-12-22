@@ -56,7 +56,11 @@ async function main(): Promise<void> {
       },
       healthUrl: `${origin}/healthz`,
     },
-  );
+  ).catch((error: Error) => {
+    throw new Error(
+      `${error.message} If pnpm dev is open in this checkout, stop it first: Next.js runs one at a time.`,
+    );
+  });
   // The server has its own process group, so ending this script would leave it running.
   for (const signal of ["SIGINT", "SIGTERM"] as const)
     process.once(signal, () => {

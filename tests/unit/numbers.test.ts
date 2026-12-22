@@ -54,4 +54,5 @@ it("asks for all channels explicitly and names what it leaves out", () => {
   const left = skipped(["/overview", "/orders"]);
   expect(left).toContainEqual({ output: "/orders", reason: "the page has no export of period totals to read" });
   expect(left.map((item) => item.output)).not.toContain("/overview");
+  expect(left.map((item) => item.output)).toContain("geography.locations");
 });

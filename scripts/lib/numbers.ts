@@ -159,5 +159,6 @@ export function skipped(pages: readonly string[]): { output: string; reason: str
         .filter(([, metric]) => metric === null)
         .map(([column]) => ({ output: `${report.name}.${column}`, reason: "names no catalog metric" })),
     ),
+    { output: "geography.locations", reason: "rows split by location are not compared yet" },
   ];
 }
