@@ -51,8 +51,10 @@ so they never run by default or in CI.
 `pnpm --silent numbers` prints the numbers the exports show, with the catalog metric
 each one claims, for SourceMedium's release check to compare with the warehouse's
 published definitions. It judges nothing itself. A new exported measure goes in
-`scripts/lib/numbers.ts`. The output holds real figures: never commit it or paste
-it in an issue or pull request.
+`scripts/lib/numbers.ts`. `scripts/numbers.json` records which metric each one is;
+the release check fails when they differ, and writes the file when the change is
+meant. The output holds real figures: never commit it or paste it in an issue or
+pull request.
 
 `pnpm check:deploy` runs the complete offline release gate without deploying.
 Both deployment commands run it before uploading, so Cloudflare Builds owns
