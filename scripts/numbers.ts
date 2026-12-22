@@ -13,7 +13,15 @@ import { readFileSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { join } from "node:path";
 import { appConfig } from "../app.config";
-import { exportPath, numbersFrom, REPORTS, skipped, type NumbersRequest, type ShownNumber } from "./lib/numbers";
+import {
+  exportPath,
+  numbersFrom,
+  REPORTS,
+  skipped,
+  type NumbersRequest,
+  type ShownList,
+  type ShownNumber,
+} from "./lib/numbers";
 import { sampleEnvironment } from "./lib/sample-env";
 import { startServer } from "./lib/test-server";
 
@@ -34,7 +42,9 @@ async function main(): Promise<void> {
   const { version, store, warehouse, windows, channels } = JSON.parse(readFileSync(0, "utf8")) as NumbersRequest;
   if (version !== 1) throw new Error("Unknown request version");
   const jobs = REPORTS.flatMap((report) =>
-    windows.flatMap((window) => channels.map((channel) => ({ report, window, channel }))),
+    windows.flatMap((window) =>
+      (report.allChannels ? [null] : channels).map((channel) => ({ report, window, channel })),
+    ),
   );
   const port = await freePort();
   const origin = `http://127.0.0.1:${port}`;
@@ -69,6 +79,7 @@ async function main(): Promise<void> {
   const server = await starting;
   try {
     const numbers: ShownNumber[] = [];
+    const lists: ShownList[] = [];
     // One span for the whole run, so the check reads two snapshots rather than two an export.
     const read_from = new Date().toISOString();
     await Promise.all(
@@ -80,7 +91,9 @@ async function main(): Promise<void> {
           });
           const body = await response.text();
           if (!response.ok) throw new Error(`${report.name} answered ${response.status}: ${body.slice(0, 300)}`);
-          numbers.push(...numbersFrom(report, body, store, window, channel));
+          const shown = numbersFrom(report, body, store, window, channel);
+          numbers.push(...shown.numbers);
+          lists.push(...shown.lists);
         }
       }),
     );
@@ -89,6 +102,7 @@ async function main(): Promise<void> {
       JSON.stringify({
         version: 1,
         numbers: numbers.map((number) => ({ ...number, read_from, read_to })),
+        lists: lists.map((list) => ({ ...list, read_from, read_to })),
         skipped: skipped(appConfig.nav.map((item) => item.href)),
       }),
     );

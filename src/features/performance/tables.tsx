@@ -293,9 +293,10 @@ export function PlatformTables({
           Platform attribution can overlap. Combined revenue and conversions sum platform claims, not deduplicated store
           sales or orders. Platform comparison totals cover the full selected dates and sales channels. CVR is platform
           conversions / clicks. CPO is spend / platform conversions. CTR is clicks / impressions. CPM is spend per
-          thousand impressions. CPC is spend / clicks. ROAS is platform revenue / spend. Ratios use period sums and stay
-          blank for missing or zero denominators. Weeks start Monday. Clicks use ad_clicks; reference dashboards may use
-          a different click field or attribution window.
+          thousand impressions. CPC is spend / clicks. ROAS is platform revenue / spend. CPM, CPC and CVR leave out
+          spend and conversions reported without impressions or clicks. Ratios use period sums and stay blank for
+          missing or zero denominators. Weeks start Monday. Clicks use ad_clicks; reference dashboards may use a
+          different click field or attribution window.
         </p>
       </Disclosure>
     </div>

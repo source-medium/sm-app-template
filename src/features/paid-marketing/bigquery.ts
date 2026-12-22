@@ -6,7 +6,7 @@
 import "server-only";
 import { requireViewer } from "@/lib/auth/require-viewer";
 import { adNamePredicate } from "@/lib/data/ad-name-sql";
-import { AD_PLATFORM_SQL } from "@/lib/data/channel-sql";
+import { AD_PLATFORM_SQL, deliveredOnly } from "@/lib/data/channel-sql";
 import { decodeRows } from "@/lib/data/decode";
 import type { SpendBreakdown } from "./queries";
 import type { BreakdownDimension } from "./filters";
@@ -164,7 +164,8 @@ export async function queryPaidCampaigns(filters: PaidMarketingFilters): Promise
           ad_campaign_id AS campaign_id,
           MAX(ad_campaign_name) AS campaign_name,
           ${AD_PLATFORM_SQL} AS channel,
-          ${AD_MEASURES_SQL}
+          ${AD_MEASURES_SQL},
+          SUM(${deliveredOnly("ad_spend")}) AS delivered_spend
         FROM ${table}
         WHERE sm_store_id = @store_id
           AND date BETWEEN @start_date AND @end_date

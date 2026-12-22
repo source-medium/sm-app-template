@@ -24,6 +24,14 @@ export const AD_PLATFORM_SQL = `CASE source_system${[...AD_PLATFORM_ALIASES]
   .map(([alias, key]) => ` WHEN '${alias}' THEN '${key}'`)
   .join("")} ELSE COALESCE(source_system, '(unknown platform)') END`;
 
+/**
+ * An rpt_ad_performance_daily column on rows that report delivery, as the catalog prices clicks and impressions.
+ * Some spend and conversions come with neither, such as Shop campaigns, and would inflate CPC, CPM and conversion
+ * rate; spend, ROAS and cost per conversion count every row.
+ */
+export const deliveredOnly = (column: string) =>
+  `IF(ad_impressions IS NOT NULL OR ad_clicks IS NOT NULL, ${column}, NULL)`;
+
 /** The catalog's filter on summary order count and net revenue (dashboard-metrics-v1), verbatim. */
 export const VALID_SALES_CHANNEL_SQL = `sm_channel in (${VALID_SALES_CHANNELS.map((channel) => `'${channel}'`).join(", ")})`;
 
