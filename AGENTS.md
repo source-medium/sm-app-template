@@ -97,6 +97,13 @@ Never edit SourceMedium's copied files: `contracts/*` (except `contracts/demo-me
 
 ## Add a page
 
+For a page without data, such as team notes, create just the feature's
+`page.tsx`, its route inside `(app)` and a `nav` entry with `href`, `label`
+and `icon`. Keep it inside the signed-in shell. Omit query files, `requirement`,
+`sections` and `dataNeeded`. Test that it opens for a store with no data.
+
+For a report that reads data, follow these steps.
+
 1. Create `src/features/<name>/` with `queries.ts` (types plus a `get<Name>`
    dispatcher that calls `requireViewer()` and picks live or sample), `rows.ts`
    (a Zod row schema built from `bq.*` decoders), `bigquery.ts` (parameterized

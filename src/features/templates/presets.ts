@@ -4,9 +4,9 @@
  * comes from the current report. The IDs match the Metabase template's Start
  * here list, so the two lists stay in step.
  */
+import { appConfig } from "@/app.config";
 import { AD_RELATION } from "@/features/paid-marketing/rows";
 import { ASSET_RELATION } from "@/features/creatives/assets";
-import { GEOGRAPHY_RELATION } from "@/features/geography/rows";
 import { OVERVIEW_RELATION } from "@/features/overview/rows";
 import { PRODUCTS_RELATION } from "@/features/products/rows";
 import { RETENTION_RELATION } from "@/features/retention/rows";
@@ -35,6 +35,8 @@ export type Preset = {
   severalStores?: boolean;
 };
 
+const ORDERS_RELATION = "obt_orders";
+
 /** Source names a store owner recognizes, for readiness messages. */
 const SOURCE_NAMES: Record<string, string> = {
   [OVERVIEW_RELATION]: "the daily store summary",
@@ -42,7 +44,7 @@ const SOURCE_NAMES: Record<string, string> = {
   [ASSET_RELATION]: "creative assets",
   [PRODUCTS_RELATION]: "order lines",
   [RETENTION_RELATION]: "customer cohorts",
-  [GEOGRAPHY_RELATION]: "orders",
+  [ORDERS_RELATION]: "orders",
   rpt_subscriptions_performance_daily: "subscription health",
   obt_inventory_positions: "inventory priorities",
   rpt_shopify_order_fulfillment: "fulfillment queue",
@@ -54,7 +56,7 @@ const creativeAssets = {
   limitation: "Creative images and text are not published for this store.",
 } as const;
 
-export const PRESETS: readonly Preset[] = [
+const catalog: readonly Preset[] = [
   {
     id: "weekly-review",
     group: "Business",
@@ -176,7 +178,7 @@ export const PRESETS: readonly Preset[] = [
     route: "/geography",
     params: { range: "last-28-days" },
     opens: "Geography for the last 28 days",
-    requires: [GEOGRAPHY_RELATION],
+    requires: [ORDERS_RELATION],
   },
   {
     id: "subscription-health",
@@ -227,7 +229,7 @@ export const PRESETS: readonly Preset[] = [
     hash: "attribution",
     opens: "Published primary channels ranked by orders during the last 28 days",
     // Valid orders without signals count as "No signals", so the order rows are what it needs.
-    requires: [GEOGRAPHY_RELATION],
+    requires: [ORDERS_RELATION],
     enhances: [
       {
         relation: "fct_order_attribution_signals",
@@ -237,19 +239,21 @@ export const PRESETS: readonly Preset[] = [
   },
 ];
 
+/** Only request metadata for views still installed in this copy. */
+export function presetsForRoutes(routes: readonly string[]) {
+  return catalog.filter((preset) => routes.includes(preset.route));
+}
+
+export const PRESETS = presetsForRoutes(appConfig.nav.map((item) => item.href));
+
 /** Every source a preset reads, for one metadata request. */
 export const PRESET_RELATIONS = [
   ...new Set(PRESETS.flatMap((preset) => [...preset.requires, ...(preset.enhances ?? []).map((e) => e.relation)])),
 ];
 
-/** The presets this deployment offers: their view is in the navigation, and a store comparison needs several stores. */
-export function offeredPresets(
-  presets: readonly Preset[],
-  { routes, storeCount }: { routes: readonly string[]; storeCount: number | null },
-): Preset[] {
-  return presets.filter(
-    (preset) => routes.includes(preset.route) && (!preset.severalStores || storeCount === null || storeCount > 1),
-  );
+/** A store comparison needs several stores. Unknown counts follow the sidebar. */
+export function offeredPresets(storeCount: number | null) {
+  return PRESETS.filter((preset) => !preset.severalStores || storeCount === null || storeCount > 1);
 }
 
 export function presetHref(preset: Preset, storeId: string): string {

@@ -404,7 +404,6 @@ it("distinguishes store coverage from open orders before the dictionary observes
 });
 
 it("checks every data-backed report for the authorized store and keeps a covered portfolio and subscription list usable", async () => {
-  const reports = appConfig.nav.filter((item) => item.group !== "Reference");
   guard.mockResolvedValue(live());
   metadata.mockImplementation(async (storeId: string, relations: string[]) => ({
     // Dictionary evidence names the dataset a role resolves to, as dictionaryIdentity does.
@@ -431,8 +430,11 @@ it("checks every data-backed report for the authorized store and keeps a covered
   });
   expect((await loadModuleAvailability("full")).missing).toEqual({});
   const empty = await loadModuleAvailability("empty");
-  for (const report of reports.filter((r) => r.scope !== "all-stores"))
-    expect(empty.missing[report.href], report.label).toBeTruthy();
+  for (const report of appConfig.nav.filter((r) => r.scope !== "all-stores")) {
+    if (report.requirement || Object.keys(report.sections ?? {}).length)
+      expect(empty.missing[report.href], report.label).toBeTruthy();
+    else expect(empty.missing[report.href], report.label).toBeUndefined();
+  }
   expect(empty.missing["/stores"]).toBeUndefined();
   expect(empty.missingSources?.["/subscriptions#billing-queue"]).toBe("Subscription data");
   const partial = await loadModuleAvailability("partial");
@@ -445,27 +447,30 @@ it("checks every data-backed report for the authorized store and keeps a covered
   expect((await loadModuleAvailability("empty-portfolio")).missing["/stores"]).toBeTruthy();
 });
 
-it("keeps inventory totals and location summaries available when the worklist lacks SKU", async () => {
-  const relation = "obt_inventory_positions";
-  const fields = [
-    "sm_store_id",
-    "source_system",
-    "inventory_quantity_available",
-    "inventory_location_type",
-    "is_inventory_default_total_eligible",
-    "is_inventory_quantity_eligible",
-    "inventory_location_name",
-    "inventory_snapshot_at",
-  ];
-  guard.mockResolvedValue(live("shop"));
-  metadata.mockResolvedValue({ sources: [{ dataset: "dataset", relation, hasData: true }] });
-  query.mockResolvedValue({ rows: fields.map((column_name) => ({ table_name: relation, column_name })) });
-  const { missing } = await loadModuleAvailability("shop");
-  expect(missing["/inventory#inventory"]).toContain("sku");
-  for (const href of ["/inventory", "/inventory#inventory-locations", "/inventory#inventory-totals"]) {
-    expect(missing[href], href).toBeUndefined();
-  }
-});
+it.runIf(appConfig.nav.some((item) => item.href === "/inventory"))(
+  "keeps inventory totals and location summaries available when the worklist lacks SKU",
+  async () => {
+    const relation = "obt_inventory_positions";
+    const fields = [
+      "sm_store_id",
+      "source_system",
+      "inventory_quantity_available",
+      "inventory_location_type",
+      "is_inventory_default_total_eligible",
+      "is_inventory_quantity_eligible",
+      "inventory_location_name",
+      "inventory_snapshot_at",
+    ];
+    guard.mockResolvedValue(live("shop"));
+    metadata.mockResolvedValue({ sources: [{ dataset: "dataset", relation, hasData: true }] });
+    query.mockResolvedValue({ rows: fields.map((column_name) => ({ table_name: relation, column_name })) });
+    const { missing } = await loadModuleAvailability("shop");
+    expect(missing["/inventory#inventory"]).toContain("sku");
+    for (const href of ["/inventory", "/inventory#inventory-locations", "/inventory#inventory-totals"]) {
+      expect(missing[href], href).toBeUndefined();
+    }
+  },
+);
 
 it("checks only the published fields of a relation a section reads without needing its rows", async () => {
   const section = appConfig.nav.find((item) => item.href === "/attribution")?.sections?.attribution;

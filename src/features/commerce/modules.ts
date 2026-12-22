@@ -395,6 +395,34 @@ export const modules = {
 } as const;
 export type CommerceModule = keyof typeof modules;
 
+/** The section keys each report renders, in page order. */
+export const sections = {
+  subscriptions: [
+    "subscriptions",
+    "subscriber-movement",
+    "subscriber-cohorts",
+    "first-renewal",
+    "cancel-reasons",
+    "mrr-exposure",
+    "collections",
+    "billing-queue",
+    "cohort-value",
+    "subscription-list",
+  ],
+  inventory: ["inventory-totals", "renewal-stock", "inventory", "stock-cover", "inventory-locations"],
+  "customer-service": [
+    "service-age",
+    "customer-service",
+    "ticket-arrivals",
+    "closed-tickets",
+    "support-history",
+    "service-quality",
+    "first-reply",
+  ],
+  fulfillment: ["fulfillment-age", "fulfillment", "fulfillment-history", "shipping-speed"],
+  attribution: ["journeys", "attribution"],
+} as const satisfies Record<string, readonly CommerceModule[]>;
+
 /**
  * What a section's records cover: the selected dates (a module with a `date`), the current
  * state, or completed signup cohorts. Neither of the last two follows the date picker.

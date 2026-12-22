@@ -1,8 +1,9 @@
+import { hasReportPage } from "../../../scripts/lib/report-page";
 import { assert, expect, it } from "vitest";
 import { appConfig } from "@/app.config";
 import { resetQueryCache, setQueryCacheEnabled } from "@/lib/data/query-cache.server";
 import { documentedIn, goLive, isExperimentalLookup, rowsResponse } from "../../../tests/helpers/live";
-import { LIST_ROWS, modules, type CommerceModule } from "./modules";
+import { LIST_ROWS, modules, sections as reportSections, type CommerceModule } from "./modules";
 import { getCommerceRows, getWorklistOptions } from "./queries";
 import { NO_VALUE, NO_WORKLIST_FILTERS } from "./worklist-filters";
 
@@ -14,14 +15,26 @@ it("submits each commerce section with its declared warehouse sources and bound 
     submit: (call) => (isExperimentalLookup(call) ? documentedIn(EXPERIMENTAL) : rowsResponse([], [])),
   });
   const filters = { storeId: "shop & branch", range: { from: "2026-10-01", to: "2026-10-28" } };
-  const requirements = new Map(appConfig.nav.flatMap((report) => Object.entries(report.sections ?? {})));
+  const owners = new Map(
+    Object.entries(reportSections).flatMap(([route, keys]) => keys.map((key) => [key, "/" + route] as const)),
+  );
+  expect([...owners.keys()].sort()).toEqual(Object.keys(modules).sort());
 
   for (const key of Object.keys(modules) as CommerceModule[]) {
-    const source = requirements.get(key);
-    assert.isDefined(source, key);
     await getCommerceRows(key, filters, "America/New_York", filters.range.to);
     const query = fake.submitted().at(-1);
     assert.isDefined(query, key);
+    const parameters = new Set(query.queryParameters.map((param) => param.name));
+    expect(parameters, key).toEqual(new Set([...query.query.matchAll(/@(\w+)/g)].map((match) => match[1])));
+    // Even removed routes share these queries. Check their parameters and store
+    // scope too, but only an installed route declares readiness requirements.
+    const route = owners.get(key);
+    assert.isDefined(route, key);
+    const report = appConfig.nav.find((item) => item.href === route);
+    if (!report && !hasReportPage(route)) continue;
+    assert.isDefined(report, route);
+    const source = report.sections?.[key];
+    assert.isDefined(source, key);
     const identifiers = new Set(query.query.match(/\b[a-z_][a-z_0-9]*\b/gi));
     for (const required of [source, ...(source.alsoRequires ?? [])]) {
       for (const field of required.fields ?? [])
@@ -35,8 +48,6 @@ it("submits each commerce section with its declared warehouse sources and bound 
     expect(reads.find((match) => match[2] === source.relation)?.[1], key).toBe(
       source.dataset === "experimental" ? EXPERIMENTAL : "sm_transformed_v2",
     );
-    const parameters = new Set(query.queryParameters.map((param) => param.name));
-    expect(parameters, key).toEqual(new Set([...query.query.matchAll(/@(\w+)/g)].map((match) => match[1])));
   }
   // One read per section, plus the store-free dictionary lookup for the experimental sections.
   const sections = fake.submitted().filter((query) => query.labels.sm_query !== "experimental_dataset");

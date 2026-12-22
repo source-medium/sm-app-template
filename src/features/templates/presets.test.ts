@@ -8,7 +8,15 @@ import { creativesOptions } from "@/features/creatives/filters";
 import { paidMarketingOptions } from "@/features/paid-marketing/filters";
 import { performanceOptions } from "@/features/performance/filters";
 import { productOptions } from "@/features/products/queries";
-import { PRESETS, PRESET_RELATIONS, offeredPresets, presetHref, presetReadiness, type Preset } from "./presets";
+import {
+  PRESETS,
+  PRESET_RELATIONS,
+  offeredPresets,
+  presetsForRoutes,
+  presetHref,
+  presetReadiness,
+  type Preset,
+} from "./presets";
 
 const TODAY = "2026-11-26";
 const preset = (id: string): Preset => {
@@ -17,29 +25,8 @@ const preset = (id: string): Preset => {
   return found;
 };
 
-it("keeps the IDs the Metabase template's Start here list uses", () => {
-  expect(PRESETS.map((item) => item.id).sort()).toEqual(
-    [
-      "weekly-review",
-      "monthly-review",
-      "channel-contribution",
-      "operating-scorecard",
-      "paid-efficiency",
-      "creative-spend",
-      "creative-formats",
-      "product-gainers",
-      "product-profit",
-      "refund-concentration",
-      "cohort-health",
-      "geography-mix",
-      "store-portfolio",
-      "subscription-health",
-      "inventory-priorities",
-      "fulfillment-queue",
-      "support-queue",
-      "attribution-mix",
-    ].sort(),
-  );
+it("offers unique IDs within the metadata request budget", () => {
+  expect(new Set(PRESETS.map((item) => item.id)).size).toBe(PRESETS.length);
   expect(PRESET_RELATIONS.length).toBeLessThanOrEqual(12);
 });
 
@@ -79,18 +66,13 @@ it("links with the current store and opens at the preset's section", () => {
 
 it("offers a store comparison only with several stores, and nothing for a removed view", () => {
   const routes = appConfig.nav.map((item) => item.href);
-  const ids = (storeCount: number | null, list = routes) =>
-    offeredPresets(PRESETS, { routes: list, storeCount }).map((item) => item.id);
+  const ids = (storeCount: number | null) => offeredPresets(storeCount).map((item) => item.id);
   expect(ids(1)).not.toContain("store-portfolio");
   expect(ids(2)).toContain("store-portfolio");
   // An unknown count shows it, as the sidebar shows All stores.
   expect(ids(null)).toContain("store-portfolio");
-  expect(
-    ids(
-      2,
-      routes.filter((route) => route !== "/products"),
-    ),
-  ).not.toContain("product-gainers");
+  const withoutProducts = presetsForRoutes(routes.filter((route) => route !== "/products"));
+  expect(withoutProducts.map((item) => item.id)).not.toContain("product-gainers");
   expect(ids(1)).toHaveLength(PRESETS.length - 1);
 });
 

@@ -1,6 +1,10 @@
 import { copyReportLink } from "../../../e2e/helpers";
 import { appConfig } from "@/app.config";
 import { expect, test } from "@playwright/test";
+import { hasReportPage } from "../../../scripts/lib/report-page";
+
+const hasInventory = hasReportPage("/inventory");
+
 test("subscription availability follows the selected store and survives reload", async ({ page }) => {
   await page.goto("/subscriptions?store=sample-store-a");
   await expect(page.getByRole("img", { name: "Active subscription trend chart" })).toBeVisible();
@@ -41,7 +45,7 @@ test("missing fulfillment offers the store connector from the report and the gal
 });
 
 test("every store report opens its missing state from the gallery and is grouped in navigation", async ({ page }) => {
-  const reports = appConfig.nav.filter((item) => item.group !== "Reference" && item.scope !== "all-stores");
+  const reports = appConfig.nav.filter((item) => (item.requirement || item.sections) && item.scope !== "all-stores");
   const gallery = "/templates?store=sample-store-c";
   await page.goto(gallery);
   const needs = page.getByRole("region", { name: "Needs data", exact: true });
@@ -72,7 +76,7 @@ test("every store report opens its missing state from the gallery and is grouped
   }
 });
 
-test("all five commerce modules show charts for the populated store", async ({ page }) => {
+test("installed commerce modules show charts for the populated store", async ({ page }) => {
   for (const [route, chart] of [
     ["subscriptions", "Active subscription trend"],
     ["inventory", "Available units by location"],
@@ -80,6 +84,7 @@ test("all five commerce modules show charts for the populated store", async ({ p
     ["attribution", "Orders by channel or attribution status"],
     ["fulfillment", "Orders awaiting fulfillment by age"],
   ]) {
+    if (!hasReportPage("/" + route)) continue;
     await page.goto("/" + route + "?store=sample-store-a");
     await expect(page.getByRole("img", { name: chart + " chart" })).toBeVisible();
   }
@@ -117,10 +122,14 @@ test("fulfillment queue can be paged and sorted by waiting time on a phone", asy
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test("research views show mixed coverage, completed cohorts and the full attribution denominator", async ({ page }) => {
+test("subscriptions show completed cohorts", async ({ page }) => {
   await page.goto("/subscriptions?store=sample-store-a");
   await expect(page.getByRole("table", { name: "Subscriber retention by signup month" })).toBeVisible();
   await expect(page.getByText("Passive endings", { exact: true }).first()).toBeVisible();
+});
+
+test("inventory shows mixed coverage", async ({ page }) => {
+  test.skip(!hasInventory, "No Inventory view");
   await page.goto("/inventory?store=sample-store-b");
   await expect(page.getByRole("table", { name: "Which variants will run out first?" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Upcoming renewals against available stock" })).toBeVisible();
@@ -128,6 +137,9 @@ test("research views show mixed coverage, completed cohorts and the full attribu
     "href",
     "https://urchin.sourcemedium.com/app",
   );
+});
+
+test("attribution shows the full denominator", async ({ page }) => {
   await page.goto("/attribution?store=sample-store-a");
   await page
     .getByRole("group", { name: "Orders by channel or attribution status display" })
@@ -239,6 +251,7 @@ test("local journey selections follow the report into Share, prompts and date pr
 });
 
 test("inventory explains the unit and the difference between unobserved stock and zero", async ({ page }) => {
+  test.skip(!hasInventory, "No Inventory view");
   await page.goto("/inventory?store=sample-store-a");
   await expect(page.locator("#inventory-totals")).toContainText("one stock record at a source and location");
   await expect(page.locator("#inventory-totals")).toContainText("Latest observation");
@@ -268,7 +281,7 @@ test("each backlog age band labels the count available in its table", async ({ p
   await expect(page.locator("#customer-service").getByRole("combobox", { name: "Waiting" })).toHaveValue("under-1-day");
 });
 
-test("a partial week and the stock quantity stay readable on a phone", async ({ page }) => {
+test("a partial week stays readable on a phone", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/subscriptions?store=sample-store-a&from=2026-11-03&to=2026-11-30");
   const movement = page.locator("#subscriber-movement");
@@ -287,6 +300,11 @@ test("a partial week and the stock quantity stay readable on a phone", async ({ 
   for (let i = 1; i < ticks.length; i++) expect(ticks[i]?.left).toBeGreaterThanOrEqual(ticks[i - 1]?.right ?? 0);
   await movement.getByRole("button", { name: "View as table" }).click();
   await expect(movement.getByRole("table").locator("tbody tr").first()).toContainText("Nov 30, 2026");
+});
+
+test("stock quantity stays readable on a phone", async ({ page }) => {
+  test.skip(!hasInventory, "No Inventory view");
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/inventory?store=sample-store-a");
   const stock = page.getByRole("table", { name: "Which variants will run out first?" });
   const units = stock.locator('tbody tr td[data-mobile-label="Available units"]').first();
@@ -315,6 +333,7 @@ test("worklist filters narrow the whole open queue and clear back to it", async 
 });
 
 test("a SKU opens its stock at every location", async ({ page }) => {
+  test.skip(!hasInventory, "No Inventory view");
   await page.goto("/inventory?store=sample-store-a");
   const section = page.locator("#inventory");
   const sku = section.getByRole("link", { name: /^SM-\d+$/ }).first();

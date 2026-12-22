@@ -14,7 +14,7 @@ import { SectionHeader } from "@/components/patterns/section-header";
 import { CommerceWorklist, worklistSummary } from "./worklist";
 import { relatedAttributionReports } from "@/lib/attribution-reports";
 import { withParams, type ReportFilters, type SearchParams } from "@/lib/filters";
-import { modules, sectionScope, type CommerceModule, type SectionScope } from "./modules";
+import { modules, sections, sectionScope, type CommerceModule, type SectionScope } from "./modules";
 import { getCommerceRows } from "./queries";
 import { WorklistControls } from "./worklist-controls";
 import {
@@ -31,32 +31,6 @@ import {
 
 import { formatCount, formatDateRange } from "@/lib/format";
 import { ALL_ORDERS_TITLE, balanceChanges, CommerceVisuals } from "./visuals";
-const sections = {
-  subscriptions: [
-    "subscriptions",
-    "subscriber-movement",
-    "subscriber-cohorts",
-    "first-renewal",
-    "cancel-reasons",
-    "mrr-exposure",
-    "collections",
-    "billing-queue",
-    "cohort-value",
-    "subscription-list",
-  ],
-  inventory: ["inventory-totals", "renewal-stock", "inventory", "stock-cover", "inventory-locations"],
-  "customer-service": [
-    "service-age",
-    "customer-service",
-    "ticket-arrivals",
-    "closed-tickets",
-    "support-history",
-    "service-quality",
-    "first-reply",
-  ],
-  fulfillment: ["fulfillment-age", "fulfillment", "fulfillment-history", "shipping-speed"],
-  attribution: ["journeys", "attribution"],
-} as const satisfies Record<string, readonly CommerceModule[]>;
 /**
  * Sections grouped by what their records cover (modules.ts sectionScope): the current state
  * first, then the selected dates, then completed signup cohorts. A report whose sections
