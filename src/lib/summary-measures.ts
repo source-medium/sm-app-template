@@ -39,15 +39,15 @@ export const SUMMARY_CATALOG_METRICS = {
   website_sessions: "website_sessions_summary",
 } as const satisfies Partial<Record<SummaryMeasure, string>>;
 
-/**
- * Ratios of summary measures the dashboards compute that the catalog also defines. Replacing one replaces the
- * computed ratio; replacing an input changes the ratio through that input.
- */
+/** Catalog ratios a workspace can replace on the dashboards. */
 export const SUMMARY_CATALOG_RATIOS = {
-  /** Net revenue / ad spend. */
+  /** Net revenue / ad spend. The dashboards compute it, so replacing an input also changes it. */
   mer: "marketing_efficiency_ratio_summary",
-  /** Orders / website sessions: commerce conversion rate, not ad conversions per click. */
-  conversion_rate: "website_sessions_summary_order_rate",
+  /**
+   * Orders shoppers placed / website sessions. Subscription renewals are not counted, so it is not `order_count` /
+   * `website_sessions`, and the dashboards show it only from a workspace's own definition. Not ad conversions per click.
+   */
+  conversion_rate: "session_conversion_rate_summary",
 } as const;
 
 /** Sample rows also contain dimensions, which are not measures. */

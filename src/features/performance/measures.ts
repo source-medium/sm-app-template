@@ -20,7 +20,8 @@ export function businessRatios(row: BusinessRecord) {
     spend_share: ratio(decimalToNumber(share.spend), decimalToNumber(share.revenue)),
     first_average: ratio(decimalToNumber(row.first_revenue), row.first_orders),
     repeat_average: ratio(decimalToNumber(row.repeat_revenue), row.repeat_orders),
-    repeat_share: ratio(decimalToNumber(row.repeat_revenue), decimalToNumber(row.revenue)),
+    // Repeat revenue is part of standard net revenue, so a workspace's net revenue is not its whole.
+    repeat_share: ratio(decimalToNumber(row.repeat_revenue), decimalToNumber((standard?.row ?? row).revenue)),
   };
 }
 export function platformRatios(row: PlatformRecord) {

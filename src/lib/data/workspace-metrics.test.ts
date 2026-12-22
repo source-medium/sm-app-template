@@ -49,7 +49,7 @@ it("says what each number shows when its workspace definition cannot answer, wit
         reason: "missing_inputs",
       },
       {
-        metric: "website_sessions_summary_order_rate",
+        metric: "session_conversion_rate_summary",
         label: "Conversion rate",
         revision: 5,
         otherwise: "hidden",

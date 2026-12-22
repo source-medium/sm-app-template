@@ -47,10 +47,12 @@ export type Workspace = {
 };
 
 /**
- * How the page holds a replaced number: exact decimal text for money, or a
- * number. A workspace count can be scaled or divided, so it need not be whole.
+ * How the page holds a number: exact decimal text for money, or a number.
+ * `integer` is an INT64 the page's own query decodes to an exact bigint. Its
+ * workspace value is still a number, because a workspace count can be scaled
+ * or divided and need not be whole.
  */
-export type ValueKind = "money" | "number";
+export type ValueKind = "money" | "number" | "integer";
 export type Value = string | number | null;
 /**
  * A number a page shows, as the catalog metric a workspace can replace, and
@@ -78,6 +80,8 @@ export type MetricStatus = {
 export type WorkspaceStatus = readonly MetricStatus[];
 
 type Values<F extends string> = Partial<Record<F, Value>>;
+/** Values to show, with a zero for each standard number the page's own rows lack, in the type those rows hold. */
+type FilledValues<F extends string> = Partial<Record<F, Value | bigint>>;
 
 /** One page's overlay: the values that replace its own, by date, period and whole range. */
 export type Overlay<F extends string> = {
@@ -90,7 +94,7 @@ export type Overlay<F extends string> = {
   replaced: F[];
   standard: F[];
   absent: Values<F>;
-  absentSummary: Values<F>;
+  absentSummary: FilledValues<F>;
   /** Each replaced number's last date with a row. */
   latest: Partial<Record<F, string | null>>;
   days: Map<string, Values<F>>;
@@ -143,6 +147,7 @@ function statusOf(item: Replaceable, revision: number, outcome: Outcome, pins?: 
 }
 
 const zero = (item: Replaceable) => (item.kind === "money" ? "0" : 0);
+const standardZero = (item: Replaceable) => (item.kind === "integer" ? 0n : zero(item));
 
 /** The page's numbers this workspace replaces. */
 function active<F extends string>(workspace: Workspace | undefined, fields: Record<F, Replaceable>) {
@@ -313,7 +318,7 @@ export function workspaceOverlay<F extends string>(
   // and workspace-only fields have no summary aggregate to fill.
   for (const field of Object.keys(fields) as F[]) {
     if (!fields[field].otherwise && !overlay.replaced.includes(field))
-      overlay.absentSummary[field] = zero(fields[field]);
+      overlay.absentSummary[field] = standardZero(fields[field]);
   }
   overlay.status = status;
   return overlay;
@@ -337,21 +342,21 @@ export function overlayDates<T, F extends string, R>(
   overlay: Overlay<F>,
   base: Map<string, T>,
   buckets: Map<string, Values<F>>,
-  make: (row: T | undefined, date: string, values: Values<F>) => R,
+  make: (row: T | undefined, date: string, values: FilledValues<F>) => R,
 ): R[] {
   return [...new Set([...base.keys(), ...buckets.keys()])]
     .sort()
     .map((date) => make(base.get(date), date, overlayValues(overlay, base.has(date), buckets.get(date))));
 }
 
-function overlayValues<F extends string>(overlay: Overlay<F>, hasBase: boolean, values?: Values<F>): Values<F> {
+function overlayValues<F extends string>(overlay: Overlay<F>, hasBase: boolean, values?: Values<F>): FilledValues<F> {
   return { ...(!hasBase ? overlay.absentSummary : {}), ...overlay.absent, ...values };
 }
 
 /** An empty range on both sides stays unknown, even for sums. */
-export function overlayTotal<F extends string>(overlay: Overlay<F>, hasBase: boolean): Values<F> {
+export function overlayTotal<F extends string>(overlay: Overlay<F>, hasBase: boolean): FilledValues<F> {
   if (!hasBase && !Object.keys(overlay.total).length)
-    return Object.fromEntries(overlay.replaced.map((field) => [field, null])) as Values<F>;
+    return Object.fromEntries(overlay.replaced.map((field) => [field, null])) as FilledValues<F>;
   return overlayValues(overlay, hasBase, overlay.total);
 }
 
@@ -360,9 +365,11 @@ export type StoreValues<F extends string> = { values: Values<F>; dates: Partial<
 
 /**
  * Read every replaced number for the whole roster, once per period (a null
- * period is skipped). A store a read returned no row for has null values and
- * no date. A number whose read failed is unknown in every period and leaves
- * the page's coverage as it was.
+ * period is skipped). A store a read returned no row for has a null value and
+ * a null date, so its coverage is unknown. When the definition counts a missing
+ * side as zero, the value is known and has no date of its own: the numbers with
+ * rows date the store. A number whose read failed is unknown in every period
+ * and leaves the page's coverage as it was.
  */
 export async function workspaceStores<F extends string>(
   workspace: Workspace | undefined,
@@ -425,7 +432,7 @@ export async function workspaceStores<F extends string>(
         for (const [id, entry] of periods[index] ?? []) {
           const found = byStore?.get(id);
           entry.values[field] = byStore && !found ? absent : (found?.[item.metric] ?? null);
-          if (byStore) entry.dates[field] = found?.latest_date ?? null;
+          if (byStore && (found || absent === null)) entry.dates[field] = found?.latest_date ?? null;
         }
       });
     }),
@@ -454,6 +461,8 @@ const REASONS: Record<string, string> = {
   invalid_definition: "the saved definition cannot be read",
   channel_selection: "this sales channel selection cannot be sent to it",
 };
+
+const why = (reason: string) => REASONS[reason] ?? "its workspace definition cannot answer this view";
 
 function dependencyText(item: MetricStatus) {
   return item.dependencies
@@ -489,7 +498,6 @@ export function workspaceStandardNote(status: WorkspaceStatus | undefined): stri
   if (standard.length === 0) return null;
   const mixed =
     standard.some((item) => !item.otherwise) && status?.some((item) => item.state === "applied" && !item.otherwise);
-  const why = (reason: string) => REASONS[reason] ?? "its workspace definition cannot answer this view";
   return `${joinWords(
     standard.map(
       (item) =>
@@ -509,9 +517,21 @@ export function workspaceDefinitionsUsed(status: WorkspaceStatus | undefined): s
     .join("; ");
 }
 
-/** The CSV column naming the definitions an export used; none when the workspace replaces nothing it shows. */
+/** The definitions an export could not use, as `metric vN: reason`; empty when it used them all. */
+function workspaceDefinitionsSkipped(status: WorkspaceStatus): string {
+  return status
+    .flatMap((item) => (item.state === "standard" ? [`${item.metric} v${item.revision}: ${why(item.reason)}`] : []))
+    .join("; ");
+}
+
+/** The CSV columns naming the definitions an export used and skipped; none when the workspace replaces nothing it shows. */
 export function workspaceColumns(status: WorkspaceStatus | undefined) {
-  return status ? [{ header: "workspace_definitions", value: () => workspaceDefinitionsUsed(status) }] : [];
+  return status
+    ? [
+        { header: "workspace_definitions", value: () => workspaceDefinitionsUsed(status) },
+        { header: "workspace_definitions_skipped", value: () => workspaceDefinitionsSkipped(status) },
+      ]
+    : [];
 }
 
 /** A failed or outdated read, as the error the page shows; null when every read worked. */

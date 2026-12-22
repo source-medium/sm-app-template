@@ -66,7 +66,7 @@ export async function queryBusiness(filters: PerformanceFilters) {
       ...base,
       ...values,
       workspace: workspace.status,
-      ...(workspace.standard.length ? { standard: { fields: workspace.standard, row: base } } : {}),
+      standard: { fields: workspace.standard, row: base },
     };
   };
   const periods = overlayDates(

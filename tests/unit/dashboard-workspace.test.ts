@@ -2,13 +2,15 @@ import { assert, expect, it, vi } from "vitest";
 import { requestHeaders } from "../helpers/live";
 import { examples } from "../helpers/managed";
 import { setQueryCacheEnabled } from "@/lib/data/query-cache.server";
-import { createElement } from "react";
+import { createElement, type ComponentProps, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BusinessTable } from "@/features/performance/tables";
 import { GET as overviewJson } from "@/features/overview/download-json";
 import { GET as overviewCsv } from "@/features/overview/download";
 import { GET as businessCsv } from "@/features/performance/download";
 import { getStoreComparison } from "@/features/stores/queries";
+import { StoreComparisonTable } from "@/features/stores/comparison-table";
+import OverviewPage from "@/features/overview/page";
 import { getOverviewReport, getOverview, overviewChanges, type OverviewReport } from "@/features/overview/queries";
 import { parseComparisonPlan, slotChanges } from "@/lib/comparison";
 import { getBusiness, getPlatforms } from "@/features/performance/queries";
@@ -20,20 +22,29 @@ import { loadedRevisions, overviewMetrics } from "@/features/overview/metrics";
 import { BUSINESS_FIELDS } from "@/features/performance/rows";
 import { STANDARD_DEFINITIONS_NOTE, workspaceProblem, workspaceStandardNote } from "@/lib/data/workspace-metrics";
 import { ReportPage } from "@/components/shell/report-page";
+import { DataRegion } from "@/components/patterns/data-region";
+import { reportDates } from "@/lib/filters";
 
 vi.unmock("@/lib/request-scope");
 vi.mock("next/headers", () => ({
   headers: async () => requestHeaders.current,
   cookies: async () => ({ get: () => undefined }),
 }));
+vi.mock("next/navigation", async (original) => ({
+  ...(await original<typeof import("next/navigation")>()),
+  useSearchParams: () => new URLSearchParams(),
+}));
 const REVENUE = "order_net_revenue_summary";
-const RATE = "website_sessions_summary_order_rate";
+const RATE = "session_conversion_rate_summary";
 const SESSIONS = "website_sessions_summary";
+const ORDERS = "order_count_summary";
+const SPEND = "total_ad_spend_summary";
 /** Each metric's values: first and last day of the current range, its whole total, and the previous range's. */
 const SERIES: Record<string, [string, string | null, string, string]> = {
   [REVENUE]: ["30.05", "13.25", "36.123456789", "10"],
   [RATE]: ["0.2", null, "0.125", "0.5"],
-  total_ad_spend_summary: ["10", "5", "15", "3"],
+  [SPEND]: ["10", "5", "15", "3"],
+  [ORDERS]: ["3", "2", "5", "4"],
   // A workspace may scale a count, so it need not be whole.
   [SESSIONS]: ["8.5", "3.25", "11.75", "2.5"],
 };
@@ -82,13 +93,19 @@ function setup() {
   let inputs: unknown;
   let broken = false;
   let emptyWorkspace = false;
+  let summaryComplete = false;
   const refusals = new Map<string, Refusal>();
+  const noSummary = new Set<string>();
+  const noStoreRow = new Set<string>();
   function open(active?: Record<string, number>, dependencies?: unknown) {
     inputs = dependencies;
     enabled = active;
     broken = false;
     emptyWorkspace = false;
     refusals.clear();
+    summaryComplete = false;
+    noSummary.clear();
+    noStoreRow.clear();
     requestHeaders.current = new Headers({ host: "127.0.0.1:3000", origin: "http://127.0.0.1:3000" });
   }
   const rows = (...rows: object[]) =>
@@ -106,6 +123,8 @@ function setup() {
       if (url.endsWith("/context"))
         return Response.json({ ...context, workspace_definitions: enabled, workspace_inputs: inputs });
       const body = JSON.parse(String(init.body));
+      const param = (name: string) => body.params?.find((entry: { name: string }) => entry.name === name)?.value;
+      const start = param("start_date");
       if (body.name === "store_roster")
         return rows(
           ...["acme-store", "other"].map((sm_store_id) => ({
@@ -135,13 +154,19 @@ function setup() {
           second_latest_date: null,
         });
       if (body.name === "store_data_starts") return rows({ sm_store_id: "other", data_start: "2026-08-28" });
-      if (body.name === "overview_daily") return rows(standard);
+      if (body.name === "overview_daily")
+        return noSummary.has(start)
+          ? rows()
+          : rows({ ...standard, ...(summaryComplete ? { latest_date: param("end_date") } : {}) });
       if (body.name === "performance_business") {
+        if (noSummary.has(start)) return rows();
         const row = {
           ...Object.fromEntries(Object.keys(BUSINESS_FIELDS).map((k) => [k, null])),
           revenue: "80",
           orders: "4",
           spend: "40",
+          repeat_revenue: "60",
+          sessions: "10",
         };
         return rows(
           { ...row, is_total: "false", period_date: "2026-08-31" },
@@ -181,7 +206,9 @@ function setup() {
         if (broken) return rows({ sm_store_id: "unlisted", latest_date: "2026-09-03", [metric]: "999" });
         return body.workspace_metric.start === filters.range.from
           ? rows(
-              { sm_store_id: "acme-store", latest_date: "2026-09-03", [metric]: "28" },
+              ...(noStoreRow.has(metric)
+                ? []
+                : [{ sm_store_id: "acme-store", latest_date: "2026-09-03", [metric]: "28" }]),
               { sm_store_id: "other", latest_date: "2026-09-06", [metric]: "30" },
             )
           : rows({ sm_store_id: "other", latest_date: "2026-08-31", [metric]: "15" });
@@ -215,6 +242,14 @@ function setup() {
     emptyPeriod: () => {
       emptyWorkspace = true;
     },
+    /** The daily summary has rows through the end of every range. */
+    completeSummary: () => {
+      summaryComplete = true;
+    },
+    /** The daily summary has no rows in the range that starts on `start`. */
+    emptySummary: (start: string) => noSummary.add(start),
+    /** The metric's own table has no row for the first store. */
+    emptyStore: (metric: string) => noStoreRow.add(metric),
     /** Refuse every read of a metric, or only the one that starts on `start`. */
     refuse: (metric: string, refusal: Refusal, start?: string) =>
       refusals.set(start ? `${metric}@${start}` : metric, refusal),
@@ -538,7 +573,7 @@ it("exports whole-period values and the replaced conversion rate on both reports
     expect(response.status, csv).toBe(200);
     expect(csv).toContain("conversion_rate");
     expect(csv).toContain("workspace_definitions");
-    expect(csv).toContain("order_net_revenue_summary v3; website_sessions_summary_order_rate v5");
+    expect(csv).toContain("order_net_revenue_summary v3; session_conversion_rate_summary v5");
     expect(csv).toContain("36.123456789");
     expect(csv).toContain("0.125");
   }
@@ -648,4 +683,219 @@ it("pins composed revisions in the cache and fills absent sums only when the oth
     expect(api.calls.at(-1)?.workspace_metric.revisions).toEqual({ [input]: revision, [REVENUE]: 3 });
   }
   expect(api.calls).toHaveLength(2);
+});
+
+/** The Overview report body as the page renders it, over a current period and the previous one. */
+async function overviewHtml() {
+  const frame = await OverviewPage({ searchParams: Promise.resolve({ grain: filters.grain }) });
+  const { children } = frame.props as ComponentProps<typeof ReportPage>;
+  const plan = parseComparisonPlan({}, filters.range, "2026-09-20");
+  const body = children({
+    filters: { storeId: filters.storeId, range: filters.range },
+    plan,
+    planWithCoverage: Promise.resolve(plan),
+    params: {},
+    dates: reportDates({}, filters.range, null),
+    today: "2026-09-20",
+    timeZone: "UTC",
+    currency: "USD",
+    publicDemo: false,
+  });
+  const find = (node: unknown): ReactElement<ComponentProps<typeof DataRegion>> | undefined => {
+    if (Array.isArray(node)) return node.map(find).find(Boolean);
+    if (!node || typeof node !== "object" || !("props" in node)) return undefined;
+    const element = node as ReactElement<ComponentProps<typeof DataRegion>>;
+    return element.type === DataRegion ? element : find((element.props as { children?: unknown }).children);
+  };
+  const region = find(body);
+  assert(region);
+  return renderToStaticMarkup(await region.props.children(await region.props.load()));
+}
+
+it("compares a period that has workspace rows but no summary rows", async () => {
+  const api = setup();
+  api.open({ [REVENUE]: 3 });
+  api.emptySummary(previous.from);
+  expect(await overviewHtml()).toContain("Website sessions");
+  const { current, baselines } = await getOverviewReport(filters, [previous, null]);
+  const before = baselines[0]?.data?.totals;
+  expect(before).toMatchObject({ netRevenue: "10", orders: 0, adSpend: "0", sessions: 0n });
+  // A standard number keeps the page's own type in every period, so it compares with itself.
+  for (const key of ["netRevenue", "orders", "adSpend", "sessions"] as const)
+    expect(typeof before?.[key], key).toBe(typeof current.totals?.[key]);
+  // A workspace count is a number in every period, with or without rows.
+  api.open({ [SESSIONS]: 2 }, { [SESSIONS]: { keys: [SESSIONS], zero_when_absent: true } });
+  api.emptyPeriod();
+  expect((await getOverview(filters)).totals?.sessions).toBe(0);
+
+  // Performance fills the same standard counts.
+  api.open({ [REVENUE]: 3 });
+  const present = (await getBusiness(filters)).find((row) => row.is_total);
+  api.emptySummary(filters.range.from);
+  const absent = (await getBusiness(filters)).find((row) => row.is_total);
+  expect(absent).toMatchObject({ revenue: "36.123456789", orders: 0, spend: "0", sessions: 0n });
+  for (const key of ["orders", "spend", "sessions"] as const)
+    expect(typeof absent?.[key], key).toBe(typeof present?.[key]);
+});
+
+it("refuses a CSV with a number it could not read, and names a definition it skipped with the reason", async () => {
+  const api = setup();
+  const url = "http://127.0.0.1:3000/export?store=acme-store&grain=week&from=2026-09-01&to=2026-09-07";
+  for (const handler of [overviewCsv, businessCsv]) {
+    api.open(definitions);
+    api.refuse(REVENUE, FAILED);
+    const failed = await handler(new Request(url));
+    expect(failed.status).toBe(503);
+    expect(await failed.json()).toEqual({
+      title: "Custom workspace metric unavailable",
+      remedy: "Could not load the workspace definition for Net revenue. Reload the page to try again.",
+    });
+    api.open(definitions);
+    api.refuse(REVENUE, { status: 409, code: "WORKSPACE_DEFINITION_CHANGED" });
+    const changed = await handler(new Request(url));
+    expect(changed.status).toBe(503);
+    expect(await changed.json()).toMatchObject({ title: "Workspace definition changed" });
+
+    api.open(definitions);
+    api.refuse(REVENUE, { ...UNAVAILABLE, reason: "cross_table" });
+    const skipped = await handler(new Request(url));
+    const csv = await skipped.text();
+    expect(skipped.status, csv).toBe(200);
+    expect(csv).toContain('"80"');
+    expect(csv).toContain(`"${RATE} v5"`);
+    expect(csv).toContain('"workspace_definitions_skipped"');
+    expect(csv).toContain(`"${REVENUE} v3: it reads a different table than this view combines it with"`);
+
+    // A workspace with no definitions downloads the columns it always did.
+    api.open();
+    expect(await (await handler(new Request(url))).text()).not.toContain("workspace_definitions");
+  }
+});
+
+it("reads the conversion rate only from its own definition, never as orders divided by sessions", async () => {
+  const api = setup();
+  api.open({ [ORDERS]: 1, [SESSIONS]: 2 });
+  const data = await getOverview(filters);
+  expect(data.totals).toMatchObject({ orders: 5, sessions: 11.75 });
+  expect(data.totals).not.toHaveProperty("conversionRate");
+  expect(
+    overviewTrends(data.days, filters.range, "daily", "USD", undefined, data.workspace?.replaced).map((c) => c.key),
+  ).not.toContain("conversion_rate");
+  const table = async () =>
+    renderToStaticMarkup(
+      createElement(BusinessTable, { records: await getBusiness(filters), group: "revenue", filters, currency: "USD" }),
+    );
+  expect(await table()).not.toContain("Conversion rate");
+  expect(await overviewHtml()).not.toContain("Conversion rate");
+
+  api.open({ session_conversion_rate_summary: 5 });
+  expect((await getOverview(filters)).totals?.conversionRate).toBe(0.125);
+  expect(await table()).toContain("12.50%");
+  expect(await overviewHtml()).toContain("Conversion rate");
+});
+
+it("divides repeat revenue by standard net revenue, and says the workspace's is left out", async () => {
+  const api = setup();
+  const purchases = async () =>
+    renderToStaticMarkup(
+      createElement(BusinessTable, {
+        records: await getBusiness(filters),
+        group: "purchases",
+        filters,
+        currency: "USD",
+      }),
+    );
+  const note =
+    "New and repeat revenue, including Repeat / net revenue, uses SourceMedium&#x27;s standard definitions, not the workspace Net revenue v3.";
+  api.open();
+  const plain = await purchases();
+  expect(plain).toContain("75.00%");
+  expect(plain).not.toContain("standard definitions");
+  api.open({ [REVENUE]: 3 });
+  for (const row of await getBusiness(filters))
+    expect(businessRatios(row).repeat_share).toBe(row.period_date === "2026-09-07" ? null : 0.75);
+  const html = await purchases();
+  expect(html).toContain("75.00%");
+  expect(html).toContain(note);
+  // A definition that was not used is already named by its own note.
+  api.refuse(REVENUE, { ...UNAVAILABLE, reason: "cross_table" });
+  expect(await purchases()).not.toContain("New and repeat revenue, including");
+});
+
+it("dates a store by the numbers that have rows when a definition counts a missing side as zero", async () => {
+  const api = setup();
+  const spend = (zero_when_absent: boolean) => ({ [SPEND]: { keys: [SPEND], zero_when_absent } });
+  const status = async () => {
+    const data = await getStoreComparison(filters.range, [previous, null]);
+    const html = renderToStaticMarkup(
+      createElement(StoreComparisonTable, {
+        data: data.slice(0, 1),
+        range: filters.range,
+        plan: parseComparisonPlan({}, filters.range, "2026-09-20"),
+        params: {},
+        dates: reportDates({}, filters.range, null).fixed,
+        now: new Date("2026-09-20T12:00:00Z"),
+      }),
+    );
+    return { summary: data[0]?.summary, html };
+  };
+  api.open({ [SPEND]: 2 }, spend(true));
+  api.emptyStore(SPEND);
+  const zero = await status();
+  expect(zero.summary).toMatchObject({
+    revenue: "80",
+    spend: "0",
+    previous_spend: "0",
+    latest_date: "2026-09-07",
+    previous_latest_date: "2026-08-30",
+  });
+  expect(zero.html).toContain("Sep 7, 2026");
+  expect(zero.html).not.toContain("No rows in selected period");
+
+  // Net revenue with its own rows still dates the store.
+  api.open({ [REVENUE]: 3, [SPEND]: 2 }, spend(true));
+  api.emptyStore(SPEND);
+  expect((await status()).summary).toMatchObject({ revenue: "28", spend: "0", latest_date: "2026-09-03" });
+
+  // Without that rule the value is unknown, and so is its coverage.
+  api.open({ [SPEND]: 2 }, spend(false));
+  api.emptyStore(SPEND);
+  const unknown = await status();
+  expect(unknown.summary).toMatchObject({ spend: null, latest_date: null });
+  expect(unknown.html).toContain("No rows in selected period");
+});
+
+it("shows revenue drivers only when net revenue and orders use the same definitions as revenue per order", async () => {
+  const api = setup();
+  const refusal = { ...UNAVAILABLE, reason: "cross_table" };
+  const drivers = async (active: Record<string, number>, ...refused: string[]) => {
+    api.open(active);
+    api.completeSummary();
+    for (const metric of refused) api.refuse(metric, refusal);
+    return (await overviewHtml()).includes('aria-label="Revenue drivers"');
+  };
+  const both = { [REVENUE]: 3, [ORDERS]: 1 };
+  expect(await drivers(both)).toBe(true);
+  // Revenue per order then divides the workspace's net revenue by standard orders, and so does the split.
+  expect(await drivers({ [REVENUE]: 3 })).toBe(true);
+  // With one refused, revenue per order is standard, so it cannot split a change that reads the other's definition.
+  expect(await drivers(both, ORDERS)).toBe(false);
+  expect(await drivers(both, REVENUE)).toBe(false);
+  // With both refused, everything is standard again.
+  expect(await drivers(both, ORDERS, REVENUE)).toBe(true);
+  expect(await drivers({})).toBe(true);
+});
+
+it("labels a standard ratio's trend point with its value when the workspace has no row that day", async () => {
+  const api = setup();
+  api.open({ [REVENUE]: 3, [SPEND]: 2 });
+  api.refuse(SPEND, { ...UNAVAILABLE, reason: "cross_table" });
+  api.emptyPeriod();
+  const data = await getOverview(filters);
+  for (const mode of ["daily", "cumulative"] as const) {
+    const charts = overviewTrends(data.days, filters.range, mode, "USD", undefined, data.workspace?.replaced);
+    const [plotted, gap] = charts.find((chart) => chart.key === "mer")?.data ?? [];
+    expect(plotted).toMatchObject({ mer: 2, mer__display: "2.00x" });
+    expect(gap).toMatchObject({ mer: null, mer__display: "No data" });
+  }
 });

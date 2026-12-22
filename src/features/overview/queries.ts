@@ -47,7 +47,7 @@ export type OverviewMeasures = {
   mer?: number | null;
   /** The standard ratio when an operand was refused. */
   average?: number | null;
-  /** A workspace's commerce conversion rate (orders per website session); absent unless the workspace replaces it. */
+  /** A workspace's own conversion rate (SUMMARY_CATALOG_RATIOS); absent unless the workspace replaces it. */
   conversionRate?: number | null;
 };
 

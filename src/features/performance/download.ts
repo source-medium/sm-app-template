@@ -1,11 +1,11 @@
 import { appConfig } from "@/app.config";
 import { requireViewer } from "@/lib/auth/require-viewer";
-import { csvExport, csvResponse, scopeColumns } from "@/lib/csv.server";
+import { csvExport, csvResponse, exportError, scopeColumns } from "@/lib/csv.server";
 import { periodRange } from "@/lib/time-grain";
 import { getBusiness, getPlatforms } from "./queries";
 import { BUSINESS_FIELDS, PLATFORM_FIELDS, scopePlatformRecords, workspaceFields, type BusinessRecord } from "./rows";
 import { performanceOptions } from "./filters";
-import { workspaceColumns } from "@/lib/data/workspace-metrics";
+import { workspaceColumns, workspaceProblem } from "@/lib/data/workspace-metrics";
 
 /** Exact source measures and full-selection totals, scoped identically to the report. */
 export async function GET(request: Request): Promise<Response> {
@@ -20,6 +20,8 @@ export async function GET(request: Request): Promise<Response> {
         view === "business" ? await getBusiness(filters) : scopePlatformRecords(await getPlatforms(filters), platform);
       const fields = Object.keys(view === "business" ? BUSINESS_FIELDS : PLATFORM_FIELDS);
       const workspace = view === "business" ? (rows[0] as BusinessRecord | undefined)?.workspace : undefined;
+      const problem = workspaceProblem(workspace);
+      if (problem) return exportError(503, problem);
       // A ratio the workspace replaces is not computable from the exported measures, so it is exported itself.
       if (view === "business") {
         const replaced = workspaceFields(workspace);

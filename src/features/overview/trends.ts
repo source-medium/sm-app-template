@@ -140,7 +140,9 @@ export function overviewTrends(
       const binding = overviewBindings.find((item) => item.id === key);
       const inputs = trendInputs(key, replaced);
       const point = (row: OverviewDay | undefined, presented: ReturnType<typeof presentOverviewMeasures> | null) => {
-        const missing = !row || !presented || inputs.some((field) => row[field] == null);
+        // A refused ratio is standard, so it can have a value on a day its workspace input has none.
+        const missing =
+          !row || !presented || (presented[key].amount === null && inputs.some((field) => row[field] == null));
         return {
           value: chartValue(presented?.[key].amount ?? null),
           display: missing

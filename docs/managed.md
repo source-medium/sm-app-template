@@ -169,9 +169,10 @@ number they show that has a published replacement from SourceMedium: for every
 day, period, the whole selection and each store, with the selected sales
 channels. Ratios the dashboard computes, such as MER and revenue per order,
 divide the numbers shown; a replaced ratio is read whole. Conversion rate
-appears when the workspace replaces it. Downloads carry the same values and
-name the definitions and revisions they used. Reload after publishing or
-restoring.
+(`session_conversion_rate_summary`) appears when the workspace replaces it.
+Downloads carry the same values and name the definitions and revisions they
+used, and any they skipped with the reason. A CSV download returns an error
+when a definition could not be read. Reload after publishing or restoring.
 
 Each page names the definitions and revisions it used. When a definition
 cannot answer a view, for example because the dates reach past the store's
@@ -189,9 +190,10 @@ that reads and names the definitions sets `appliesDefinitions` on `ReportPage`.
 
 New and repeat purchases, revenue deductions, channel contributions and
 advertising platform rows split standard numbers, so they keep standard
-definitions and name the workspace ones they leave out. A sales channel
-selection the data API cannot send yet, such as `(none)`, a channel name with
-a dot, or more than 20 channels, keeps standard definitions. Sample data,
+definitions and name the workspace ones they leave out. Performance's Repeat /
+net revenue is such a split, so it divides standard amounts. A sales channel
+selection the data API cannot send yet, such as `(none)` or more than 20
+channels, keeps standard definitions. Sample data,
 self-hosted BigQuery and Live are always standard. A customer-maintained copy
 needs this template update.
 

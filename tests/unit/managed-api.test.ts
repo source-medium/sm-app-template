@@ -347,7 +347,7 @@ describe("context", () => {
   it("keeps every readable workspace definition and drops one this release cannot read instead of failing", async () => {
     const definitions = {
       order_net_revenue_summary: 3,
-      website_sessions_summary_order_rate: 1,
+      session_conversion_rate_summary: 1,
       "Bad Name": 2,
       order_count_summary: 0,
       total_ad_spend_summary: "4",
@@ -355,7 +355,7 @@ describe("context", () => {
     await expect(
       loadManagedContext(client(reply({ ...context, workspace_definitions: definitions }))),
     ).resolves.toMatchObject({
-      workspaceDefinitions: { order_net_revenue_summary: 3, website_sessions_summary_order_rate: 1 },
+      workspaceDefinitions: { order_net_revenue_summary: 3, session_conversion_rate_summary: 1 },
     });
     // One replacement's inputs never decide another's.
     const read = { keys: ["order_net_revenue_summary"], zero_when_absent: true };

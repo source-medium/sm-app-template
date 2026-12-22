@@ -257,7 +257,12 @@ function OverviewView({
     plan ? overviewChanges(report, plan, trendInputs(key, replaced, data.workspace?.standard)) : null;
   const standardChanges = plan ? slotChanges(plan, report.coverage) : null;
   const changes = changesOf("revenue");
-  const bridgeChanges = plan ? overviewChanges(report, plan, ["netRevenue", "orders"]) : null;
+  const drivers: OverviewField[] = ["netRevenue", "orders"];
+  const bridgeChanges = plan ? overviewChanges(report, plan, drivers) : null;
+  // When only one of the two keeps its standard value, revenue per order is standard and cannot split this change.
+  const mixedDrivers =
+    drivers.some((field) => data.workspace?.standard.includes(field)) &&
+    drivers.some((field) => replaced.includes(field));
   const mixed = trendMode === "cumulative" && OVERVIEW_MEASURE_KEYS.some((key) => readsWorkspace(key, replaced));
   const dayByDate = new Map(data.days.map((day) => [day.date, day]));
   const currentMeasures = presentOverviewMeasures(data.totals, currency);
@@ -323,7 +328,8 @@ function OverviewView({
   const standardCards: Record<OverviewMeasureKey, { label: string; description: string }> = {
     conversion_rate: {
       label: "Conversion rate",
-      description: "Orders per website session for this store. Advertising conversions per click are separate.",
+      description:
+        "Orders shoppers placed divided by website sessions. Subscription renewals are not counted. Advertising conversions per click are separate.",
     },
     revenue: {
       label: "Net revenue",
@@ -393,7 +399,7 @@ function OverviewView({
     const compared = slice.comparison?.data ?? null;
     const range = baseline?.range;
     const showDelta = changes?.[slot]?.show ?? false;
-    const showBridge = bridgeChanges?.[slot]?.show ?? false;
+    const showBridge = !mixedDrivers && (bridgeChanges?.[slot]?.show ?? false);
     // Daily lines align date by date, so they still show; period totals change only when coverage allows.
     const showLines = Boolean(range && compared);
     const bridge = showBridge ? revenueBridge(data.totals, compared?.totals ?? null) : null;

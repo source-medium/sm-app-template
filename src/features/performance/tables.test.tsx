@@ -57,7 +57,7 @@ it("shows a failed workspace read as a failed load and keeps the definitions in 
           conversion_rate: null,
           workspace: [
             { metric: "order_net_revenue_summary", label: "Net revenue", revision: 2, state: "applied" },
-            { metric: "website_sessions_summary_order_rate", label: "Conversion rate", revision: 4, state: "failed" },
+            { metric: "session_conversion_rate_summary", label: "Conversion rate", revision: 4, state: "failed" },
           ],
         },
       ]}

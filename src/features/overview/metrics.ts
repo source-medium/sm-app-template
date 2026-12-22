@@ -84,7 +84,7 @@ export const OVERVIEW_WORKSPACE = {
   netRevenue: { metric: SUMMARY_CATALOG_METRICS.order_net_revenue, label: "Net revenue", kind: "money" },
   orders: { metric: SUMMARY_CATALOG_METRICS.order_count, label: "Orders", kind: "number" },
   adSpend: { metric: SUMMARY_CATALOG_METRICS.ad_spend, label: "Ad spend", kind: "money" },
-  sessions: { metric: SUMMARY_CATALOG_METRICS.website_sessions, label: "Website sessions", kind: "number" },
+  sessions: { metric: SUMMARY_CATALOG_METRICS.website_sessions, label: "Website sessions", kind: "integer" },
   mer: { metric: SUMMARY_CATALOG_RATIOS.mer, label: "Marketing efficiency (MER)", kind: "number", otherwise: "ratio" },
   conversionRate: {
     metric: SUMMARY_CATALOG_RATIOS.conversion_rate,

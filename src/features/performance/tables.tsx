@@ -1,4 +1,9 @@
-import { workspaceProblem, workspaceStandardNote, workspaceSummary } from "@/lib/data/workspace-metrics";
+import {
+  standardSectionNote,
+  workspaceProblem,
+  workspaceStandardNote,
+  workspaceSummary,
+} from "@/lib/data/workspace-metrics";
 import "server-only";
 import { ErrorState } from "@/components/patterns/data-states";
 import { DataTable, type DataTableCell, type DataTableRow } from "@/components/patterns/data-table";
@@ -12,7 +17,13 @@ import { periodRange, periodStart } from "@/lib/time-grain";
 import { toChartNumber } from "@/lib/data/decode";
 import { decimalToNumber } from "@/lib/data/decimal";
 import type { PerformanceFilters } from "./queries";
-import { scopePlatformRecords, workspaceFields, type BusinessRecord, type PlatformRecord } from "./rows";
+import {
+  BUSINESS_WORKSPACE,
+  scopePlatformRecords,
+  workspaceFields,
+  type BusinessRecord,
+  type PlatformRecord,
+} from "./rows";
 import { businessRatios, platformRatios } from "./measures";
 import { adPlatformLabel } from "@/lib/ad-platforms";
 import { PlatformMark } from "@/components/patterns/platform-mark";
@@ -125,8 +136,21 @@ export function BusinessTable({
 }) {
   const workspace = records[0]?.workspace;
   const workspaceWarning = workspaceProblem(workspace);
-  // Ratios divide the numbers on screen, so they follow any workspace definition they read.
-  const workspaceNotes = [workspaceSummary(workspace), workspaceStandardNote(workspace)].filter(Boolean).join(" ");
+  // Ratios divide the numbers on screen, so they follow any workspace definition they read. Repeat revenue is a
+  // part of standard net revenue, so its share is the exception.
+  const { revenue } = BUSINESS_WORKSPACE;
+  const replacedRevenue = workspace?.find((item) => item.metric === revenue.metric && item.state !== "standard");
+  const purchasesNote =
+    group === "purchases" && replacedRevenue
+      ? standardSectionNote(
+          { [revenue.metric]: replacedRevenue.revision },
+          "New and repeat revenue, including Repeat / net revenue,",
+          [revenue],
+        )
+      : null;
+  const workspaceNotes = [workspaceSummary(workspace), workspaceStandardNote(workspace), purchasesNote]
+    .filter(Boolean)
+    .join(" ");
   const columns: Metric[] = [...BUSINESS_COLUMNS[group]];
   if (workspaceFields(workspace).has("conversion_rate") && group === "revenue")
     columns.push(["conversion_rate", "Conversion rate"]);

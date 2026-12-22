@@ -61,9 +61,10 @@ export type BusinessRecord = Omit<z.output<typeof BusinessRow>, "sessions"> & {
   sessions: bigint | number | null;
   /** A workspace's own MER for the period; absent unless the workspace replaces it. */
   mer?: number | null;
-  /** A workspace's commerce conversion rate for the period; absent unless the workspace replaces it. */
+  /** A workspace's own conversion rate for the period (SUMMARY_CATALOG_RATIOS); absent unless the workspace replaces it. */
   conversion_rate?: number | null;
   workspace?: WorkspaceStatus;
+  /** With workspace definitions: the summary's own row, and the numbers whose definition could not answer. */
   standard?: { fields: BusinessField[]; row: z.output<typeof BusinessRow> };
 };
 
@@ -86,7 +87,7 @@ export const BUSINESS_WORKSPACE = {
     label: "Repeat purchase orders",
     kind: "number",
   },
-  sessions: { metric: SUMMARY_CATALOG_METRICS.website_sessions, label: "Sessions", kind: "number" },
+  sessions: { metric: SUMMARY_CATALOG_METRICS.website_sessions, label: "Sessions", kind: "integer" },
   mer: { metric: SUMMARY_CATALOG_RATIOS.mer, label: "MER", kind: "number", otherwise: "ratio" },
   conversion_rate: {
     metric: SUMMARY_CATALOG_RATIOS.conversion_rate,

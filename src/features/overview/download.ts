@@ -1,10 +1,10 @@
 import { appConfig } from "@/app.config";
 import { requireViewer } from "@/lib/auth/require-viewer";
-import { csvExport, csvResponse, scopeColumns } from "@/lib/csv.server";
+import { csvExport, csvResponse, exportError, scopeColumns } from "@/lib/csv.server";
 import { getOverview } from "./queries";
 import { overviewOptions } from "./filters";
 import { overviewSummaryRows } from "./summary-rows";
-import { workspaceColumns } from "@/lib/data/workspace-metrics";
+import { workspaceColumns, workspaceProblem } from "@/lib/data/workspace-metrics";
 
 /** Re-read the applied summary filters; export period rows and one explicitly marked full total. */
 export async function GET(request: Request): Promise<Response> {
@@ -15,6 +15,8 @@ export async function GET(request: Request): Promise<Response> {
       const { params, storeId, range, mode } = scope;
       const filters = { storeId, range, ...overviewOptions(params) };
       const data = await getOverview(filters);
+      const problem = workspaceProblem(data.workspace?.status);
+      if (problem) return exportError(503, problem);
       const rows = overviewSummaryRows(data, filters);
       return csvResponse(
         `${mode}-summary-${filters.grain}-${range.from}-${range.to}.csv`,
