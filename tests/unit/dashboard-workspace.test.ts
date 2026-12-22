@@ -24,6 +24,7 @@ import { STANDARD_DEFINITIONS_NOTE, workspaceProblem, workspaceStandardNote } fr
 import { ReportPage } from "@/components/shell/report-page";
 import { DataRegion } from "@/components/patterns/data-region";
 import { reportDates } from "@/lib/filters";
+import { parseCsv } from "../../scripts/lib/reconciliation";
 
 vi.unmock("@/lib/request-scope");
 vi.mock("next/headers", () => ({
@@ -39,11 +40,13 @@ const RATE = "session_conversion_rate_summary";
 const SESSIONS = "website_sessions_summary";
 const ORDERS = "order_count_summary";
 const SPEND = "total_ad_spend_summary";
+const MER = "marketing_efficiency_ratio_summary";
 /** Each metric's values: first and last day of the current range, its whole total, and the previous range's. */
 const SERIES: Record<string, [string, string | null, string, string]> = {
   [REVENUE]: ["30.05", "13.25", "36.123456789", "10"],
   [RATE]: ["0.2", null, "0.125", "0.5"],
   [SPEND]: ["10", "5", "15", "3"],
+  [MER]: ["4", "2.5", "3.5", "1"],
   [ORDERS]: ["3", "2", "5", "4"],
   // A workspace may scale a count, so it need not be whole.
   [SESSIONS]: ["8.5", "3.25", "11.75", "2.5"],
@@ -184,6 +187,8 @@ function setup() {
           clicks: "100",
           conversions: "2",
           revenue: "10",
+          delivered_spend: "40",
+          delivered_conversions: "2",
         });
       expect(body.name).toBe("workspace_metric");
       calls.push(body);
@@ -577,6 +582,25 @@ it("exports whole-period values and the replaced conversion rate on both reports
     expect(csv).toContain("36.123456789");
     expect(csv).toContain("0.125");
   }
+});
+
+it("downloads a replaced MER in the report's own column, and ratios that divide the numbers beside them", async () => {
+  const api = setup();
+  const total = async (replaced: Record<string, number>) => {
+    api.open(replaced);
+    const url = "http://127.0.0.1:3000/export?store=acme-store&grain=week&from=2026-09-01&to=2026-09-07";
+    const csv = await (await businessCsv(new Request(url))).text();
+    expect(csv.split("\r\n", 1).join().match(/"mer"/g)).toHaveLength(1);
+    const row = parseCsv(csv).find((item) => item.row_type === "total");
+    assert(row);
+    return row;
+  };
+  const own = await total({ [MER]: 4 });
+  expect(own.mer).toBe("3.5");
+  expect(own).not.toHaveProperty("conversion_rate");
+  const followed = await total({ [REVENUE]: 3 });
+  expect(followed.revenue).toBe("36.123456789");
+  expect(Number(followed.mer)).toBeCloseTo(36.123456789 / 40, 9);
 });
 
 it("names the applied definitions in the Overview JSON download", async () => {

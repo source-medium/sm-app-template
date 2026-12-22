@@ -91,10 +91,28 @@ describe("performance fixtures", () => {
       spend_share: 0.4,
     });
     const platform = present(samplePlatforms(filters).find((row) => row.is_total));
+    const delivered = {
+      ...platform,
+      spend: "40",
+      delivered_spend: "40",
+      clicks: 10n,
+      impressions: 1000n,
+      revenue: 100,
+      conversions: 2.5,
+      delivered_conversions: 2.5,
+    };
+    const ratios = { ctr: 0.01, cpm: 40, cpc: 4, cvr: 0.25, roas: 2.5, average: 40, cpo: 16 };
+    expect(platformRatios(delivered)).toEqual(ratios);
+    // Spend and conversions that come with no impressions or clicks count toward ROAS and cost per conversion only.
+    expect(platformRatios({ ...delivered, spend: "50", conversions: 5 })).toEqual({
+      ...ratios,
+      roas: 2,
+      average: 20,
+      cpo: 10,
+    });
     expect(
-      platformRatios({ ...platform, spend: "40", clicks: 10n, impressions: 1000n, revenue: 100, conversions: 2.5 }),
-    ).toEqual({ ctr: 0.01, cpm: 40, cpc: 4, cvr: 0.25, roas: 2.5, average: 40, cpo: 16 });
-    expect(platformRatios({ ...platform, spend: null, clicks: 0n, conversions: null })).toMatchObject({
+      platformRatios({ ...delivered, spend: null, delivered_spend: null, clicks: 0n, conversions: null }),
+    ).toMatchObject({
       cpc: null,
       cpo: null,
       cvr: null,

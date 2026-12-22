@@ -43,7 +43,7 @@ project that the app can read. The app reads these:
 | `rpt_executive_summary_daily`                                                                                 | Overview, Performance tables, All stores, each store's first day of data |
 | `rpt_ad_performance_daily`                                                                                    | Paid marketing, Creatives, Performance tables                            |
 | `rpt_ad_creative_assets`                                                                                      | Creatives' assets and card images                                        |
-| `obt_orders`                                                                                                  | Orders, Geography, Attribution                                           |
+| `obt_orders`                                                                                                  | Orders, Geography, Order journeys, Attribution health                    |
 | `obt_order_lines`                                                                                             | Products, Inventory days of cover                                        |
 | `dim_product_variants`                                                                                        | Products thumbnails                                                      |
 | `rpt_cohort_ltv_by_first_valid_purchase_attribute_no_product_filters`                                         | Retention                                                                |
@@ -53,8 +53,8 @@ project that the app can read. The app reads these:
 | `obt_inventory_positions`                                                                                     | Inventory                                                                |
 | `rpt_shopify_order_fulfillment`, `rpt_fulfillment_backlog_daily`                                              | Fulfillment                                                              |
 | `obt_customer_support_tickets`, `obt_customer_support_ticket_messages`, `rpt_support_backlog_daily`           | Customer service                                                         |
-| `fct_order_attribution_signals`                                                                               | Orders detail, Attribution                                               |
-| `obt_purchase_journeys_with_mta_models`, `rpt_ad_attribution_performance_daily`                               | Attribution (experimental models)                                        |
+| `fct_order_attribution_signals`                                                                               | Orders detail, Order journeys                                            |
+| `obt_purchase_journeys_with_mta_models`, `rpt_ad_attribution_performance_daily`                               | The Attribution group's three reports (experimental models)              |
 | `dim_stores`                                                                                                  | Store list, time zones, reporting currency                               |
 | `dim_data_dictionary`, `dim_semantic_metric_catalog` (metadata dataset)                                       | [Metadata](#metadata)                                                    |
 
@@ -156,11 +156,11 @@ signals, Shopify fulfillment orders) are bounded with `utcNear` and `utcSince`
 in `src/features/commerce/bigquery.ts`. A local date is within a day of the UTC
 one, so they widen the store-local range by a day, and further where a record
 can come before what it belongs to: a ticket's reply is read from messages
-created up to two days before the period. `tests/test_commerce_sql.py` lists each
-history table's bounding columns and fails on a commerce read that bounds none;
+created up to two days before the period. `tests/sql_harness.py` lists each
+history table's bounding columns, and the SQL tests fail on a read that bounds none;
 the reads that creation time cannot bound (open subscriptions and tickets,
 tickets closed or charges processed long after creation, subscriber cohorts) are
-listed there by view.
+listed by view in `tests/test_commerce_sql.py`.
 
 ## Writing a query
 

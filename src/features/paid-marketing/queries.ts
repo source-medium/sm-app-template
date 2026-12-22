@@ -60,6 +60,8 @@ export type CampaignRow = AdMeasures & {
   campaignId: string;
   campaignName: string | null;
   channel: string;
+  /** NUMERIC: the spend on rows that report impressions or clicks, which CPC divides. */
+  deliveredSpend: string | null;
 };
 
 export type PaidMarketingFilters = ReportFilters & { channel: string | null; names?: AdNameRule[] };
@@ -74,7 +76,11 @@ export function campaignRatios(row: CampaignRow) {
   const spend = decimalToNumber(row.spend);
   const impressions = row.impressions === null ? null : toChartNumber(row.impressions);
   const clicks = row.clicks === null ? null : toChartNumber(row.clicks);
-  return { ctr: ratio(clicks, impressions), cpc: ratio(spend, clicks), roas: ratio(row.platformRevenue, spend) };
+  return {
+    ctr: ratio(clicks, impressions),
+    cpc: ratio(decimalToNumber(row.deliveredSpend), clicks),
+    roas: ratio(row.platformRevenue, spend),
+  };
 }
 
 export async function getPaidTrend(filters: PaidMarketingFilters): Promise<ChannelDay[]> {

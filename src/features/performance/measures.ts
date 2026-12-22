@@ -28,12 +28,13 @@ export function platformRatios(row: PlatformRecord) {
   const spend = decimalToNumber(row.spend);
   const clicks = row.clicks === null ? null : toChartNumber(row.clicks);
   const impressions = row.impressions === null ? null : toChartNumber(row.impressions);
-  const cpm = ratio(spend, impressions);
+  const deliveredSpend = decimalToNumber(row.delivered_spend);
+  const cpm = ratio(deliveredSpend, impressions);
   return {
     ctr: ratio(clicks, impressions),
     cpm: cpm === null ? null : cpm * 1000,
-    cpc: ratio(spend, clicks),
-    cvr: ratio(row.conversions, clicks),
+    cpc: ratio(deliveredSpend, clicks),
+    cvr: ratio(row.delivered_conversions, clicks),
     roas: ratio(row.revenue, spend),
     average: ratio(row.revenue, row.conversions),
     cpo: ratio(spend, row.conversions),
