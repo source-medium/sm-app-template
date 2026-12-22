@@ -84,11 +84,11 @@ Grain and traps:
 ## Sales channels and ad platforms
 
 `sm_channel` is where an order was sold. The summary relation publishes a row for
-every channel, including `draft_orders`, `exchanged`, `excluded` and
+every channel, including `exchanged`, `excluded` and
 `*_via_shopify` rows. Those are not sales, and `*_via_shopify` repeats orders
 already counted in their direct channel. SourceMedium counts these as valid:
-`online_dtc`, `amazon`, `retail`, `wholesale`, `tiktok_shop`, `walmart.com`,
-`target.com`, `ebay`, `etsy` and
+`online_dtc`, `amazon`, `retail`, `wholesale`, `draft_orders`, `tiktok_shop`,
+`walmart.com`, `target.com`, `ebay`, `etsy` and
 `shopify_marketplace_connect_unknown_marketplace`.
 
 Summary order measures count valid channels only, through `summaryMeasure()` in

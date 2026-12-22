@@ -13,6 +13,7 @@ it("counts summary order measures on the catalog's valid sales channels and spen
   for (const name of ["total_ad_spend_summary", "website_sessions_summary", "marketing_efficiency_ratio_summary"])
     expect(published(name)?.has_filter).toBe(false);
   expect(summaryMeasure("order_count")).toBe(`IF(${VALID_SALES_CHANNEL_SQL}, order_count, 0)`);
+  expect(isValidSalesChannel("draft_orders")).toBe(true);
   expect(isValidSalesChannel("tiktok_shop")).toBe(true);
   expect(isValidSalesChannel("walmart.com")).toBe(true);
   expect(isValidSalesChannel("target.com")).toBe(true);
