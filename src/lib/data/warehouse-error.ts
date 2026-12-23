@@ -21,6 +21,8 @@ export type WarehouseErrorKind =
   | "incompatible_schema"
   | "result_too_large"
   | "time_zone_unknown"
+  | "workspace_definition_changed"
+  | "workspace_definition_unavailable"
   | "unknown";
 
 const COPY: Record<WarehouseErrorKind, { title: string; remedy: string }> = {
@@ -86,6 +88,14 @@ const COPY: Record<WarehouseErrorKind, { title: string; remedy: string }> = {
     title: "This store's time zone is not published",
     remedy:
       "Report dates follow each store's SourceMedium time zone. This store has none in dim_stores and no recent orders to read it from. Ask your SourceMedium admin to set the store's time zone.",
+  },
+  workspace_definition_changed: {
+    title: "A workspace definition changed",
+    remedy: "Someone published a new revision of a workspace metric while this page loaded. Reload the page.",
+  },
+  workspace_definition_unavailable: {
+    title: "A workspace definition cannot answer this view",
+    remedy: "The page shows the standard definition for this number instead.",
   },
   unknown: {
     title: "Something went wrong",

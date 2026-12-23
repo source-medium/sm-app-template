@@ -6,8 +6,10 @@ import { formatMeasure, formatMoney, formatMoneyIn } from "@/lib/format";
 import type { PurchaseMix, PurchaseMeasures } from "./queries";
 import { SectionHeader } from "@/components/patterns/section-header";
 
-export function unclassified(totals: PurchaseMeasures | null, mix: PurchaseMix | null): PurchaseMeasures {
-  const first = mix?.first,
+/** The standard headline total less both groups. It reconciles the summary's own totals, never a workspace definition. */
+export function unclassified(mix: PurchaseMix | null): PurchaseMeasures {
+  const totals = mix?.total,
+    first = mix?.first,
     repeat = mix?.repeat;
   return {
     netRevenue:
@@ -22,15 +24,11 @@ export function unclassified(totals: PurchaseMeasures | null, mix: PurchaseMix |
 }
 
 export function OverviewPurchases({
-  totals,
-  priorTotals,
   current,
   previous,
   comparedTo,
   currency,
 }: {
-  totals?: PurchaseMeasures | null;
-  priorTotals?: PurchaseMeasures | null;
   current: PurchaseMix | null;
   previous: PurchaseMix | null;
   comparedTo?: string;
@@ -39,8 +37,8 @@ export function OverviewPurchases({
 }) {
   const money = formatMoneyIn(currency);
   const rows = (["first", "repeat", "unclassified"] as const).map((key) => {
-    const measures = key === "unclassified" ? unclassified(totals ?? null, current) : current?.[key];
-    const baseline = key === "unclassified" ? unclassified(priorTotals ?? null, previous) : previous?.[key];
+    const measures = key === "unclassified" ? unclassified(current) : current?.[key];
+    const baseline = key === "unclassified" ? unclassified(previous) : previous?.[key];
     const revenue = measures?.netRevenue ?? null;
     const orders = measures?.orders ?? null;
     return {

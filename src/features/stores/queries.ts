@@ -9,6 +9,7 @@ import { sampleStoreComparison } from "./sample";
 import type { BaselineRanges } from "@/lib/comparison";
 
 export type StoreComparison = {
+  workspace?: import("@/lib/data/workspace-metrics").WorkspaceStatus;
   store: StoreOption;
   currency: string | null;
   summary: StoreSummary | null;
@@ -21,18 +22,20 @@ export type StoreComparison = {
 export async function getStoreComparison(range: DateRange, baselines: BaselineRanges): Promise<StoreComparison[]> {
   const access = await requireViewer();
   if (access.storeId !== null) throw new StoreAccessError();
-  const { stores, rows, starts } =
+  const { stores, rows, starts, workspace } =
     access.mode === "live"
       ? await queryStoreComparison(range, baselines)
       : await loadStores().then((stores) => ({
           stores,
           rows: sampleStoreComparison(stores, range, baselines),
           starts: [],
+          workspace: undefined,
         }));
   const summaries = new Map(rows.map((row) => [row.sm_store_id, row]));
   const dataStarts = new Map(starts?.map((row) => [row.sm_store_id, row.data_start]));
   return stores.map((store) => ({
     store,
+    ...(workspace ? { workspace } : {}),
     currency: reportingCurrency(store, access),
     summary: summaries.get(store.id) ?? null,
     dataStart: dataStarts.get(store.id) ?? null,
