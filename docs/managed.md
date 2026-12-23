@@ -40,7 +40,11 @@ Approve the edit in Urchin if prompted and open the checked link with the same a
 
 ### Instructions for coding agents
 
-1. Confirm the workspace and team app with `get_app`. Use the helper URL, checksum
+1. Confirm the workspace and team app with `get_app`. For a copied dashboard prompt,
+   pass its `app_id` and require an exact match with the returned `team_id` or
+   `fork_id`. On denial or mismatch, stop before Git access and check the connected
+   workspace with the user. Never drop the ID or change destinations. Use the
+   returned `team_id` for `get_git_access`. Use the helper URL, checksum
    and instructions from that tool alone. Verify the checksum in a private directory
    outside the checkout. Send only the public key to `get_git_access`. Pass the sealed
    response to the helper on stdin. Keep keys and grants out of the app, logs, shell

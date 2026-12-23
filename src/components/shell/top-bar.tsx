@@ -64,6 +64,7 @@ export function TopBar({ mode, viewer }: { mode: "sample" | "live"; viewer: View
           mode={mode}
           build={buildId()}
           hosting={hosted ? "sourcemedium" : undefined}
+          appId={hosted ? config.hosted.appId : undefined}
           codeSource={hosted ? config.hosted.codeSource : undefined}
         />
         <ModeChip mode={mode} />

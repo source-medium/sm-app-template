@@ -97,9 +97,15 @@ describe("composeAgentPrompt", () => {
   it.each(["template", "repository", null] as const)(
     "offers personal previews for hosted %s edits only",
     (codeSource) => {
-      const hosted = { ...context, hosting: "sourcemedium" as const, codeSource };
+      const hosted = {
+        ...context,
+        hosting: "sourcemedium" as const,
+        codeSource,
+        appId: "0b2c3d4e-0000-4000-8000-000000000001",
+      };
       for (const intent of AGENT_INTENTS) {
         const prompt = composeAgentPrompt(intent.id, "Check this", hosted);
+        expect(prompt.includes(`get_app({"app_id":"${hosted.appId}"})`)).toBe(intent.changesCode);
         expect(prompt.includes("get_git_access")).toBe(intent.changesCode);
         expect(prompt.includes("helper and checksum from get_app")).toBe(intent.changesCode);
         expect(prompt.includes("full commit and changed report path")).toBe(intent.changesCode);
@@ -108,6 +114,23 @@ describe("composeAgentPrompt", () => {
       }
     },
   );
+
+  it("stops before Git if a preview belongs to another workspace or fork", () => {
+    const appId = "0b2c3d4e-0000-4000-8000-000000000002";
+    const prompt = composeAgentPrompt("change", "Update this preview", {
+      ...context,
+      hosting: "sourcemedium",
+      codeSource: "repository",
+      appId,
+    });
+    expect(prompt).toContain(`get_app({"app_id":"${appId}"})`);
+    expect(prompt).toContain("must match team_id or fork_id");
+    expect(prompt).toContain("If denied or mismatched, stop before Git access");
+    expect(prompt).toContain("use the returned team_id for get_git_access");
+    expect(composeAgentPrompt("change", "Update", { ...context, hosting: "sourcemedium" })).not.toContain(
+      "get_git_access",
+    );
+  });
 
   it("sends a SourceMedium-hosted app's changes through its repository and preview, never sm-cloud", () => {
     const hosted = composeAgentPrompt("add", "Add a chart", { ...context, mode: "live", hosting: "sourcemedium" });
