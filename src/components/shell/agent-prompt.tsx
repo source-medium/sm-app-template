@@ -196,7 +196,7 @@ export function AgentPrompt(app: Pick<AgentPageContext, "mode" | "build" | "host
               <SheetTitle>Vibe code</SheetTitle>
               <SheetDescription>
                 {hosting === "sourcemedium"
-                  ? "Write a request here, then paste it into Claude Code or Codex. With SourceMedium connected, the agent makes a private preview and leaves the team app as it is. It can also work in this app's own copy of its code."
+                  ? "Write a request here, then paste it into Claude Code or Codex. With SourceMedium connected, the agent makes a private preview, and you publish it to your team when you like it. It can also work in this app's own copy of its code."
                   : "Prepare a request for Codex, Claude Code, or your coding agent."}
               </SheetDescription>
             </SheetHeader>
@@ -382,7 +382,7 @@ function HostedCodeSteps({ fromTemplate }: { fromTemplate: boolean }) {
         {fromTemplate ? "This version runs the standard template" : "No copy of this app's code yet?"}
       </h3>
       <p className="mt-1 text-muted-foreground">
-        To change the app for your whole team, a workspace admin or editor sets up its GitHub copy once:
+        To keep this app's code in your own GitHub instead, a workspace admin or editor sets it up once:
       </p>
       <ol className="mt-2 list-decimal space-y-1 pl-5">
         <li>

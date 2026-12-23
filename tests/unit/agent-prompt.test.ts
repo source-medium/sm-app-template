@@ -109,7 +109,8 @@ describe("composeAgentPrompt", () => {
         expect(prompt.includes("get_git_access")).toBe(intent.changesCode);
         expect(prompt.includes("helper and checksum from get_app")).toBe(intent.changesCode);
         expect(prompt.includes("full commit and changed report path")).toBe(intent.changesCode);
-        expect(prompt.includes("Stop before publishing")).toBe(intent.changesCode);
+        expect(prompt.includes("give me the publish_url")).toBe(intent.changesCode);
+        expect(prompt.includes("never open that page yourself")).toBe(intent.changesCode);
         expect(composeAgentPrompt(intent.id, "Check this", context)).not.toContain("get_git_access");
       }
     },
