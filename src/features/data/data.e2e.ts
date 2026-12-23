@@ -13,8 +13,8 @@ test("explore your data: find a metric, understand it, and open its report in th
   requests.length = 0;
   // 1. Search filters the loaded catalog locally and records the search in the URL.
   await page.getByLabel("Search metrics", { exact: true }).pressSequentially("net revenue");
-  // Revenue before and after refunds, the executive summary, and MER mention net revenue.
-  await expect(list.getByRole("listitem")).toHaveCount(4);
+  // Revenue before and after refunds, the executive summary, average order value, and MER mention net revenue.
+  await expect(list.getByRole("listitem")).toHaveCount(5);
   await expect(page).toHaveURL(/q=net\+revenue/);
   // 2. Open the metric: plain meaning first, technical details on request.
   await list.getByRole("button", { name: /Net Revenue \(Executive Summary\)/ }).click();
@@ -32,7 +32,7 @@ test("explore your data: find a metric, understand it, and open its report in th
 });
 
 for (const { name, query, category, chip, count } of [
-  { name: "search", query: "order count", category: "", chip: "All categories", count: 4 },
+  { name: "search", query: "order count", category: "", chip: "All categories", count: 5 },
   { name: "category", query: "revenue", category: "obt_orders", chip: "Orders", count: 2 },
 ]) {
   test(`explore your data: Back restores the URL's ${name} and matching results`, async ({ page }) => {

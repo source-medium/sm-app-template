@@ -1,5 +1,6 @@
 import type { Definitions, Replaceable, WorkspaceStatus } from "@/lib/data/workspace-metrics";
 import { SUMMARY_CATALOG_METRICS, SUMMARY_CATALOG_RATIOS } from "@/lib/summary-measures";
+import type { OverviewMeasureKey } from "./measures";
 import type { OverviewField } from "./queries";
 import type { MetricBinding } from "@/lib/metric-binding";
 import { REVIEWED_METRICS, reviewedMetric } from "@/lib/reviewed-metrics";
@@ -61,10 +62,11 @@ export const overviewBindings = [
   {
     ...base,
     id: "average",
-    label: "Revenue per order",
+    label: "Average order value",
+    canonical: reviewedMetric("average_order_value_net_summary"),
     calculation: `SUM(${summaryMeasure("order_net_revenue")}) / SUM(${summaryMeasure("order_count")})`,
     numerator: "Summary net revenue",
-    denominator: "Orders, not valid-order count",
+    denominator: "Summary orders",
     fields: ["order_net_revenue", "order_count"],
     format: "currency",
   },
@@ -86,6 +88,7 @@ export const OVERVIEW_WORKSPACE = {
   adSpend: { metric: SUMMARY_CATALOG_METRICS.ad_spend, label: "Ad spend", kind: "money" },
   sessions: { metric: SUMMARY_CATALOG_METRICS.website_sessions, label: "Website sessions", kind: "integer" },
   mer: { metric: SUMMARY_CATALOG_RATIOS.mer, label: "Marketing efficiency (MER)", kind: "number", otherwise: "ratio" },
+  average: { metric: SUMMARY_CATALOG_RATIOS.average, label: "Average order value", kind: "number", otherwise: "ratio" },
   conversionRate: {
     metric: SUMMARY_CATALOG_RATIOS.conversion_rate,
     label: "Conversion rate",
@@ -131,12 +134,15 @@ export function loadedRevisions(status: WorkspaceStatus | undefined): OverviewRe
   );
 }
 
-const OWN_FIELD: Record<string, OverviewField> = {
+/** The number each measure shows. A ratio's is the workspace's own, or absent when the page divides its inputs. */
+export const MEASURE_FIELD: Record<OverviewMeasureKey, OverviewField> = {
   revenue: "netRevenue",
   orders: "orders",
+  average: "average",
   spend: "adSpend",
-  sessions: "sessions",
   mer: "mer",
+  sessions: "sessions",
+  conversion_rate: "conversionRate",
 };
 
 /**
@@ -161,9 +167,9 @@ export function overviewMetrics(
     dateBasis: "The reporting date in the published workspace definition.",
     attribution: "Workspace definition over confirmed history.",
   });
-  const metrics: MetricBinding[] = overviewBindings.map((item: MetricBinding) => {
-    const own = OWN_FIELD[item.id];
-    if (own && revisions[own]) return workspace(item.id, own, item.format);
+  const metrics: MetricBinding[] = overviewBindings.map((item: MetricBinding & { id: OverviewMeasureKey }) => {
+    const own = MEASURE_FIELD[item.id];
+    if (revisions[own]) return workspace(item.id, own, item.format);
     const inputs = ratioInputs(item.id, standard).filter((field) => revisions[field]);
     if (inputs.length === 0) return item;
     const { canonical: _standard, ...rest } = item;

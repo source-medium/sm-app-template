@@ -53,7 +53,7 @@ export const liveCards: Record<Family, LiveCard[]> = {
     { metric: "order_count_summary", label: "Orders", better: "higher" },
     { metric: "new_customer_order_count_summary", label: "New customer orders", better: "higher" },
     { metric: "repeat_customer_order_count_summary", label: "Repeat customer orders", better: "higher" },
-    { metric: "average_order_value_gross", label: "Average order value", better: "higher" },
+    { metric: "average_order_value_gross", label: "Average order value (gross)", better: "higher" },
     { metric: "order_gross_revenue_summary", label: "Gross checkout sales", better: "higher" },
     { metric: "order_discounts_summary", label: "Discounts", better: "neutral" },
   ],

@@ -38,7 +38,7 @@ const BUSINESS_COLUMNS: Record<MetricGroup, readonly Metric[]> = {
   revenue: [
     ["revenue", "Net revenue"],
     ["orders", "Orders"],
-    ["average", "Net revenue / order"],
+    ["average", "AOV"],
     ["sessions", "Sessions"],
     ["gross", "Gross revenue"],
     ["discounts", "Discounts"],
@@ -56,10 +56,10 @@ const BUSINESS_COLUMNS: Record<MetricGroup, readonly Metric[]> = {
   purchases: [
     ["first_revenue", "New purchase revenue"],
     ["first_orders", "New purchase orders"],
-    ["first_average", "New revenue / order"],
+    ["first_average", "New purchase AOV"],
     ["repeat_revenue", "Repeat purchase revenue"],
     ["repeat_orders", "Repeat purchase orders"],
-    ["repeat_average", "Repeat revenue / order"],
+    ["repeat_average", "Repeat purchase AOV"],
     ["repeat_share", "Repeat / net revenue"],
   ],
 };
@@ -209,9 +209,10 @@ export function BusinessTable({
           Newest periods first. Weeks start Monday; edge weeks and months include only the selected dates. Totals cover
           the full selection. Demand is the published gross revenue after discounts, before returns. Refunds and
           discounts retain their published signs. Orders are published order measures across every selected sales
-          channel. New and repeat figures are order measures, not unique customers; classification may not cover every
-          order. MER uses net revenue. Ratios use period sums; missing or zero denominators stay blank. A number with a
-          workspace definition is read whole for each period, and ratios divide the numbers shown.
+          channel. AOV is net revenue divided by orders. New and repeat figures are order measures, not unique
+          customers; classification may not cover every order. MER uses net revenue. Ratios use period sums; missing or
+          zero denominators stay blank. A number with a workspace definition is read whole for each period, and ratios
+          divide the numbers shown.
         </p>
       </Disclosure>
     </section>

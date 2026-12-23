@@ -40,7 +40,7 @@ it("folds alias rows into their primary metric, groups by the published category
   expect(metrics[0]?.category).toBe(base.underlying_model);
   const found = metrics.find((metric) => matchesSearch(metric, "AOV"));
   expect(found?.metric_name).toBe("average_order_value_net");
-  expect(metrics.some((metric) => matchesSearch(metric, "no such"))).toBe(false);
+  expect(metrics.some((metric) => matchesSearch(metric, "unpublished"))).toBe(false);
   expect(metricCategory({ ...base, metric_category: "period_comparison" })).toBe("Period comparison");
   expect(metricCategory({ ...base, metric_category: " revenue " })).toBe("Revenue");
   expect(firstSentence("First sentence. Second one.")).toBe("First sentence.");

@@ -9,13 +9,14 @@ import {
   type Definitions,
 } from "@/lib/data/workspace-metrics";
 import {
+  MEASURE_FIELD,
   OVERVIEW_STANDARD_SECTIONS,
   OVERVIEW_WORKSPACE,
   contextRevisions,
   loadedRevisions,
   overviewMetrics,
 } from "./metrics";
-import { OVERVIEW_RELATION } from "./rows";
+import { OVERVIEW_RELATION, ratioInputs } from "./rows";
 import { appConfig } from "@/app.config";
 import Link from "next/link";
 import type { Metadata } from "next";
@@ -259,10 +260,12 @@ function OverviewView({
   const changes = changesOf("revenue");
   const drivers: OverviewField[] = ["netRevenue", "orders"];
   const bridgeChanges = plan ? overviewChanges(report, plan, drivers) : null;
-  // When only one of the two keeps its standard value, revenue per order is standard and cannot split this change.
+  // The split divides the revenue and orders shown, so it is left out when average order value does not: the workspace
+  // defines it, or it is standard while one of the two is the workspace's.
   const mixedDrivers =
-    drivers.some((field) => data.workspace?.standard.includes(field)) &&
-    drivers.some((field) => replaced.includes(field));
+    replaced.includes("average") ||
+    (ratioInputs("average", data.workspace?.standard).length === 0 &&
+      drivers.some((field) => replaced.includes(field)));
   const mixed = trendMode === "cumulative" && OVERVIEW_MEASURE_KEYS.some((key) => readsWorkspace(key, replaced));
   const dayByDate = new Map(data.days.map((day) => [day.date, day]));
   const currentMeasures = presentOverviewMeasures(data.totals, currency);
@@ -342,9 +345,8 @@ function OverviewView({
         "Published order counts on the valid sales channels within the selected scope. Counts can include later Shopify cancellations. Order detail uses valid orders only by default.",
     },
     average: {
-      label: "Revenue per order",
-      description:
-        "Net revenue divided by Orders for the same store and period. It uses the published summary count, so it can differ from average revenue per valid order.",
+      label: "Average order value",
+      description: "Net revenue divided by orders for the same store and period.",
     },
     spend: {
       label: "Ad spend",
@@ -363,18 +365,9 @@ function OverviewView({
     },
   };
   // A number the workspace replaces is described by its definition; ratios keep their words and follow their inputs.
-  const OWN: Partial<Record<OverviewMeasureKey, OverviewField>> = {
-    revenue: "netRevenue",
-    orders: "orders",
-    spend: "adSpend",
-    sessions: "sessions",
-    mer: "mer",
-    conversion_rate: "conversionRate",
-  };
   const cards = Object.fromEntries(
     OVERVIEW_MEASURE_KEYS.map((key) => {
-      const field = OWN[key];
-      const revision = field && revisions[field];
+      const revision = revisions[MEASURE_FIELD[key]];
       return [
         key,
         revision
@@ -481,13 +474,13 @@ function OverviewView({
           <ChangeBridge
             items={[
               { label: "Order volume", value: toUnits(bridge.volume) },
-              { label: "Revenue per order", value: toUnits(bridge.value) },
+              { label: "Average order value", value: toUnits(bridge.value) },
             ]}
             totalLabel="Net change"
             format={(n) => formatMoney(fromUnits(n), currency)}
           />
           <p className="mt-auto text-xs text-muted-foreground">
-            Volume uses the earlier revenue per order. The remaining change comes from revenue per order.
+            Volume uses the earlier average order value. The remaining change comes from average order value.
           </p>
         </section>
       ),

@@ -43,6 +43,8 @@ export const SUMMARY_CATALOG_METRICS = {
 export const SUMMARY_CATALOG_RATIOS = {
   /** Net revenue / ad spend. The dashboards compute it, so replacing an input also changes it. */
   mer: "marketing_efficiency_ratio_summary",
+  /** Net revenue / orders. Computed and replaced as MER is. */
+  average: "average_order_value_net_summary",
   /**
    * Orders shoppers placed / website sessions. Subscription renewals are not counted, so it is not `order_count` /
    * `website_sessions`, and the dashboards show it only from a workspace's own definition. Not ad conversions per click.
