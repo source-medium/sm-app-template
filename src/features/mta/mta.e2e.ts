@@ -101,9 +101,7 @@ test("An ad opens its creative assets, and Back returns to the same breakdown", 
 
 test("Attribution health leads with compared shares, then explains what attribution cannot credit", async ({
   page,
-  context,
 }) => {
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const health = PAGE.replace("/multi-touch-attribution", "/attribution-health");
   await page.goto(health);
   await expect(page.getByRole("heading", { name: "Attribution health", exact: true, level: 1 })).toBeVisible();
@@ -130,9 +128,6 @@ test("Attribution health leads with compared shares, then explains what attribut
     .click();
   await expect(page).toHaveURL(/#reasons$/);
   await expect(page.getByRole("table", { name: "Tags behind Tagged, but no channel rule matches" })).toBeVisible();
-  await page.getByRole("button", { name: "Copy request" }).click();
-  await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("Shopify / Web");
   const excluded = await reasons.getByRole("row").count();
   // Renewals are left out until included, from the note that counts them or from the filters.
   const left = page.getByText(/^[\d,]+ subscription renewals are left out\./);

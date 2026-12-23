@@ -10,6 +10,7 @@ import {
   getExamples,
   getHealth,
   getHealthTags,
+  getNotCredited,
   getSpend,
 } from "@/features/mta/queries";
 
@@ -23,6 +24,7 @@ it("emits the statements for the offline warehouse check", async () => {
   const loads = {
     mta_depth: () => getDepth({ ...orders, dimension: "marketing_channel", minValues: 1 }),
     mta_depth_by_ad: () => getDepth(byAd),
+    mta_not_credited: () => getNotCredited({ ...orders, dimension: "marketing_channel", minValues: 1 }),
     mta_credit_by_ad: () => getCredit(byAd),
     mta_days_by_ad: () => getDays(byAd),
     mta_compare: () => getComparison(orders),

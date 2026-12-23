@@ -17,6 +17,7 @@ import {
   useReactTable,
   type ColumnDef,
   type CellContext,
+  type RowData,
   type SortingState,
 } from "@tanstack/react-table";
 import { ArrowDown, ArrowUp, ArrowUpDown, ExternalLink } from "lucide-react";
@@ -24,6 +25,8 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
+import { hasPlatformMark } from "@/lib/platform-marks";
+import { PlatformMark } from "./platform-mark";
 import { Disclosure } from "@/components/ui/disclosure";
 import type { ChangeTone } from "@/lib/comparison";
 import { CHANGE_TONE_CLASS } from "./change-tone";
@@ -47,6 +50,12 @@ export type DataTableCell = {
   /** `href` is a page in another system, such as a help desk: it opens in a new tab. */
   external?: boolean;
   leading?: React.ReactNode;
+  /**
+   * The platform this value names (an ad platform, marketing channel, tracking tool, marketplace or help desk).
+   * Its mark sits before the name, after `leading`; where any row's value in a column has one, every row of that
+   * column keeps its space.
+   */
+  platform?: string | null;
   /** An independent action below the cell value, outside its primary link. */
   secondary?: React.ReactNode;
   /**
@@ -56,6 +65,14 @@ export type DataTableCell = {
   clamp?: boolean;
 };
 export type DataTableRow = { id: string; cells: Record<string, DataTableCell> };
+
+declare module "@tanstack/react-table" {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- an augmentation repeats the library's parameters
+  interface ColumnMeta<TData extends RowData, TValue> {
+    /** Some row's value names a platform with a mark. */
+    hasMarks?: boolean;
+  }
+}
 
 /**
  * The cell's text; a clamped name breaks anywhere, since ad names rarely have spaces, and is capped
@@ -74,13 +91,21 @@ function CellName({ cell }: { cell: DataTableCell }) {
 function DataCell({ row, column }: CellContext<DataTableRow, unknown>) {
   const cell = row.original.cells[column.id];
   if (!cell) return null;
-  const besideLeading = Boolean(cell.clamp && cell.leading && cell.secondary);
+  const leading = column.columnDef.meta?.hasMarks ? (
+    <>
+      <Fragment>{cell.leading}</Fragment>
+      <PlatformMark platform={cell.platform} reserve />
+    </>
+  ) : (
+    cell.leading
+  );
+  const besideLeading = Boolean(cell.clamp && leading && cell.secondary);
   // `leading` and `secondary` come from the server and can still be streaming here, when React warns that
   // an element beside a sibling has no key. Alone in a Fragment, each needs none.
   // A leading image belongs to the row's link: the picture opens the same detail as its name.
-  const content = cell.leading ? (
+  const content = leading ? (
     <div className="flex min-w-0 items-center gap-3">
-      <Fragment>{cell.leading}</Fragment>
+      <Fragment>{leading}</Fragment>
       {besideLeading ? (
         <span className="flex min-w-0 flex-col gap-1">
           <CellName cell={cell} />
@@ -114,7 +139,7 @@ function DataCell({ row, column }: CellContext<DataTableRow, unknown>) {
         href={cell.href}
         onNavigate={cell.onNavigate}
         scroll={false}
-        className={cn("font-medium text-primary underline-offset-4 hover:underline", cell.leading && "block")}
+        className={cn("font-medium text-primary underline-offset-4 hover:underline", leading && "block")}
       >
         {content}
       </Link>
@@ -179,6 +204,7 @@ export function DataTable({
     },
     enableSorting: column.sortable ?? true,
     sortUndefined: "last",
+    meta: { hasMarks: hasPlatformMark(rows.map((row) => row.cells[column.key]?.platform)) },
     cell: DataCell,
   }));
 

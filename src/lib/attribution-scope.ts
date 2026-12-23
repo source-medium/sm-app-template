@@ -103,7 +103,7 @@ export function scopeSummary(scope: OrderScope) {
   ];
 }
 
-/** Keep free-text searches in the report URL. Agent prompts and support drafts only name them. */
+/** Keep free-text searches in the report URL. Agent prompts only name them. */
 export function shareableScope(scope: OrderScope) {
   const filters = scopeParams(scope, FIXED_KEYS);
   return { filters, omissions: SEARCH_KEYS.filter((key) => scope[key]).map((key) => SEARCH[key] + " search") };

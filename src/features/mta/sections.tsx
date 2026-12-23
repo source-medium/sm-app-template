@@ -5,7 +5,6 @@ import {
   type DataTableColumn,
   type DataTableRow,
 } from "@/components/patterns/data-table";
-import { PlatformMark } from "@/components/patterns/platform-mark";
 import { KpiCard, kpiPairs, kpiPhonePairs, kpiStrip } from "@/components/patterns/kpi-card";
 import { SectionHeader } from "@/components/patterns/section-header";
 import { Disclosure } from "@/components/ui/disclosure";
@@ -22,8 +21,18 @@ import {
   moneyAxis,
 } from "@/lib/format";
 import { AdThumbnail } from "./ad-thumbnail";
-import { MAX_ADS, MTA_DIMENSIONS, MTA_LOOKBACK_DAYS, type Ads, type Credit, type Days, type Depth } from "./rows";
-import { DEPTH_CAP } from "./rows";
+import { NOT_CREDITED, type NotCredited } from "./health-rows";
+import {
+  creditedBy,
+  DEPTH_CAP,
+  MAX_ADS,
+  MTA_LOOKBACK_DAYS,
+  type Ads,
+  type Credit,
+  type Days,
+  type Depth,
+  type MTA_DIMENSIONS,
+} from "./rows";
 
 type Money = (value: string | number | null) => string;
 /** The chart shows this many values; the table lists them all. */
@@ -55,6 +64,11 @@ const rollupLabel = (count: bigint) => `All other values (${formatCount(count)})
 /** Marketing channels are warehouse codes, shown as the Order journeys page shows them; other values are names. */
 const valueText = (dimension: Dimension, value: string) =>
   dimension.value === "marketing_channel" ? formatLabel(value) : value;
+/** A dimension value's cell, which names a platform where the values are marketing channels. */
+const dimensionCell = (dimension: Dimension, label: string, value: string | null): DataTableCell => ({
+  ...valueCell(label, value),
+  platform: dimension.value === "marketing_channel" ? value : null,
+});
 const TAG_PREFIX = /^\[[^\]]*\]\s*/;
 /** A platform ID is a long run of digits; a short number in parentheses, such as a year, stays part of the name. */
 const ID_SUFFIX = /\s*\((\d{6,})\)$/;
@@ -90,17 +104,42 @@ const axisLabels = (labels: string[]) => {
   );
 };
 
+/** The crediting rule a breakdown's numbers do not show. */
+const BRAND_SEARCH_RULE = "Brand search gets credit only when no other marketing can.";
+/** Campaigns, ad groups and ads label the channel credit, so what names none is a row, not a gap in the total. */
+const unmatchedRule = (dimension: Dimension) =>
+  `Each purchase is credited once, and ${dimension.many} describe the visit that earned it. Credit for visits with no ${dimension.one} from your ad platforms, such as organic search, is under ${dimension.unmatched}.`;
+
+/** What the channel models leave out, and how many purchases had nothing else to credit. */
+function NotCreditedNote({ rows, money }: { rows: NotCredited[]; money: Money }) {
+  return (
+    <p className="text-sm text-muted-foreground">
+      Email and SMS get no first-touch or linear channel credit. Last touch credits them only where that is turned on
+      for your account. Not credited:{" "}
+      {NOT_CREDITED.map(({ value, label }) => {
+        const row = rows.find((item) => item.reason === value);
+        const purchases = row?.purchases ?? 0n;
+        return `${label} ${formatCount(purchases)} ${purchases === 1n ? "purchase" : "purchases"}${row ? ` (${money(row.revenue)})` : ""}`;
+      }).join(" · ")}
+      .
+    </p>
+  );
+}
+
 /** The section's title and controls sit above this, in the page, so they outlast an empty load. */
 export function ModelView({
   dimension,
   depth,
   credit,
+  notCredited,
   money,
   currency,
 }: {
   dimension: Dimension;
   depth: Depth[];
   credit: Credit[];
+  /** Null on a breakdown where the channel rule does not apply. */
+  notCredited: NotCredited[] | null;
   money: Money;
   currency: string | null;
 }) {
@@ -124,7 +163,7 @@ export function ModelView({
     return {
       id: row.dimension_value ?? "(all other values)",
       cells: {
-        value: valueCell(valueLabel(row), row.dimension_value),
+        value: dimensionCell(dimension, valueLabel(row), row.dimension_value),
         first_revenue: cell(money(row.first_revenue), amount(row.first_revenue)),
         linear_revenue: cell(money(row.linear_revenue), row.linear_revenue),
         last_revenue: cell(money(row.last_revenue), amount(row.last_revenue)),
@@ -151,7 +190,7 @@ export function ModelView({
         <KpiCard
           label="Creditable purchases"
           value={formatCount(purchases)}
-          description={`Tracked purchases that can be credited by ${name}, with at least the chosen number of ${dimension.many} involved.`}
+          description={`Tracked purchases that can be credited by ${creditedBy(dimension)}. A minimum keeps those with at least that many ${dimension.many} involved.`}
         />
         <KpiCard
           label="Creditable revenue"
@@ -162,9 +201,16 @@ export function ModelView({
           label="Models can differ"
           value={formatShare(ratio(Number(canDiffer), Number(purchases)))}
           period={`${formatCount(canDiffer)} of ${formatCount(purchases)} purchases`}
-          description={`Purchases with more than one ${dimension.one} involved, or whose last touch credits a different ${dimension.one} than the first. Every model credits the rest to the same ${dimension.one}.`}
+          description={`Purchases whose credit goes to more than one row below. Every model credits the rest to the same ${dimension.one}.`}
         />
       </div>
+      {dimension.value !== "landing_page" && dimension.value !== "email_sms" && (
+        <p className="text-sm text-muted-foreground">
+          {dimension.credit !== dimension.field && `${unmatchedRule(dimension)} `}
+          {BRAND_SEARCH_RULE}
+        </p>
+      )}
+      {notCredited && <NotCreditedNote rows={notCredited} money={money} />}
       <ChartCard
         title={`Revenue credit by ${name}`}
         description={
@@ -217,13 +263,22 @@ export function ModelView({
         mobileSort={false}
       />
       <Disclosure summary="About the models" variant="note">
-        <p>First touch gives a purchase to its first eligible touch for this breakdown.</p>
+        <p>First touch gives a purchase to its first eligible touch.</p>
         <p>Last touch gives it to the last eligible touch. Channel eligibility can differ from the order source.</p>
         <p>Linear splits it evenly across eligible touches.</p>
         <p>
-          Last touch can also credit an ad, ad group or campaign through visits the other two models never credit, such
-          as brand search. Purchases with only those visits are left out of this breakdown.
+          Where email and SMS last touch is turned on for your account, last touch can also credit an email or SMS visit
+          in the channel, campaign, ad group and ad breakdowns. Purchases with only those visits are left out of them.
         </p>
+        {dimension.value === "landing_page" && (
+          <p>Landing pages are credited for every visit, email, SMS and brand search included.</p>
+        )}
+        {dimension.value === "email_sms" && (
+          <p>
+            This breakdown splits each purchase among its email and SMS messages alone, so do not add it to channel
+            credit.
+          </p>
+        )}
         <p>
           Touches count toward a purchase for up to {MTA_LOOKBACK_DAYS} days before it, SourceMedium&apos;s default.
         </p>
@@ -248,7 +303,8 @@ export function DaysView({
     return {
       id: row.first_value ?? "(all other values)",
       cells: {
-        value: valueCell(
+        value: dimensionCell(
+          dimension,
           row.first_value === null ? rollupLabel(row.value_count) : valueText(dimension, row.first_value),
           row.first_value,
         ),
@@ -261,7 +317,10 @@ export function DaysView({
   const name = dimension.label.toLowerCase();
   return (
     <div className="flex flex-col gap-4">
-      <SectionHeader title={heading} description={`Days from the first ${name} touch to the purchase.`} />
+      <SectionHeader
+        title={heading}
+        description={`Days from the ${dimension.credit === "marketing_channel" ? "first eligible" : `first ${name}`} touch to the purchase.`}
+      />
       <DataTable
         caption={`Days to conversion by first-touch ${name}`}
         columns={[
@@ -320,7 +379,7 @@ export function AdsView({
       campaign: { ...cell(row.campaign_name ?? EMPTY_VALUE, row.campaign_name), clamp: true },
       platform: {
         ...cell(row.platform ? adPlatformLabel(row.platform) : "—", row.platform),
-        leading: row.platform ? <PlatformMark platform={row.platform} /> : undefined,
+        platform: row.platform,
       },
       spend: cell(money(row.spend), amount(row.spend)),
       first_revenue: credited(amount(row.first_revenue), amount(row.spend)),
@@ -347,7 +406,7 @@ export function AdsView({
     <div className="flex flex-col gap-4">
       <SectionHeader
         title={heading}
-        description="Online DTC ads outside brand campaigns, by touch date. Order filters and minimum touches do not apply to this section."
+        description={`Online DTC ads by touch date. ${BRAND_SEARCH_RULE} Order filters and minimum touches do not apply to this section.`}
       />
       {maturing && (
         <p className="text-sm text-muted-foreground">
@@ -359,7 +418,7 @@ export function AdsView({
         <KpiCard
           label="Ad spend"
           value={money(total?.total_spend ?? null)}
-          description="Online DTC ad spend outside brand campaigns, at every level the platforms report."
+          description="Online DTC ad spend at every level the platforms report."
         />
         <KpiCard
           label="First-touch ROAS"
@@ -404,7 +463,8 @@ export function AdsView({
         <p data-metric-definition="Not matched to a specific ad">
           Not matched to a specific ad is credit for visits matched only to a campaign or ad group, and spend the
           platform reports above the ad. It has no ROAS of its own, because most of the spend behind its credit is on
-          the ads listed. Visits that match no campaign, ad group or ad are not in this section.
+          the ads listed. Each purchase is credited once, so what went to organic search or another visit with no
+          campaign is not in this section.
         </p>
         <p>
           These totals differ from the credit above. Credit here is dated by the touch, not the purchase, and includes

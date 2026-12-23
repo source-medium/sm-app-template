@@ -16,9 +16,10 @@ import Link from "next/link";
 import { shareableScope, scopeParams } from "@/lib/attribution-scope";
 import { ScopeControls } from "./scope-controls";
 import { Comparison } from "./evidence-view";
-import { getComparison, getAds, getCredit, getDays, getDepth, mtaOptions } from "./queries";
+import { getComparison, getAds, getCredit, getDays, getDepth, getNotCredited, mtaOptions } from "./queries";
 import {
   AD_ATTRIBUTION_SOURCE,
+  creditedBy,
   JOURNEYS_SOURCE,
   MIN_VALUE_CHOICES,
   MTA_DIMENSIONS,
@@ -37,8 +38,6 @@ const HEADINGS = {
   "mta-days": "Days to conversion",
 } as const;
 type SectionKey = keyof typeof HEADINGS;
-/** Breakdowns whose touches must match an ID the ad platforms report, so untagged and mistagged clicks earn none. */
-const ID_NAMED: ReadonlySet<string> = new Set(["campaign", "ad_group", "ad"]);
 /** Each section's loading shape, so the page does not jump when it arrives. */
 const LOADING: Record<SectionKey, "kpis" | "chart" | "table"> = {
   "mta-model": "chart",
@@ -72,13 +71,13 @@ export default async function MultiTouchAttributionPage({ searchParams }: { sear
           : [
               {
                 relation: AD_ATTRIBUTION_SOURCE,
-                scope: "Online DTC spend and credit outside brand campaigns, at every level, by touch date.",
+                scope: "Online DTC spend and credit at every level, by touch date.",
               },
             ]),
         {
           relation: JOURNEYS_SOURCE,
           scope:
-            "Tracked purchases and their touches by purchase date. Model sections keep journeys the selected dimension can attribute.",
+            "Tracked purchases and their touches by purchase date. Model sections keep journeys the models can credit. Campaign, ad group and ad cover the same ones as marketing channel.",
         },
       ]}
       title="Multi-touch attribution"
@@ -106,7 +105,7 @@ export default async function MultiTouchAttributionPage({ searchParams }: { sear
               }
             : undefined;
         const wayOut = anyValues ?? emptyAction(PATHNAME, applied);
-        const emptied = `No purchases in this selection can be attributed by ${name}${options.minValues > 1 ? ` with at least ${options.minValues} ${dimension.many} involved` : ""}.`;
+        const emptied = `No purchases in this selection can be credited by ${creditedBy(dimension)}${options.minValues > 1 ? ` with at least ${options.minValues} ${dimension.many} involved` : ""}.`;
         const titles: Record<SectionKey, string> = { ...HEADINGS, "mta-model": `${HEADINGS["mta-model"]}: ${name}` };
         const section = (key: SectionKey, load: React.ReactNode, header?: React.ReactNode) => (
           <section id={key} className="flex flex-col gap-3">
@@ -173,16 +172,23 @@ export default async function MultiTouchAttributionPage({ searchParams }: { sear
                     timestamp={timeZone}
                     showSampleTimestamp={false}
                     missing={missingSection?.("mta-model", HEADINGS["mta-model"])}
-                    load={() => Promise.all([getDepth(model), getCredit(model)])}
+                    load={() =>
+                      Promise.all([
+                        getDepth(model),
+                        getCredit(model),
+                        model.dimension === "marketing_channel" ? getNotCredited(model) : null,
+                      ])
+                    }
                     isEmpty={([depth]) => depth.length === 0}
                     emptyMessage={emptied}
                     emptyAction={wayOut}
                   >
-                    {([depth, credit]) => (
+                    {([depth, credit, notCredited]) => (
                       <ModelView
                         dimension={dimension}
                         depth={depth}
                         credit={credit}
+                        notCredited={notCredited}
                         money={money}
                         currency={currency}
                       />
@@ -207,7 +213,7 @@ export default async function MultiTouchAttributionPage({ searchParams }: { sear
                     </nav>
                     <SectionHeader
                       title={titles["mta-model"]}
-                      description={`Eligible ${name} touches within ${MTA_LOOKBACK_DAYS} days before purchase. The minimum also applies to days to conversion.${ID_NAMED.has(dimension.value) ? ` A touch counts when its ${name} is one your ad platforms report.` : ""}`}
+                      description={`Eligible ${creditedBy(dimension)} touches within ${MTA_LOOKBACK_DAYS} days before purchase. The minimum also applies to days to conversion.`}
                       actions={
                         <SelectFilter
                           inline
@@ -216,7 +222,7 @@ export default async function MultiTouchAttributionPage({ searchParams }: { sear
                           value={String(options.minValues)}
                           options={MIN_VALUE_CHOICES.map((value) => ({
                             value,
-                            label: value === "1" ? "Any (1 or more)" : `${value} or more`,
+                            label: value === "1" ? "Any" : `${value} or more`,
                           }))}
                         />
                       }
@@ -231,7 +237,7 @@ export default async function MultiTouchAttributionPage({ searchParams }: { sear
                     missing={missingSection?.("mta-ads", HEADINGS["mta-ads"])}
                     load={() => getAds(filters)}
                     isEmpty={(data) => data.rows.length === 0 && !data.unmatched}
-                    emptyMessage="No Online DTC ad activity outside brand campaigns for these dates."
+                    emptyMessage="No Online DTC ad activity for these dates."
                     emptyAction={widerDates(PATHNAME, applied)}
                   >
                     {(data) => (

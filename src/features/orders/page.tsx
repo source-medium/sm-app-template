@@ -10,6 +10,7 @@ import { DataRegion } from "@/components/patterns/data-region";
 import { LoadingState } from "@/components/patterns/data-states";
 import { ChannelRosterFilter } from "@/components/patterns/channel-filter";
 import { DataTable } from "@/components/patterns/data-table";
+import { PlatformMark } from "@/components/patterns/platform-mark";
 import { buttonVariants } from "@/components/ui/button";
 import { ReportControls } from "@/components/shell/report-controls";
 import { SalesChannelScope } from "@/components/patterns/sales-channel-scope";
@@ -286,7 +287,7 @@ function OrdersList({
               }),
             },
             processed: { display: formatWallTime(order.scopeLocal) },
-            channel: { display: orderChannel(order) },
+            channel: { display: orderChannel(order), platform: order.channel },
             type: { display: formatLabel(order.orderType) },
             status: { display: formatLabel(order.paymentStatus) },
             items: { display: order.items ?? EMPTY_VALUE },
@@ -335,12 +336,18 @@ function OrderDetailList({
   timeZone: string;
   currency: string | null;
 }) {
-  const rows: [string, string][] = [
+  const rows: [string, React.ReactNode][] = [
     ["Order", order.name ?? EMPTY_VALUE],
     ["Order id", order.orderId ?? EMPTY_VALUE],
     ["Processed (store time)", formatWallTime(order.processedLocal)],
     ["Created", order.createdAt ? formatInstant(order.createdAt.iso, timeZone) : EMPTY_VALUE],
-    ["Channel", orderChannel(order)],
+    [
+      "Channel",
+      <span key="channel" className="flex items-center gap-2">
+        <PlatformMark platform={order.channel} />
+        {orderChannel(order)}
+      </span>,
+    ],
     ["Sales channel", order.salesChannel ?? EMPTY_VALUE],
     ["Source system", formatLabel(order.sourceSystem)],
     ["Order type", formatLabel(order.orderType)],

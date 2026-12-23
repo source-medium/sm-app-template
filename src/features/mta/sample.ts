@@ -34,22 +34,67 @@ const MODEL_SHARE = { first: 0.55, linear: 0.6, last: 0.62 } as const;
 /** Most sample purchases come from the first tracking source. */
 const PRIMARY_SOURCE_SHARE = 0.9;
 /** How likely a purchase has at least one touch of the dimension. */
-const ATTRIBUTABLE_SHARE: Record<MtaDimension, number> = {
+const ATTRIBUTABLE_SHARE = {
   marketing_channel: 0.6,
-  ad: 0.3,
-  campaign: 0.35,
-  ad_group: 0.32,
   landing_page: 0.9,
   email_sms: 0.4,
 };
-const VALUES: Record<MtaDimension, readonly string[]> = {
-  marketing_channel: ["meta", "google_search_non_brand", "organic_search", "affiliate", "email", "tiktok"],
-  ad: ["UGC | evergreen", "Static | test", "Founder video", "Bundle carousel"],
-  campaign: ["Prospecting – Broad", "Performance Max", "Spark Ads – Creators", "Pinterest Shopping"],
-  ad_group: ["Core audience | 30d", "Expansion | 90d", "Lookalike 1%"],
+/** Drawn on their own. Campaigns, ad groups and ads come from the channel touches (AD_NAMES). */
+const VALUES = {
+  // Channels the models credit: never email or SMS.
+  marketing_channel: [
+    "meta",
+    "google_search_non_brand",
+    "organic_search",
+    "affiliate",
+    "pinterest",
+    "tiktok",
+    "brand_search",
+  ],
   landing_page: ["/", "/products/starter-kit", "/collections/best-sellers", "/pages/quiz"],
   email_sms: ["Welcome flow", "Abandoned cart", "Weekly newsletter", "SMS promo"],
-};
+} as const satisfies Partial<Record<MtaDimension, readonly string[]>>;
+type AdNames = { campaign: string; ad_group?: string; ad?: readonly string[] };
+/** What a click from each ad platform names. Performance Max reports no ad group or ad for a click. */
+const AD_NAMES = new Map<string, readonly AdNames[]>([
+  [
+    "meta",
+    [
+      { campaign: "Prospecting – Broad", ad_group: "Lookalike 1%", ad: ["UGC | evergreen", "Founder video"] },
+      { campaign: "Retargeting – Catalog", ad_group: "Core audience | 30d", ad: ["Bundle carousel"] },
+    ],
+  ],
+  [
+    "google_search_non_brand",
+    [
+      { campaign: "Performance Max" },
+      { campaign: "Search – Category", ad_group: "Starter kits", ad: ["Starter kit | headline A"] },
+    ],
+  ],
+  ["brand_search", [{ campaign: "Brand – Search", ad_group: "Brand exact", ad: ["Official site"] }]],
+  ["pinterest", [{ campaign: "Pinterest Shopping", ad_group: "Expansion | 90d", ad: ["Static | test"] }]],
+  ["tiktok", [{ campaign: "Spark Ads – Creators", ad_group: "Creators", ad: ["Creator demo", "Unboxing"] }]],
+]);
+/** Share of ad clicks whose tags match a campaign the platform reports. */
+const NAMED_SHARE = 0.85;
+const UNNAMED = { campaign: null, ad_group: null, ad: null };
+
+/** The campaign, ad group and ad each channel touch names, drawn apart so the other draws stay as they are. */
+function namedBy(channels: readonly string[], seed: string) {
+  const random = seededRandom(`mta-ads|${seed}`);
+  const pick = <T>(values: readonly T[]) => values[randomInt(random, 0, values.length - 1)];
+  const named = channels.map((channel) => {
+    const names = random() < NAMED_SHARE ? pick(AD_NAMES.get(channel) ?? []) : undefined;
+    if (!names) return UNNAMED;
+    return {
+      campaign: names.campaign,
+      ad_group: names.ad_group ?? null,
+      ad: names.ad ? (pick(names.ad) ?? null) : null,
+    };
+  });
+  const level = (key: keyof typeof UNNAMED) => named.map((touch) => touch[key]);
+  return { campaign: level("campaign"), ad_group: level("ad_group"), ad: level("ad") };
+}
 
 /** Share of sample journeys whose tracking recorded only the purchase, so no dimension can attribute them. */
 const PURCHASE_ONLY_SHARE = 0.35;
@@ -64,7 +109,8 @@ export type Journey = {
   date: string;
   source: string;
   cents: bigint;
-  touches: Record<MtaDimension, string[]>;
+  /** Null is a credited visit that names none of the dimension, as an organic visit names no campaign. */
+  touches: Record<MtaDimension, (string | null)[]>;
   days: number;
   /** Only the purchase was recorded: no touch of any kind. */
   purchaseOnly: boolean;
@@ -97,13 +143,21 @@ export function sampleJourneys(storeId: string, range: ReportFilters["range"]): 
   return datesInRange(range).flatMap((date) =>
     Array.from({ length: Math.round(PURCHASES_PER_DAY * scale) }, (_, index) => {
       const random = seededRandom(`mta|${storeId}|${date}|${index}`);
-      const touches = Object.fromEntries(
-        MTA_DIMENSIONS.map(({ value }) => {
-          const length = random() < ATTRIBUTABLE_SHARE[value] ? randomInt(random, 1, MAX_TOUCHES) : 0;
-          const pool = VALUES[value];
-          return [value, Array.from({ length }, () => pool[randomInt(random, 0, pool.length - 1)] ?? "")];
-        }),
-      ) as Record<MtaDimension, string[]>;
+      const draw = (value: keyof typeof VALUES): string[] => {
+        const length = random() < ATTRIBUTABLE_SHARE[value] ? randomInt(random, 1, MAX_TOUCHES) : 0;
+        const pool = VALUES[value];
+        return Array.from({ length }, () => pool[randomInt(random, 0, pool.length - 1)] ?? "");
+      };
+      const drawn = draw("marketing_channel");
+      // Brand search gets credit only when no other marketing can.
+      const others = drawn.filter((touch) => touch !== "brand_search");
+      const channels = others.length ? others : drawn;
+      const touches = {
+        marketing_channel: channels,
+        ...namedBy(channels, `${storeId}|${date}|${index}`),
+        landing_page: draw("landing_page"),
+        email_sms: draw("email_sms"),
+      };
       const journey = {
         date,
         source: random() < PRIMARY_SOURCE_SHARE ? "elevar" : "ga4",
@@ -119,7 +173,7 @@ export function sampleJourneys(storeId: string, range: ReportFilters["range"]): 
 export const money = (cents: bigint) => fromUnits(cents * 10_000_000n);
 export const sumCents = (journeys: readonly Journey[]) =>
   journeys.reduce((total, journey) => total + journey.cents, 0n);
-const distinctValues = (touches: readonly string[]) => new Set(touches).size;
+const distinctValues = (touches: readonly (string | null)[]) => new Set(touches.filter((touch) => touch !== null)).size;
 
 function modeled(filters: ModelFilters): Journey[] {
   return sampleJourneys(filters.storeId, filters.range).filter((journey) => {
@@ -128,7 +182,7 @@ function modeled(filters: ModelFilters): Journey[] {
       (filters.renewals === "include" || !order.renewal) &&
       matches(filters, order) &&
       journey.touches[filters.dimension].length > 0 &&
-      distinctValues(journey.touches[filters.dimension]) >= filters.minValues
+      (filters.minValues <= 1 || distinctValues(journey.touches[filters.dimension]) >= filters.minValues)
     );
   });
 }
@@ -141,11 +195,11 @@ export function sampleDepth(filters: ModelFilters): Depth[] {
     .map((value) => {
       const mine = journeys.filter((journey) => depth(journey) === value);
       const purchases = BigInt(mine.length);
-      // Every sample touch counts toward its value, so the models differ only on several values.
+      const split = mine.filter((journey) => new Set(journey.touches[filters.dimension]).size > 1);
       return {
         distinct_values: BigInt(value),
         purchases,
-        can_differ: value > 1 ? purchases : 0n,
+        can_differ: BigInt(split.length),
         revenue: money(sumCents(mine)),
       };
     });
@@ -160,7 +214,11 @@ type Tally = {
   lastCount: bigint;
 };
 
+const unmatchedLabel = (dimension: MtaDimension) =>
+  MTA_DIMENSIONS.find(({ value }) => value === dimension)?.unmatched ?? "Unknown";
+
 export function sampleCredit(filters: ModelFilters): Credit[] {
+  const unmatched = unmatchedLabel(filters.dimension);
   const tallies = new Map<string, Tally>();
   const add = (value: string, change: Partial<Tally>) => {
     const tally = tallies.get(value) ?? {
@@ -181,7 +239,7 @@ export function sampleCredit(filters: ModelFilters): Credit[] {
     });
   };
   for (const journey of modeled(filters)) {
-    const touches = journey.touches[filters.dimension];
+    const touches = journey.touches[filters.dimension].map((touch) => touch ?? unmatched);
     const share = 1 / touches.length;
     add(touches[0] ?? "", { first: journey.cents, firstCount: 1n });
     add(touches.at(-1) ?? "", { last: journey.cents, lastCount: 1n });
@@ -201,7 +259,8 @@ export function sampleCredit(filters: ModelFilters): Credit[] {
 }
 
 export function sampleDays(filters: ModelFilters): Days[] {
-  const groups = Map.groupBy(modeled(filters), (journey) => journey.touches[filters.dimension][0] ?? "Unknown");
+  const unmatched = unmatchedLabel(filters.dimension);
+  const groups = Map.groupBy(modeled(filters), (journey) => journey.touches[filters.dimension][0] ?? unmatched);
   const ranked = [...groups.entries()].sort(([a, x], [b, y]) => y.length - x.length || a.localeCompare(b));
   return rollUp(ranked, (value, rows) => {
     const journeys = rows.flatMap(([, mine]) => mine);
@@ -238,14 +297,12 @@ export function sampleLevels(rows: readonly PaidSourceRow[]) {
   };
 }
 
-/** Spend and credit from the sample's paid delivery, as adsSql reads the warehouse's: brand campaigns are left out. */
+/** Spend and credit from the sample's paid delivery, as adsSql reads the warehouse's. */
 export function sampleAds(filters: ReportFilters): Ads {
   const rows = samplePaidSource(filters.storeId, filters.range);
   const levelOf = sampleLevels(rows);
-  const groups = Map.groupBy(
-    rows.filter((row) => row.campaign.tactic !== "Brand"),
-    (row) =>
-      levelOf(row.campaign.id) === "ad_level" ? `${row.source_system}|${row.campaign.id}|${row.names.ad}` : null,
+  const groups = Map.groupBy(rows, (row) =>
+    levelOf(row.campaign.id) === "ad_level" ? `${row.source_system}|${row.campaign.id}|${row.names.ad}` : null,
   );
   const creditCents = (platform: number, share: number) => BigInt(Math.round(platform * share * CENTS));
   const ads = [...groups.entries()].map(([ad_id, mine]) => {

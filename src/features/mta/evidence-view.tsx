@@ -16,6 +16,7 @@ export function EvidenceTable({
   compare = false,
 }: Props & { rows: (Evidence | Compared)[]; compare?: boolean }) {
   const hasVisit = !compare && rows.some((row) => "visit" in row && row.visit);
+  const channelCell = (channel: string | null) => ({ display: formatLabel(channel), platform: channel });
   const data: DataTableRow[] = rows.map((row) => {
     const sample = row.sample;
     const order = row.order_name || "View evidence";
@@ -42,9 +43,9 @@ export function EvidenceTable({
       campaign: { display: row.campaign || "(none)", clamp: true },
     };
     if ("winner" in row) {
-      cells.source = { display: formatLabel(row.winner) };
-      cells.first = { display: formatLabel(row.first_channel) };
-      cells.last = { display: formatLabel(row.last_channel) };
+      cells.source = channelCell(row.winner);
+      cells.first = channelCell(row.first_channel);
+      cells.last = channelCell(row.last_channel);
     } else {
       cells.visit = { display: row.visit || "(none)" };
       cells.landing = { display: row.landing || "(none)", clamp: true };
@@ -127,8 +128,8 @@ export function Comparison({ rows, params, money }: Props & { rows: Compared[] }
           Both name a channel the models credit, and the two are not the same.
         </p>
         <p data-metric-definition={GROUPS.outside}>
-          The order source is a channel no journey in these dates credits with a last touch, such as brand search, email
-          or a survey answer, so the two could not have matched.
+          The order source is a channel no journey in these dates credits with a last touch, such as email or a survey
+          answer, so the two could not have matched.
         </p>
         <p data-metric-definition={GROUPS.uncredited}>
           The journey has no single credited last touch: it is missing, incomplete or conflicting.
