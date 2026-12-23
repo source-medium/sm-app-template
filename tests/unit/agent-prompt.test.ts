@@ -94,6 +94,62 @@ describe("composeAgentPrompt", () => {
     expect(composeAgentPrompt("ask", "Why?", context)).toContain("Do not change any files.");
   });
 
+  it.each(["template", "repository", null] as const)(
+    "offers personal previews for hosted %s edits only",
+    (codeSource) => {
+      const hosted = {
+        ...context,
+        hosting: "sourcemedium" as const,
+        codeSource,
+        appId: "0b2c3d4e-0000-4000-8000-000000000001",
+      };
+      for (const intent of AGENT_INTENTS) {
+        const prompt = composeAgentPrompt(intent.id, "Check this", hosted);
+        expect(prompt.includes(`get_app({"app_id":"${hosted.appId}"})`)).toBe(intent.changesCode);
+        expect(prompt.includes("get_git_access")).toBe(intent.changesCode);
+        expect(prompt.includes("helper and checksum from get_app")).toBe(intent.changesCode);
+        expect(prompt.includes("full commit and changed report path")).toBe(intent.changesCode);
+        expect(prompt.includes("give me the publish_url")).toBe(intent.changesCode);
+        expect(prompt.includes("never open that page yourself")).toBe(intent.changesCode);
+        expect(composeAgentPrompt(intent.id, "Check this", context)).not.toContain("get_git_access");
+      }
+    },
+  );
+
+  it("stops before Git if a preview belongs to another workspace or fork", () => {
+    const appId = "0b2c3d4e-0000-4000-8000-000000000002";
+    const prompt = composeAgentPrompt("change", "Update this preview", {
+      ...context,
+      hosting: "sourcemedium",
+      codeSource: "repository",
+      appId,
+    });
+    expect(prompt).toContain(`get_app({"app_id":"${appId}"})`);
+    expect(prompt).toContain("must match team_id or fork_id");
+    expect(prompt).toContain("If denied or mismatched, stop before Git access");
+    expect(prompt).toContain("use the returned team_id for get_git_access");
+    expect(composeAgentPrompt("change", "Update", { ...context, hosting: "sourcemedium" })).not.toContain(
+      "get_git_access",
+    );
+  });
+
+  it.each(["template", "repository", null] as const)(
+    "still sends a %s app's GitHub clone, or an agent without the tools, straight to the GitHub workflow",
+    (codeSource) => {
+      const hosted = { ...context, mode: "live" as const, hosting: "sourcemedium" as const, codeSource };
+      const lines = (appId?: string) => composeAgentPrompt("change", "Rename", { ...hosted, appId }).split("\n");
+      const before = lines();
+      const after = lines("0b2c3d4e-0000-4000-8000-000000000003");
+      // Personal previews only add lines: the workflow an app had is still there, whole.
+      expect(after.filter((line) => before.includes(line))).toEqual(before);
+      const at = (text: string) => after.findIndex((line) => line.includes(text));
+      expect(at("already in a clone of this app's own GitHub repository")).toBeLessThan(at("First call get_app"));
+      expect(at("does not offer get_app and get_git_access")).toBeLessThan(at("First call get_app"));
+      expect(at("- GitHub workflow:")).toBeLessThan(at("SourceMedium hosts this app"));
+      expect(at("follow its five rules")).toBeGreaterThan(at("SourceMedium hosts this app"));
+    },
+  );
+
   it("sends a SourceMedium-hosted app's changes through its repository and preview, never sm-cloud", () => {
     const hosted = composeAgentPrompt("add", "Add a chart", { ...context, mode: "live", hosting: "sourcemedium" });
     expect(hosted).toContain("Change it in the app's GitHub repository");

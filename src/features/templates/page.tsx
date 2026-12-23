@@ -13,7 +13,6 @@ import type { SearchParams } from "@/lib/filters";
 import {
   PRESET_GROUPS,
   PRESET_RELATIONS,
-  PRESETS,
   offeredPresets,
   presetHref,
   presetReadiness,
@@ -78,7 +77,7 @@ async function PresetList({ storeId }: { storeId: string }) {
     ),
   ]);
   const sourcesHref = storeSourcesHref(storeId, access);
-  const presets = offeredPresets(PRESETS, { routes: appConfig.nav.map((item) => item.href), storeCount });
+  const presets = offeredPresets(storeCount);
   const reports = appConfig.nav.filter(
     (item) =>
       (item.requirement || item.sections) &&

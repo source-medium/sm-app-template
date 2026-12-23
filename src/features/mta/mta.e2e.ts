@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { expectNoSeriousA11yViolations } from "../../../e2e/helpers";
+import { appConfig } from "@/app.config";
 
+const hasJourneys = appConfig.nav.some((item) => item.href === "/attribution");
 const PAGE = "/multi-touch-attribution?store=sample-store-a&from=2026-09-01&to=2026-09-28";
 
 test("Multi-touch attribution shows each section and follows the model dimension", async ({ page }) => {
@@ -18,9 +20,14 @@ test("Multi-touch attribution shows each section and follows the model dimension
   const jump = page.getByRole("navigation", { name: "Multi-touch attribution report sections" });
   await expect(jump).toContainText("Jump to");
   await expect(jump.getByRole("link")).toHaveText(headings);
-  await expect(page.getByRole("navigation", { name: "Related reports" })).toContainText(
-    "Order journeys channel paths and order evidence",
-  );
+  const journeys = page
+    .getByRole("navigation", { name: "Related reports" })
+    .getByRole("link", { name: "Order journeys", exact: true });
+  if (hasJourneys)
+    await expect(page.getByRole("navigation", { name: "Related reports" })).toContainText(
+      "Order journeys channel paths and order evidence",
+    );
+  else await expect(journeys).toHaveCount(0);
   await expectNoSeriousA11yViolations(page);
 
   await page.goto(`${PAGE}&dimension=landing_page&min=2`);
@@ -58,7 +65,8 @@ test("Multi-touch attribution shows each section and follows the model dimension
   await expect(page.getByRole("heading", { name: "Credit by model: campaign", exact: true })).toBeVisible();
 
   // Order journeys has no such breakdown: the link there keeps the store and dates only.
-  await related.getByRole("link", { name: "Order journeys", exact: true }).click();
+  if (!hasJourneys) return;
+  await journeys.click();
   await expect(page.getByRole("heading", { name: "Order journeys", exact: true, level: 1 })).toBeVisible();
   await expect(page).toHaveURL(
     (url) =>
@@ -135,10 +143,13 @@ test("Attribution health leads with compared shares, then explains what attribut
   const examples = page.getByRole("table", { name: "Orders behind this reason" });
   await expect(examples.getByRole("columnheader", { name: /Visit example/ })).toBeVisible();
   await expect(examples.getByRole("columnheader", { name: /Order source \/ medium/ })).toBeVisible();
-  // The three attribution reports share a sidebar group.
+  // Installed attribution reports share a sidebar group.
   const sidebar = page.locator('[data-slot="sidebar-content"]');
-  for (const name of ["Multi-touch attribution", "Order journeys", "Attribution health"])
+  for (const name of ["Multi-touch attribution", "Attribution health"])
     await expect(sidebar.getByRole("link", { name, exact: true })).toBeVisible();
+  const journeys = sidebar.getByRole("link", { name: "Order journeys", exact: true });
+  if (hasJourneys) await expect(journeys).toBeVisible();
+  else await expect(journeys).toHaveCount(0);
   const coverage = page.getByRole("table", { name: "Creditable orders by breakdown" });
   await coverage.getByRole("link", { name: "Landing page", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Credit by model: landing page", exact: true })).toBeVisible();

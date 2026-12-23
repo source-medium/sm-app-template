@@ -268,6 +268,14 @@ try {
       if (sameOrigin) init.headers = { ...init.headers, origin: url.origin };
       const response = await worker.fetch(new URL(path, url), init);
       const body = await response.text();
+      if (mode.name === "public sample" && path === FIRST && status === 200) {
+        if (
+          !body.includes('data-sm-report="v1:complete"') ||
+          !body.trimEnd().endsWith("</html>") ||
+          body.includes("data-sm-failure=")
+        )
+          failures.push("The first sample report did not complete its preview check.");
+      }
       const ok =
         response.status === status &&
         (!text || body.includes(text)) &&

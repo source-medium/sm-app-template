@@ -34,7 +34,16 @@ export default defineConfig({
           env: testEnvironment,
           testTimeout: 30_000,
           environment: "node",
-          include: [...INVARIANTS, "tests/unit/**/*.test.ts", "tests/static/**/*.test.ts", "src/**/*.test.ts"],
+          include: [
+            ...INVARIANTS,
+            "tests/unit/**/*.test.ts",
+            "tests/static/**/*.test.ts",
+            "src/**/*.test.ts",
+            // A customer copy can remove or rename example views.
+            ...(process.env.GITHUB_REPOSITORY === "source-medium/sm-app-template"
+              ? ["src/features/templates/metabase-ids.upstream.ts"]
+              : []),
+          ],
           setupFiles: [SERVER_SETUP],
         },
       },

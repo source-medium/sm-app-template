@@ -1,5 +1,5 @@
 /** What the app's exports show, stated as SourceMedium's release check reads it. It judges nothing. */
-import { geographyBindings } from "../../src/features/geography/metrics";
+import { hasReportPage } from "./report-page";
 import { overviewBindings } from "../../src/features/overview/metrics";
 import { AD_PLATFORM_ALIASES } from "../../src/lib/ad-platforms";
 import type { MetricBinding } from "../../src/lib/metric-binding";
@@ -55,7 +55,37 @@ function bound(bindings: readonly MetricBinding[], id: string): string {
   return name;
 }
 
-const geography = geographyBindings("processed");
+// A copy can remove the Geography route and its feature together. A present
+// route must still load its own bindings, even when missing from the menu.
+async function geographyReports(): Promise<Report[]> {
+  if (!hasReportPage("/geography")) return [];
+  const metrics = "../../src/features/geography/metrics.ts";
+  const { geographyBindings } = await import(metrics);
+  const geography = geographyBindings("processed");
+  return [
+    {
+      page: "/geography",
+      name: "geography",
+      path: "/geography/export",
+      query: { date_basis: "processed" },
+      daily: false,
+      split: {
+        by: ["order_shipping_country_code"],
+        // The app shows a code in capitals, and one it has not as (unknown).
+        joined: {
+          order_shipping_country_code: [
+            [null, "", "(unknown)"],
+            ["UNKNOWN", "Unknown"],
+          ],
+        },
+        some: false,
+      },
+      of: (row) => (row.row_type === "group" ? [row.location ?? null] : null),
+      claims: { net_revenue: bound(geography, "revenue"), valid_orders: bound(geography, "orders") },
+    },
+  ];
+}
+
 const NO_PLATFORM = "(unknown platform)";
 /** Each platform's key with the older keys the app reads as it. */
 const platformKeys = [...new Set(AD_PLATFORM_ALIASES.values())].map((key) => [
@@ -128,26 +158,7 @@ export const REPORTS: readonly Report[] = [
       platform_cpo: "platform_cost_per_conversion",
     },
   },
-  {
-    page: "/geography",
-    name: "geography",
-    path: "/geography/export",
-    query: { date_basis: "processed" },
-    daily: false,
-    split: {
-      by: ["order_shipping_country_code"],
-      // The app shows a code in capitals, and one it has not as (unknown).
-      joined: {
-        order_shipping_country_code: [
-          [null, "", "(unknown)"],
-          ["UNKNOWN", "Unknown"],
-        ],
-      },
-      some: false,
-    },
-    of: (row) => (row.row_type === "group" ? [row.location ?? null] : null),
-    claims: { net_revenue: bound(geography, "revenue"), valid_orders: bound(geography, "orders") },
-  },
+  ...(await geographyReports()),
   {
     page: "/paid-marketing",
     name: "paid_marketing.campaigns",

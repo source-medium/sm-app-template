@@ -138,7 +138,7 @@ export function ErrorState({
   tone?: Exclude<Tone, "neutral">;
 }) {
   return (
-    <div role="alert" data-slot="data-error">
+    <div role="alert" data-slot="data-error" data-sm-failure="v1:section">
       <StateFrame icon={<AlertTriangle className="size-4" aria-hidden />} title={title} tone={tone}>
         <p>{remedy}</p>
         <SupportCode requestId={requestId} />
@@ -163,7 +163,7 @@ export function WarehouseErrorState({ error }: { error: WarehouseError }) {
 
 function IncompatibleState({ relation, column }: { relation: string; column: string }) {
   return (
-    <div role="alert" data-slot="data-error">
+    <div role="alert" data-slot="data-error" data-sm-failure="v1:schema">
       <StateFrame
         icon={<FileWarning className="size-4" aria-hidden />}
         title="The data no longer matches this view"

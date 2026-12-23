@@ -285,6 +285,37 @@ describe("pnpm template:update", () => {
     expect(w.read("src/query.ts")).toBe("select 3\n");
   });
 
+  it("updates a personal draft, whose history starts at the version the team runs", () => {
+    const w = workspace();
+    const team = w.commit(w.template, { "src/page.ts": "export const title = 'Team';\n" }, "feat: what the team runs");
+    // SourceMedium's Git holds the team's version without the history before it.
+    w.git(w.dir, "clone", "-q", "--depth", "1", `file://${w.template}`, w.customer);
+    expect(w.git(w.customer, "rev-parse", "--is-shallow-repository")).toBe("true");
+    w.commit(w.customer, { "src/mine.ts": "export const mine = 1;\n" }, "feat: my change");
+    const next = w.commit(w.template, { "src/query.ts": "select 2\n" }, "fix: newer query");
+
+    const result = w.update();
+    expect(result.status, result.output).toBe(0);
+    expect(result.output).toContain(`Updated from the template (${short(team)}..${short(next)})`);
+    expect(w.read("src/query.ts")).toBe("select 2\n");
+    expect(w.read("src/mine.ts")).toBe("export const mine = 1;\n");
+    // Only the person's commit and the update are new to push.
+    expect(w.git(w.customer, "rev-list", "--count", `${team}..HEAD`)).toBe("2");
+  });
+
+  it("still asks for the history of a shallow copy the template can't complete", () => {
+    const w = workspace();
+    const copy = join(w.dir, "copy");
+    w.git(w.dir, "init", "-q", "-b", "main", copy);
+    w.commit(copy, FIRST, "Initial commit");
+    w.commit(copy, { "src/mine.ts": "export const mine = 1;\n" }, "feat: my change");
+    w.git(w.dir, "clone", "-q", "--depth", "1", `file://${copy}`, w.customer);
+
+    const result = w.update();
+    expect(result.status).toBe(1);
+    expect(result.output).toContain("git fetch --unshallow");
+  });
+
   it("records the template version when the copy already has the template's changes", () => {
     const w = workspace();
     w.useTemplate();

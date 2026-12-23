@@ -1,3 +1,4 @@
+import { hasReportPage } from "../../scripts/lib/report-page";
 import { expect, it } from "vitest";
 import { exportPath, numbersFrom, REPORTS, skipped } from "../../scripts/lib/numbers";
 
@@ -64,7 +65,7 @@ const named = (name: string) => {
 };
 const scoped = ["live", "democo", window.from, window.to].join(",");
 
-it("lists each country beside the total, by the code the warehouse stores", () => {
+it.runIf(hasReportPage("/geography"))("lists each country beside the total, by the code the warehouse stores", () => {
   const csv = [
     "data_mode,store_id,from,to,row_type,location,net_revenue,valid_orders",
     `${scoped},total,,30,3`,

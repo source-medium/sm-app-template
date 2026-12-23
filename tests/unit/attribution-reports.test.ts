@@ -1,6 +1,8 @@
 import { expect, it } from "vitest";
 import { relatedAttributionReports } from "@/lib/attribution-reports";
+import { appConfig } from "@/app.config";
 
+const hasJourneys = appConfig.nav.some((item) => item.href === "/attribution");
 const params = {
   store: "s1",
   from: "2026-09-01",
@@ -10,9 +12,11 @@ const params = {
   cohort: "All online",
 };
 
-it("lists the group's other two reports, each with what it answers", () => {
+it("lists the group's other installed reports, each with what it answers", () => {
   const related = relatedAttributionReports("/attribution-health", params);
-  expect(related.map((report) => report.label)).toEqual(["Multi-touch attribution", "Order journeys"]);
+  expect(related.map((report) => report.label)).toEqual(
+    hasJourneys ? ["Multi-touch attribution", "Order journeys"] : ["Multi-touch attribution"],
+  );
   for (const report of related) {
     expect(report.answers.length).toBeGreaterThan(0);
     // A phrase, never a sentence.
@@ -24,7 +28,7 @@ it("carries the breakdown between models and Health without model depth or journ
   const shared = "store=s1&from=2026-09-01&to=2026-09-28";
   const [health, journeys] = relatedAttributionReports("/multi-touch-attribution", params, "campaign");
   expect(health?.href).toBe(`/attribution-health?${shared}&dimension=campaign`);
-  expect(journeys?.href).toBe(`/attribution?${shared}`);
+  expect(journeys?.href).toBe(hasJourneys ? `/attribution?${shared}` : undefined);
   const [credit] = relatedAttributionReports("/attribution-health", params, "campaign");
   expect(credit?.href).toBe(`/multi-touch-attribution?${shared}&dimension=campaign`);
   // Without a breakdown to carry, and from Order journeys, the links keep only the store and dates.
@@ -59,7 +63,7 @@ it("only carries applied order filters between models and Health", () => {
       survey: "A & B",
     });
   }
-  for (const report of [journeys, ...relatedAttributionReports("/attribution", scoped)]) {
+  for (const report of [...(hasJourneys ? [journeys] : []), ...relatedAttributionReports("/attribution", scoped)]) {
     expect(report?.href.split("?")[1]).toBe("store=s1&from=2026-09-01&to=2026-09-28");
   }
 });

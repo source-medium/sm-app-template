@@ -77,12 +77,12 @@ export function updateFromTemplate(cwd: string, env: Env = process.env, output: 
 }
 
 function update(git: Git, env: Env, output: Output): number {
-  checkRepository(git);
-
   const url = env.SM_TEMPLATE_URL?.trim() || TEMPLATE_URL;
   const ref = env.SM_TEMPLATE_REF?.trim() || TEMPLATE_REF;
   if (!/^[\w./-]+$/.test(ref) || ref.startsWith("-"))
     throw new Stop(`SM_TEMPLATE_REF must name one branch, tag or commit of the template, not "${ref}".`);
+  checkRepository(git, url, ref);
+
   const source = `the template's ${ref} (${url})`;
   output.log(`Fetching ${source}…`);
   const fetched = git.run(["fetch", "--quiet", "--no-tags", "--write-fetch-head", "--", url, ref]);
@@ -175,7 +175,7 @@ function update(git: Git, env: Env, output: Output): number {
   return 0;
 }
 
-function checkRepository(git: Git): void {
+function checkRepository(git: Git, url: string, ref: string): void {
   const prefix = git.run(["rev-parse", "--show-prefix"]);
   if (prefix.status !== 0)
     throw new Stop("This app is not in a git repository. Run pnpm template:update in your app's repository.");
@@ -185,7 +185,10 @@ function checkRepository(git: Git): void {
     );
   if (git.run(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).status !== 0)
     throw new Stop("This repository has no commits yet, so there is nothing to update.");
-  if (git.ok(["rev-parse", "--is-shallow-repository"]) === "true")
+  const isShallow = () => git.ok(["rev-parse", "--is-shallow-repository"]) === "true";
+  // A personal draft's history starts at the template commit the team runs, and only the template has what came before it.
+  if (isShallow()) git.run(["fetch", "--quiet", "--no-tags", "--unshallow", "--", url, ref]);
+  if (isShallow())
     throw new Stop(
       "This clone has only part of its history, and the update needs all of it. Run git fetch --unshallow, then pnpm template:update again.",
     );

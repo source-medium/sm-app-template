@@ -13,6 +13,7 @@ import {
   agentTargetLabel,
   composeAgentPrompt,
   type AgentIntentId,
+  type AgentPageContext,
   type AgentPageSnapshot,
   type AgentReportContext,
   type AgentTarget,
@@ -27,18 +28,8 @@ const EMPTY_PAGE: AgentPageSnapshot = { pathname: "/", title: "Page", filters: {
 const targetKey = (target: AgentTarget) => JSON.stringify(target);
 
 /** Compose from declared report context, refreshing as navigation and streamed regions settle. */
-export function AgentPrompt({
-  mode,
-  build,
-  hosting,
-  codeSource,
-}: {
-  mode: "sample" | "live";
-  build: string;
-  hosting?: "sourcemedium";
-  /** A hosted app's code: the standard template, the workspace's own copy, or unknown. */
-  codeSource?: "template" | "repository" | null;
-}) {
+export function AgentPrompt(app: Pick<AgentPageContext, "mode" | "build" | "hosting" | "codeSource" | "appId">) {
+  const { hosting, codeSource } = app;
   const id = useId();
   const [open, setOpen] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -57,14 +48,7 @@ export function AgentPrompt({
   const [metric, setMetric] = useState<AgentMetric>();
   const { state, copy } = useCopy();
   const target = page.targets.find((item) => targetKey(item) === targetId);
-  const prompt = composeAgentPrompt(
-    intentId,
-    request,
-    { ...page, mode, build, hosting, codeSource },
-    target,
-    field,
-    metric,
-  );
+  const prompt = composeAgentPrompt(intentId, request, { ...page, ...app }, target, field, metric);
   const copyState = state === "copied" && lastCopied !== prompt ? "idle" : state;
 
   const refreshPage = useCallback(() => {
@@ -168,7 +152,7 @@ export function AgentPrompt({
     const latestPrompt = composeAgentPrompt(
       intentId,
       request,
-      { ...snapshot, mode, build, hosting, codeSource },
+      { ...snapshot, ...app },
       selected?.item && !sameScope ? undefined : selected,
       snapshot.filters.store === page.filters.store ? field : undefined,
       metric,
@@ -212,7 +196,7 @@ export function AgentPrompt({
               <SheetTitle>Vibe code</SheetTitle>
               <SheetDescription>
                 {hosting === "sourcemedium"
-                  ? "Write a request here, then paste it into Claude Code or Codex working in this app's own copy of its code."
+                  ? "Write a request here, then paste it into Claude Code or Codex. With SourceMedium connected, the agent makes a private preview, and you publish it to your team when you like it. It can also work in this app's own copy of its code."
                   : "Prepare a request for Codex, Claude Code, or your coding agent."}
               </SheetDescription>
             </SheetHeader>
@@ -398,9 +382,7 @@ function HostedCodeSteps({ fromTemplate }: { fromTemplate: boolean }) {
         {fromTemplate ? "This version runs the standard template" : "No copy of this app's code yet?"}
       </h3>
       <p className="mt-1 text-muted-foreground">
-        {fromTemplate
-          ? "An agent changes this app in its own GitHub copy of SourceMedium's template. If none is connected yet, a workspace admin or editor sets one up once:"
-          : "An agent changes this app in its GitHub copy. A workspace admin or editor sets one up once:"}
+        To keep this app's code in your own GitHub instead, a workspace admin or editor sets it up once:
       </p>
       <ol className="mt-2 list-decimal space-y-1 pl-5">
         <li>
