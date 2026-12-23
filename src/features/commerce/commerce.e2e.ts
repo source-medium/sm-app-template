@@ -3,9 +3,11 @@ import { appConfig } from "@/app.config";
 import { expect, test } from "@playwright/test";
 import { hasReportPage } from "../../../scripts/lib/report-page";
 
-const hasInventory = hasReportPage("/inventory");
+const requirePage = (route: string) => test.skip(!hasReportPage(route), `No ${route} view`);
+const inMenu = (route: string) => appConfig.nav.some((item) => item.href === route);
 
 test("subscription availability follows the selected store and survives reload", async ({ page }) => {
+  test.skip(!inMenu("/subscriptions"), "No /subscriptions view");
   await page.goto("/subscriptions?store=sample-store-a");
   await expect(page.getByRole("img", { name: "Active subscription trend chart" })).toBeVisible();
   await page
@@ -25,26 +27,31 @@ test("subscription availability follows the selected store and survives reload",
   const sources = page.getByRole("link", { name: "Connect a data source", exact: true });
   const workspace = "https://urchin.sourcemedium.com/app";
   await expect(sources).toHaveAttribute("href", workspace);
+  if (!inMenu("/templates")) return;
   await page.goto("/templates?store=sample-store-b");
   await expect(sources).toHaveCount(1);
   await expect(sources).toHaveAttribute("href", workspace);
 });
 
 test("missing fulfillment offers the store connector from the report and the gallery", async ({ page }) => {
+  test.skip(!inMenu("/fulfillment"), "No /fulfillment view");
   const connect = page.getByRole("link", { name: "Connect a data source", exact: true });
   const workspace = "https://urchin.sourcemedium.com/app";
   await page.goto("/fulfillment?store=sample-store-b");
   await expect(connect).toBeVisible();
   await expect(connect).toHaveAttribute("href", workspace);
   await expect(page.getByText(/no published Shopify fulfillment records/)).toBeVisible();
-  await page.goto("/templates?store=sample-store-b");
-  await expect(connect).toHaveAttribute("href", workspace);
+  if (inMenu("/templates")) {
+    await page.goto("/templates?store=sample-store-b");
+    await expect(connect).toHaveAttribute("href", workspace);
+  }
   await page.goto("/fulfillment?store=sample-store-a");
   await expect(page.getByRole("table", { name: "Open orders awaiting fulfillment" })).toBeVisible();
   await expect(connect).toHaveCount(0);
 });
 
 test("every store report opens its missing state from the gallery and is grouped in navigation", async ({ page }) => {
+  test.skip(!inMenu("/templates"), "No Templates view");
   const reports = appConfig.nav.filter((item) => (item.requirement || item.sections) && item.scope !== "all-stores");
   const gallery = "/templates?store=sample-store-c";
   await page.goto(gallery);
@@ -54,9 +61,11 @@ test("every store report opens its missing state from the gallery and is grouped
     .filter({ has: page.getByText("Needs data", { exact: true }) });
   await expect(needs.getByRole("listitem")).toHaveCount(reports.length);
   await expect(sidebar.getByRole("link")).toHaveCount(reports.length);
-  await expect(
-    page.getByRole("region", { name: "Reports", exact: true }).getByRole("link", { name: "All stores" }),
-  ).toBeVisible();
+  const portfolio = page
+    .getByRole("region", { name: "Reports", exact: true })
+    .getByRole("link", { name: "All stores" });
+  if (inMenu("/stores")) await expect(portfolio).toBeVisible();
+  else await expect(portfolio).toHaveCount(0);
   // One missing store connection: one action for the whole gallery, none repeated on the cards.
   const action = page.getByRole("link", { name: "Connect a data source", exact: true });
   await expect(action).toHaveCount(1);
@@ -95,6 +104,7 @@ test("current queues sit apart from the sections the dates filter", async ({ pag
     ["fulfillment", "fulfillment", "shipping-speed"],
     ["customer-service", "customer-service", "ticket-arrivals"],
   ]) {
+    if (!hasReportPage("/" + route)) continue;
     await page.goto("/" + route + "?store=sample-store-a");
     const now = page.getByRole("heading", { name: "Right now", exact: true });
     const selected = page.getByRole("heading", { name: "Selected period", exact: true });
@@ -107,6 +117,7 @@ test("current queues sit apart from the sections the dates filter", async ({ pag
 });
 
 test("fulfillment queue can be paged and sorted by waiting time on a phone", async ({ page }) => {
+  requirePage("/fulfillment");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/fulfillment?store=sample-store-a");
   const queue = page.getByRole("table", { name: "Open orders awaiting fulfillment" });
@@ -123,13 +134,14 @@ test("fulfillment queue can be paged and sorted by waiting time on a phone", asy
 });
 
 test("subscriptions show completed cohorts", async ({ page }) => {
+  requirePage("/subscriptions");
   await page.goto("/subscriptions?store=sample-store-a");
   await expect(page.getByRole("table", { name: "Subscriber retention by signup month" })).toBeVisible();
   await expect(page.getByText("Passive endings", { exact: true }).first()).toBeVisible();
 });
 
 test("inventory shows mixed coverage", async ({ page }) => {
-  test.skip(!hasInventory, "No Inventory view");
+  requirePage("/inventory");
   await page.goto("/inventory?store=sample-store-b");
   await expect(page.getByRole("table", { name: "Which variants will run out first?" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Upcoming renewals against available stock" })).toBeVisible();
@@ -140,6 +152,7 @@ test("inventory shows mixed coverage", async ({ page }) => {
 });
 
 test("attribution shows the full denominator", async ({ page }) => {
+  requirePage("/attribution");
   await page.goto("/attribution?store=sample-store-a");
   await page
     .getByRole("group", { name: "Orders by channel or attribution status display" })
@@ -151,6 +164,7 @@ test("attribution shows the full denominator", async ({ page }) => {
 });
 
 test("purchase cohorts and endpoint selection survive a shared link", async ({ page }) => {
+  requirePage("/attribution");
   await page.goto("/attribution?store=sample-store-a&from=2026-10-01&to=2026-10-28");
   const journey = page.locator("#journeys");
   const reads: string[] = [];
@@ -193,6 +207,7 @@ test("purchase cohorts and endpoint selection survive a shared link", async ({ p
 });
 
 test("Order journeys keeps journeys, evidence and all-order coverage, and fits a phone", async ({ page }) => {
+  requirePage("/attribution");
   await page.goto("/attribution?store=sample-store-a&from=2026-10-01&to=2026-10-28");
   await expect(page.getByRole("heading", { name: "Order journeys", exact: true, level: 1 })).toBeVisible();
   // The jump row is labeled and repeats each section title.
@@ -228,6 +243,7 @@ test("Order journeys keeps journeys, evidence and all-order coverage, and fits a
 });
 
 test("local journey selections follow the report into Share, prompts and date presets", async ({ page, context }) => {
+  requirePage("/attribution");
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/attribution?store=sample-store-a&from=2026-10-01&to=2026-10-28");
   const journey = page.locator("#journeys");
@@ -251,7 +267,7 @@ test("local journey selections follow the report into Share, prompts and date pr
 });
 
 test("inventory explains the unit and the difference between unobserved stock and zero", async ({ page }) => {
-  test.skip(!hasInventory, "No Inventory view");
+  requirePage("/inventory");
   await page.goto("/inventory?store=sample-store-a");
   await expect(page.locator("#inventory-totals")).toContainText("one stock record at a source and location");
   await expect(page.locator("#inventory-totals")).toContainText("Latest observation");
@@ -263,12 +279,14 @@ test("inventory explains the unit and the difference between unobserved stock an
     .first()
     .click();
   await expect(page).toHaveURL(/sku=SM-\d+.*#inventory/);
+  if (!inMenu("/templates")) return;
   await page.goto("/templates?store=sample-store-a");
   await expect(page.getByText("Required data available", { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "About this data" })).toBeVisible();
 });
 
 test("each backlog age band labels the count available in its table", async ({ page }) => {
+  requirePage("/customer-service");
   await page.goto("/customer-service?store=sample-store-a");
   const section = page.locator("#service-age");
   const labels = section.locator(".recharts-label-list text");
@@ -282,6 +300,7 @@ test("each backlog age band labels the count available in its table", async ({ p
 });
 
 test("a partial week stays readable on a phone", async ({ page }) => {
+  requirePage("/subscriptions");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/subscriptions?store=sample-store-a&from=2026-11-03&to=2026-11-30");
   const movement = page.locator("#subscriber-movement");
@@ -303,7 +322,7 @@ test("a partial week stays readable on a phone", async ({ page }) => {
 });
 
 test("stock quantity stays readable on a phone", async ({ page }) => {
-  test.skip(!hasInventory, "No Inventory view");
+  requirePage("/inventory");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/inventory?store=sample-store-a");
   const stock = page.getByRole("table", { name: "Which variants will run out first?" });
@@ -313,6 +332,7 @@ test("stock quantity stays readable on a phone", async ({ page }) => {
 });
 
 test("worklist filters narrow the whole open queue and clear back to it", async ({ page }) => {
+  requirePage("/customer-service");
   await page.goto("/customer-service?store=sample-store-a");
   const section = page.locator("#customer-service");
   const queue = section.getByRole("table", { name: "Current open tickets, oldest first" });
@@ -333,7 +353,7 @@ test("worklist filters narrow the whole open queue and clear back to it", async 
 });
 
 test("a SKU opens its stock at every location", async ({ page }) => {
-  test.skip(!hasInventory, "No Inventory view");
+  requirePage("/inventory");
   await page.goto("/inventory?store=sample-store-a");
   const section = page.locator("#inventory");
   const sku = section.getByRole("link", { name: /^SM-\d+$/ }).first();
@@ -348,6 +368,7 @@ test("a SKU opens its stock at every location", async ({ page }) => {
 });
 
 test("subscription sections are grouped by what they cover", async ({ page }) => {
+  requirePage("/subscriptions");
   await page.goto("/subscriptions?store=sample-store-a");
   const top = async (selector: string) => (await page.locator(selector).boundingBox())?.y ?? NaN;
   const heading = (name: string) => page.getByRole("heading", { name, exact: true });

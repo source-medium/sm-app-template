@@ -404,6 +404,7 @@ test("phone: name filters fit and the element picker selects by touch", async ({
 });
 
 test("mobile navigation groups subscriptions for a store without subscription data", async ({ page }) => {
+  test.skip(!appConfig.nav.some((item) => item.href === "/subscriptions"), "No Subscriptions view");
   await page.goto("/subscriptions?store=sample-store-b");
   await expect(page.getByRole("heading", { name: "Subscription data is missing" })).toBeVisible();
   await page.getByRole("button", { name: "Toggle navigation" }).click();

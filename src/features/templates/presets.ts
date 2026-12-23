@@ -247,9 +247,12 @@ export function presetsForRoutes(routes: readonly string[]) {
 export const PRESETS = presetsForRoutes(appConfig.nav.map((item) => item.href));
 
 /** Every source a preset reads, for one metadata request. */
-export const PRESET_RELATIONS = [
-  ...new Set(PRESETS.flatMap((preset) => [...preset.requires, ...(preset.enhances ?? []).map((e) => e.relation)])),
-];
+export function presetRelations(presets: readonly Preset[]) {
+  return [
+    ...new Set(presets.flatMap((preset) => [...preset.requires, ...(preset.enhances ?? []).map((e) => e.relation)])),
+  ];
+}
+export const PRESET_RELATIONS = presetRelations(PRESETS);
 
 /** A store comparison needs several stores. Unknown counts follow the sidebar. */
 export function offeredPresets(storeCount: number | null) {
