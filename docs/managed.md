@@ -35,8 +35,14 @@ skip the shared cache, Refresh and the connection check, are off.
 ## Personal previews
 
 If your coding agent has SourceMedium's `get_app` and `get_git_access` tools, ask
-it to change a report in a private draft. This pilot leaves the team app unchanged.
-Approve the edit in Urchin if prompted and open the checked link with the same account.
+it to change a report in a private draft. Approve the edit in SourceMedium when
+asked, then open the checked link with the same account. Only you can open it, and
+the team app stays as it is. To change the app for everyone, use
+[your own GitHub copy](#change-a-hosted-app).
+
+These tools work for a workspace admin or editor who can see every brand, on an app
+that runs SourceMedium's template. Once an app is connected to GitHub, its branch
+previews replace them.
 
 ### Instructions for coding agents
 
@@ -54,7 +60,7 @@ Approve the edit in Urchin if prompted and open the checked link with the same a
    before editing. Fetch and merge the current team head. Never force-push.
 3. Run `pnpm install --frozen-lockfile` and test with sample data. Use MCP for
    schema questions. Keep static report pages under `src/app/(app)/<slug>/page.tsx`
-   with lowercase letters, digits and hyphens. The pilot checks up to 24 report
+   with lowercase letters, digits and hyphens. A preview can hold up to 24 report
    pages. Preserve the layout completion marker and the shared data error states.
 4. Run `pnpm check` and the relevant browser tests in [AGENTS.md](../AGENTS.md).
    Commit your change and push with the helper. After a successful push, call

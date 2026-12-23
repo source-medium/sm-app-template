@@ -18,8 +18,8 @@ function open(props: Partial<Parameters<typeof AgentPrompt>[0]>) {
 it("tells a template-hosted app's viewer to get the code first, with the setup steps and the guide", () => {
   const dialog = open({ hosting: "sourcemedium", codeSource: "template" });
   const steps = within(dialog).getByRole("region", { name: "This version runs the standard template" });
-  expect(dialog).toHaveTextContent("SourceMedium MCP offers personal previews");
-  expect(steps).toHaveTextContent("If you choose GitHub");
+  expect(dialog).toHaveTextContent("a private preview only you can open");
+  expect(steps).toHaveTextContent("To change the app for your whole team");
   expect(steps).toHaveTextContent("Customize the code");
   expect(steps).toHaveTextContent("Create repository");
   expect(within(steps).getByRole("link", { name: "How changing a hosted app works" })).toHaveAttribute(
@@ -36,7 +36,7 @@ it("offers the same steps as a fallback when the deploy did not say where the co
 it("keeps the steps out of an app built from its own repository, and out of self-hosted apps", () => {
   const dialog = open({ hosting: "sourcemedium", codeSource: "repository" });
   expect(within(dialog).queryByText("Customize the code")).toBeNull();
-  expect(dialog).toHaveTextContent("working in this app's own copy of its code");
+  expect(dialog).toHaveTextContent("work in this app's own copy of its code");
 });
 
 it("shows no hosted steps for a self-hosted or sample app", () => {
