@@ -36,9 +36,9 @@ skip the shared cache, Refresh and the connection check, are off.
 
 If your coding agent has SourceMedium's `get_app` and `get_git_access` tools, ask
 it to change a report in a private draft. Approve the edit in SourceMedium when
-asked, then open the checked link with the same account. Only you can open it, and
-the team app stays as it is. To change the app for everyone, use
-[your own GitHub copy](#change-a-hosted-app).
+asked, then open the checked link with the same account. Admins and editors who can
+see every brand can open the link too, to review it. The team app stays as it is.
+To change it for everyone, use [your own GitHub copy](#change-a-hosted-app).
 
 These tools work for a workspace admin or editor who can see every brand, on an app
 that runs SourceMedium's template. Once an app is connected to GitHub, its branch

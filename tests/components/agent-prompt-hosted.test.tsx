@@ -18,7 +18,7 @@ function open(props: Partial<Parameters<typeof AgentPrompt>[0]>) {
 it("tells a template-hosted app's viewer to get the code first, with the setup steps and the guide", () => {
   const dialog = open({ hosting: "sourcemedium", codeSource: "template" });
   const steps = within(dialog).getByRole("region", { name: "This version runs the standard template" });
-  expect(dialog).toHaveTextContent("a private preview only you can open");
+  expect(dialog).toHaveTextContent("makes a private preview and leaves the team app as it is");
   expect(steps).toHaveTextContent("To change the app for your whole team");
   expect(steps).toHaveTextContent("Customize the code");
   expect(steps).toHaveTextContent("Create repository");

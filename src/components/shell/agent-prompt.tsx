@@ -196,7 +196,7 @@ export function AgentPrompt(app: Pick<AgentPageContext, "mode" | "build" | "host
               <SheetTitle>Vibe code</SheetTitle>
               <SheetDescription>
                 {hosting === "sourcemedium"
-                  ? "Write a request here, then paste it into Claude Code or Codex. With SourceMedium connected, the agent makes a private preview only you can open. It can also work in this app's own copy of its code."
+                  ? "Write a request here, then paste it into Claude Code or Codex. With SourceMedium connected, the agent makes a private preview and leaves the team app as it is. It can also work in this app's own copy of its code."
                   : "Prepare a request for Codex, Claude Code, or your coding agent."}
               </SheetDescription>
             </SheetHeader>
