@@ -30,6 +30,8 @@ import {
   MAX_HEALTH_ROWS,
   MAX_SPEND_LEVELS,
   MAX_TAG_ROWS,
+  NOT_CREDITED,
+  NotCreditedRow,
   ORDERS_RELATION,
   SpendRow,
   TagRow,
@@ -37,7 +39,7 @@ import {
   type UncreditedReason,
 } from "./health-rows";
 import { CompareRow, EvidenceRow, EXAMPLES, GROUP_KEYS } from "./evidence";
-import { examplesSql, healthSql, spendSql, tagsSql } from "./health-sql";
+import { examplesSql, healthSql, notCreditedSql, spendSql, tagsSql } from "./health-sql";
 
 type Warehouse = Parameters<typeof experimentalDataset>[0];
 
@@ -71,6 +73,15 @@ function dimensionOf(value: MtaDimension) {
   return dimension;
 }
 
+/** The models' purchases: the selected orders' journeys, by purchase date. Callers bind the store. */
+function selectedPurchases(warehouse: Warehouse) {
+  return `${PURCHASE_WINDOW}
+ AND purchase_sm_order_key IN (
+ SELECT sm_order_key FROM ${warehouse.table(ORDERS_RELATION)} o
+ WHERE o.sm_store_id = @store_id AND ${selectedOrders}
+ )`;
+}
+
 /**
  * The modeled journeys: one row per purchase with a single purchase row that the dimension can
  * attribute and that touched at least @min_values distinct values. At 1 every attributable journey
@@ -89,11 +100,7 @@ SELECT purchase_sm_order_key AS order_key, sm_event_name = 'purchase' AS is_purc
  last_touch_conversion_impact.${field} AS last_conversions,
  sm_is_purchase_attributable_by.${plural} AS attributable, unique_dimension_value_count.${plural} AS distinct_values,
  days_to_conversion.${field} AS days, purchase_order_revenue
-FROM ${journeys} WHERE sm_store_id = @store_id AND ${PURCHASE_WINDOW}
- AND purchase_sm_order_key IN (
- SELECT sm_order_key FROM ${warehouse.table(ORDERS_RELATION)} o
- WHERE o.sm_store_id = @store_id AND ${selectedOrders}
- )
+FROM ${journeys} WHERE sm_store_id = @store_id AND ${selectedPurchases(warehouse)}
 ), journeys AS (
 SELECT order_key, COUNTIF(is_purchase) AS purchase_rows,
  LOGICAL_OR(is_purchase AND attributable) AS attributable,
@@ -154,7 +161,7 @@ FROM ranked GROUP BY 1 ORDER BY MIN(value_rank)`;
 }
 
 /**
- * Online DTC, non-brand spend and credit per ad, by the day of the touch, and one row (no platform or ad_id)
+ * Online DTC spend and credit per ad outside brand search campaigns, by the day of the touch, and one row (no platform or ad_id)
  * for all that names no ad. Totals are taken over every row before the list keeps the MAX_ADS ads with the
  * most spend.
  */
@@ -170,7 +177,8 @@ SELECT IF(waterfall_level = 'ad_level' AND ad_id IS NOT NULL, ${AD_PLATFORM_SQL}
  SUM(sm_last_touch_revenue) AS last_revenue, SUM(ad_platform_reported_revenue) AS platform_revenue
 FROM ${ads}
 WHERE sm_store_id = @store_id AND date BETWEEN @from AND @to AND sm_channel = 'online_dtc'
- AND LOWER(IFNULL(ad_campaign_tactic, '')) != 'brand'
+ AND NOT (LOWER(IFNULL(ad_campaign_tactic, '')) = 'brand'
+  AND LOWER(IFNULL(ad_campaign_type, 'search')) IN ('search', 'shopping', 'search & content'))
 GROUP BY 1, 2
 )
 SELECT *, SUM(spend) OVER () AS total_spend, SUM(first_revenue) OVER () AS total_first_revenue,
@@ -259,6 +267,20 @@ export async function queryDepth(filters: ModelFilters) {
     params: modelParams(filters),
   });
   return decodeRows(DepthRow, result.rows, JOURNEYS_RELATION);
+}
+
+/** The selected purchases whose only visits the channel models leave out. */
+export async function queryNotCredited(filters: ModelFilters) {
+  const { warehouse } = await requireViewer({ live: true, storeId: filters.storeId });
+  const dataset = await documentedDataset(warehouse, filters.storeId, JOURNEYS_RELATION);
+  const result = await warehouse.query({
+    name: "mta_not_credited",
+    cache: CACHE_POLICY.aggregate,
+    maxRows: NOT_CREDITED.length,
+    sql: notCreditedSql(warehouse.table(JOURNEYS_RELATION, dataset), selectedPurchases(warehouse)),
+    params: [...rangeParams(filters), ...segmentParams(filters)],
+  });
+  return decodeRows(NotCreditedRow, result.rows, JOURNEYS_RELATION);
 }
 
 export async function queryCredit(filters: ModelFilters) {

@@ -232,7 +232,7 @@ it("counts health in one scan of valid Online DTC orders, each comparison period
   // One row per purchase before anything is counted, one reason per order in priority order, untracked ones included.
   expect(query.query).toContain("GROUP BY order_key HAVING COUNTIF(is_purchase) > 0");
   expect(query.query).toMatch(
-    /THEN 'creditable'\s+WHEN COUNTIF\(NOT is_purchase\) = 0 THEN 'purchase_only'\s+WHEN LOGICAL_OR\(NOT is_purchase AND channel_touch\) THEN 'email_sms_only'\s+WHEN LOGICAL_OR\(NOT is_purchase AND unmatched\) THEN 'unmatched_tags'\s+WHEN LOGICAL_OR\(NOT is_purchase AND excluded\) THEN 'excluded_channel'\s+ELSE 'untagged'/,
+    /THEN 'creditable'\s+WHEN COUNTIF\(NOT is_purchase\) = 0 THEN 'purchase_only'\s+WHEN LOGICAL_OR\(NOT is_purchase AND channel_touch\) THEN 'email_sms_only'\s+WHEN LOGICAL_OR\(NOT is_purchase AND unmatched\) THEN 'unmatched_tags'\s+WHEN LOGICAL_OR\(NOT is_purchase AND excluded AND channel = 'brand_search'\) THEN 'brand_search_only'\s+WHEN LOGICAL_OR\(NOT is_purchase AND excluded\) THEN 'excluded_channel'\s+ELSE 'untagged'/,
   );
   expect(query.query).toContain("IFNULL(p.reason, 'not_tracked') AS reason");
   // (not set) and empty tags are no tags, so a touch carrying only them is untagged.
@@ -257,8 +257,8 @@ it("lists each tagged reason's largest tags plus one, over the selected dates on
   expect([param("compare"), param("compare_b"), param("include_renewals")]).toEqual(["false", "false", "false"]);
   expect(query.query).toContain(`<= ${MAX_TAGS_PER_REASON + 1}`);
   expect(query.query).toContain("COUNT(*) OVER (PARTITION BY reason) AS tags");
-  expect(query.query).toContain(
-    "((o.reason = 'unmatched_tags' AND t.unmatched) OR (o.reason = 'excluded_channel' AND t.excluded))",
+  expect(query.query.replace(/\s+/g, " ")).toContain(
+    "((o.reason = 'unmatched_tags' AND t.unmatched) OR (o.reason IN ('brand_search_only', 'excluded_channel') AND t.excluded))",
   );
 });
 

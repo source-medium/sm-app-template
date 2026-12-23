@@ -441,9 +441,9 @@ depth table and **Days to conversion** all count that one population, so their
 purchases agree. A purchase that involved one value (one channel, say) usually
 gives it the same credit in every model. **Models can differ** counts the
 purchases that involved two or more, and those whose last touch credits another
-value than the first: last touch also credits an ad, ad group or campaign
-through visits that the other two models and the distinct counts leave out, such
-as brand search. **First to last change** is last-touch revenue less first-touch
+value than the first: where email and SMS last touch is turned on, it also
+credits email and SMS visits that the other two models and the distinct counts
+leave out. **First to last change** is last-touch revenue less first-touch
 revenue: above zero, the row closes more than it opens. Campaign, ad group and
 ad credit a touch only when it matches an ID the ad platforms report. Each model
 divides the same revenue, so do not add the columns. Purchases that only such a

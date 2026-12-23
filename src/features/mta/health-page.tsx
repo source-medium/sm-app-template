@@ -18,7 +18,7 @@ import { NEXT_STEP } from "./evidence";
 import { EvidenceTable } from "./evidence-view";
 import { getExamples, getHealth, getHealthTags, getSpend, type HealthFilters } from "./queries";
 import { AD_ATTRIBUTION_SOURCE, JOURNEYS_SOURCE, MTA_DIMENSIONS } from "./rows";
-import { UNCREDITED_REASONS, ORDERS_RELATION, type Health } from "./health-rows";
+import { TAGGED_REASONS, UNCREDITED_REASONS, ORDERS_RELATION, type Health } from "./health-rows";
 import {
   HealthCoverage,
   HealthHeadline,
@@ -73,7 +73,7 @@ function JourneySections({
   if (!parts) return null;
   const changes = plan ? healthChanges(plan, parts.total) : null;
   const reason = UNCREDITED_REASONS.find((item) => item.value === params.reason);
-  const tagged = parts.total.unmatched_tags + parts.total.excluded_channel > 0n;
+  const tagged = TAGGED_REASONS.some((reason) => parts.total[reason] > 0n);
   return (
     <>
       <HealthHeadline total={parts.total} plan={plan} changes={changes} money={money} />

@@ -16,7 +16,7 @@ import Link from "next/link";
 import { shareableScope, scopeParams } from "@/lib/attribution-scope";
 import { ScopeControls } from "./scope-controls";
 import { Comparison } from "./evidence-view";
-import { getComparison, getAds, getCredit, getDays, getDepth, mtaOptions } from "./queries";
+import { getComparison, getAds, getCredit, getDays, getDepth, getNotCredited, mtaOptions } from "./queries";
 import {
   AD_ATTRIBUTION_SOURCE,
   JOURNEYS_SOURCE,
@@ -72,7 +72,7 @@ export default async function MultiTouchAttributionPage({ searchParams }: { sear
           : [
               {
                 relation: AD_ATTRIBUTION_SOURCE,
-                scope: "Online DTC spend and credit outside brand campaigns, at every level, by touch date.",
+                scope: "Online DTC spend and credit outside brand search campaigns, at every level, by touch date.",
               },
             ]),
         {
@@ -173,16 +173,23 @@ export default async function MultiTouchAttributionPage({ searchParams }: { sear
                     timestamp={timeZone}
                     showSampleTimestamp={false}
                     missing={missingSection?.("mta-model", HEADINGS["mta-model"])}
-                    load={() => Promise.all([getDepth(model), getCredit(model)])}
+                    load={() =>
+                      Promise.all([
+                        getDepth(model),
+                        getCredit(model),
+                        model.dimension === "marketing_channel" ? getNotCredited(model) : null,
+                      ])
+                    }
                     isEmpty={([depth]) => depth.length === 0}
                     emptyMessage={emptied}
                     emptyAction={wayOut}
                   >
-                    {([depth, credit]) => (
+                    {([depth, credit, notCredited]) => (
                       <ModelView
                         dimension={dimension}
                         depth={depth}
                         credit={credit}
+                        notCredited={notCredited}
                         money={money}
                         currency={currency}
                       />
@@ -231,7 +238,7 @@ export default async function MultiTouchAttributionPage({ searchParams }: { sear
                     missing={missingSection?.("mta-ads", HEADINGS["mta-ads"])}
                     load={() => getAds(filters)}
                     isEmpty={(data) => data.rows.length === 0 && !data.unmatched}
-                    emptyMessage="No Online DTC ad activity outside brand campaigns for these dates."
+                    emptyMessage="No Online DTC ad activity outside brand search campaigns for these dates."
                     emptyAction={widerDates(PATHNAME, applied)}
                   >
                     {(data) => (

@@ -11,6 +11,9 @@ export const SALES_CHANNEL_PREDICATE = `((@channel = '' OR IFNULL(sm_channel, '(
  */
 export const ONLINE_DTC_ORDER_SQL = "sm_channel='online_dtc' AND is_order_sm_valid AND sm_order_key IS NOT NULL";
 
+/** Branded search: a channel the attribution models never credit. */
+export const BRAND_SEARCH_CHANNEL = "brand_search";
+
 /** The marketing-channel labels that name no channel: a direct visit, or a tag no channel rule matched. */
 export const NO_CHANNEL_SQL = "('(none)', '(other)')";
 

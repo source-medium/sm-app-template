@@ -21,6 +21,7 @@ import {
   moneyAxis,
 } from "@/lib/format";
 import { AdThumbnail } from "./ad-thumbnail";
+import { NOT_CREDITED, type NotCredited } from "./health-rows";
 import { MAX_ADS, MTA_DIMENSIONS, MTA_LOOKBACK_DAYS, type Ads, type Credit, type Days, type Depth } from "./rows";
 import { DEPTH_CAP } from "./rows";
 
@@ -94,17 +95,36 @@ const axisLabels = (labels: string[]) => {
   );
 };
 
+/** What the channel models leave out, and how many purchases had nothing else to credit. */
+function NotCreditedNote({ rows, money }: { rows: NotCredited[]; money: Money }) {
+  return (
+    <p className="text-sm text-muted-foreground">
+      Email, SMS and brand search get no channel credit. Last touch credits email and SMS only where that is turned on
+      for your account. Not credited:{" "}
+      {NOT_CREDITED.map(({ value, label }) => {
+        const row = rows.find((item) => item.reason === value);
+        const purchases = row?.purchases ?? 0n;
+        return `${label} ${formatCount(purchases)} ${purchases === 1n ? "purchase" : "purchases"}${row ? ` (${money(row.revenue)})` : ""}`;
+      }).join(" · ")}
+      .
+    </p>
+  );
+}
+
 /** The section's title and controls sit above this, in the page, so they outlast an empty load. */
 export function ModelView({
   dimension,
   depth,
   credit,
+  notCredited,
   money,
   currency,
 }: {
   dimension: Dimension;
   depth: Depth[];
   credit: Credit[];
+  /** Null on a breakdown where the channel rule does not apply. */
+  notCredited: NotCredited[] | null;
   money: Money;
   currency: string | null;
 }) {
@@ -169,6 +189,7 @@ export function ModelView({
           description={`Purchases with more than one ${dimension.one} involved, or whose last touch credits a different ${dimension.one} than the first. Every model credits the rest to the same ${dimension.one}.`}
         />
       </div>
+      {notCredited && <NotCreditedNote rows={notCredited} money={money} />}
       <ChartCard
         title={`Revenue credit by ${name}`}
         description={
@@ -225,9 +246,18 @@ export function ModelView({
         <p>Last touch gives it to the last eligible touch. Channel eligibility can differ from the order source.</p>
         <p>Linear splits it evenly across eligible touches.</p>
         <p>
-          Last touch can also credit an ad, ad group or campaign through visits the other two models never credit, such
-          as brand search. Purchases with only those visits are left out of this breakdown.
+          Where email and SMS last touch is turned on for your account, last touch can also credit an email or SMS visit
+          in the channel, campaign, ad group and ad breakdowns. Purchases with only those visits are left out of them.
         </p>
+        {dimension.value === "landing_page" && (
+          <p>Landing pages are credited for every visit, email, SMS and brand search included.</p>
+        )}
+        {dimension.value === "email_sms" && (
+          <p>
+            This breakdown splits each purchase among its email and SMS messages alone, so do not add it to channel
+            credit.
+          </p>
+        )}
         <p>
           Touches count toward a purchase for up to {MTA_LOOKBACK_DAYS} days before it, SourceMedium&apos;s default.
         </p>
@@ -352,7 +382,7 @@ export function AdsView({
     <div className="flex flex-col gap-4">
       <SectionHeader
         title={heading}
-        description="Online DTC ads outside brand campaigns, by touch date. Order filters and minimum touches do not apply to this section."
+        description="Online DTC ads outside brand search campaigns, by touch date. Order filters and minimum touches do not apply to this section."
       />
       {maturing && (
         <p className="text-sm text-muted-foreground">
@@ -364,7 +394,7 @@ export function AdsView({
         <KpiCard
           label="Ad spend"
           value={money(total?.total_spend ?? null)}
-          description="Online DTC ad spend outside brand campaigns, at every level the platforms report."
+          description="Online DTC ad spend outside brand search campaigns, at every level the platforms report."
         />
         <KpiCard
           label="First-touch ROAS"

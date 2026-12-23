@@ -3,12 +3,11 @@ import { AD_PLATFORM_KEYS, adPlatformMark } from "./ad-platforms";
 /**
  * Marks for the platforms reports name outside ad delivery, keyed as the warehouse publishes them. A value
  * that is also an ad platform key (`reddit`, `tiktok`) has its mark there (ad-platforms.ts). Only a value that
- * names one platform is here: `email`, `paid_social` or `organic_search` do not, and a UTM tag is the
- * merchant's own text.
+ * names one platform is here: `email`, `paid_social`, `organic_search` or `brand_search` (Google or Microsoft)
+ * do not, and a UTM tag is the merchant's own text.
  */
 const MARKS = new Map<string, string>([
-  // Marketing channels. Google's two unpaid-inclusive values, brand_search (which takes organic visits) and
-  // google_shopping_organic, carry no Ads mark.
+  // Marketing channels. google_shopping_organic is unpaid, so it carries no Ads mark.
   ["meta", "meta-integration.svg"],
   ["google_search_non_brand", "google-ads-integration.svg"],
   ["bing", "bing-integration.svg"],

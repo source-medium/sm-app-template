@@ -97,7 +97,7 @@ const approximate = bq.float64().nullable();
 /**
  * Modeled journeys by how many distinct values of the dimension they touched. `can_differ` counts those the
  * models can credit differently: more than one value, or a last touch on another value than the first, because
- * last touch also credits visits that count leaves out (brand search).
+ * last touch also credits visits that count leaves out (email and SMS, where that is turned on).
  */
 export const DepthRow = z.object({ distinct_values: count, purchases: count, can_differ: count, revenue: money });
 export type Depth = z.output<typeof DepthRow>;
@@ -126,7 +126,7 @@ export const DaysRow = z.object({
 export type Days = z.output<typeof DaysRow>;
 
 /**
- * Online DTC, non-brand spend and credit per ad, and one row with a null ad_id for the rest: visits matched
+ * Online DTC spend and credit per ad outside brand search campaigns, and one row with a null ad_id for the rest: visits matched
  * only to a campaign or ad group, and spend reported above the ad. The table holds no credit for a visit that
  * matches none of the three. Totals cover every row before the ads are cut to MAX_ADS.
  */

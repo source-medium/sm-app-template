@@ -100,7 +100,7 @@ it("narrows to journeys with at least the minimum of distinct values", () => {
   expect(deep).toEqual(all.filter((row) => row.distinct_values >= 2n));
 });
 
-it("leaves brand campaigns out and totals the ads and what matched none", () => {
+it("leaves brand search campaigns out and totals the ads and what matched none", () => {
   const { rows, unmatched, truncated } = sampleAds({ storeId: store, range });
   expect(rows.length).toBeGreaterThan(0);
   expect(rows.length).toBeLessThanOrEqual(MAX_ADS);

@@ -12,7 +12,8 @@ const PUBLISHED = [
   ..."x_ads taboola outbrain chatgpt_ads criteo mntn vibe adroll awin pepperjam applovin impact shopmy".split(" "),
   "superfiliate",
   // Marketing channels.
-  ..."meta google_search_non_brand bing pinterest reddit snapchat taboola tiktok x_ads applovin".split(" "),
+  ..."meta google_search_non_brand bing pinterest".split(" "),
+  ..."reddit snapchat taboola tiktok x_ads applovin".split(" "),
   // Journey tracking tools, marketplaces and help desks.
   ..."blotout elevar ga4 rudderstack snowplow snowplow_ga4 gorgias richpanel".split(" "),
   ..."amazon amazon_via_shopify tiktok_shop tiktok_shop_via_shopify walmart.com".split(" "),
@@ -27,8 +28,9 @@ it("marks every published value that names one platform, and nothing else", () =
     "email",
     "paid_social",
     "organic_search",
-    // Both take unpaid Google visits, so an Ads mark would claim an ad.
+    // Brand search on Google or Microsoft.
     "brand_search",
+    // Unpaid Google listings, so an Ads mark would claim an ad.
     "google_shopping_organic",
     "online_dtc",
     "shop_app",

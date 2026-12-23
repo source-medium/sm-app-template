@@ -356,13 +356,17 @@ export function HealthReasons({
         <p data-metric-definition="Email or SMS, no creditable channel">
           The only marketing visits came from email or SMS, which do not make an order creditable to a channel.
         </p>
+        <p data-metric-definition="Brand search, no creditable channel">
+          A visit came from brand search, and none came from a channel the models credit.
+        </p>
         <p data-metric-definition="A channel the models never credit">
-          The visits came from a channel the models leave out, such as brand search.
+          The visits came from another channel the models leave out, such as order tracking or a post-purchase survey.
         </p>
         <p>
           An order that fits several reasons counts under the first that applies, checked in this order: no tracked
-          journey, no qualifying visit, email or SMS, no rule matches, never credited, untagged. Its later tags are not
-          listed. An order with several tags is listed under each, so a reason&apos;s tags can add up to more orders.
+          journey, no qualifying visit, email or SMS, no rule matches, brand search, never credited, untagged. Its later
+          tags are not listed. An order with several tags is listed under each, so a reason&apos;s tags can add up to
+          more orders.
         </p>
       </Disclosure>
       {children}
@@ -445,7 +449,7 @@ export function HealthSpend({ rows, money }: { rows: Spend[]; money: Money }) {
         <p data-metric-definition="Received credit">
           Spend counts as receiving credit when its ad, ad group or campaign has first-touch, linear or last-touch
           purchases above zero across these dates. Spend reported above the ad cannot be credited to one ad. Brand
-          campaigns and spend reported only by channel are in the total and never receive credit here.
+          search campaigns and spend reported only by channel are in the total and never receive credit here.
         </p>
       </Disclosure>
     </div>

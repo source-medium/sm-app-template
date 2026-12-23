@@ -43,7 +43,8 @@ const ATTRIBUTABLE_SHARE: Record<MtaDimension, number> = {
   email_sms: 0.4,
 };
 const VALUES: Record<MtaDimension, readonly string[]> = {
-  marketing_channel: ["meta", "google_search_non_brand", "organic_search", "affiliate", "email", "tiktok"],
+  // Only channels the models credit: never email, SMS or brand search.
+  marketing_channel: ["meta", "google_search_non_brand", "organic_search", "affiliate", "pinterest", "tiktok"],
   ad: ["UGC | evergreen", "Static | test", "Founder video", "Bundle carousel"],
   campaign: ["Prospecting – Broad", "Performance Max", "Spark Ads – Creators", "Pinterest Shopping"],
   ad_group: ["Core audience | 30d", "Expansion | 90d", "Lookalike 1%"],
@@ -238,7 +239,7 @@ export function sampleLevels(rows: readonly PaidSourceRow[]) {
   };
 }
 
-/** Spend and credit from the sample's paid delivery, as adsSql reads the warehouse's: brand campaigns are left out. */
+/** Spend and credit from the sample's paid delivery, as adsSql reads the warehouse's. Its one Brand campaign is a search one, so it is left out. */
 export function sampleAds(filters: ReportFilters): Ads {
   const rows = samplePaidSource(filters.storeId, filters.range);
   const levelOf = sampleLevels(rows);
