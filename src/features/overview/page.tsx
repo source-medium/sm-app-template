@@ -1,4 +1,20 @@
-import { overviewBindings } from "./metrics";
+import { requireViewer } from "@/lib/auth/require-viewer";
+import {
+  standardSectionNote,
+  workspaceChannels,
+  workspaceFilters,
+  workspaceProblem,
+  workspaceStandardNote,
+  workspaceSummary,
+  type Definitions,
+} from "@/lib/data/workspace-metrics";
+import {
+  OVERVIEW_STANDARD_SECTIONS,
+  OVERVIEW_WORKSPACE,
+  contextRevisions,
+  loadedRevisions,
+  overviewMetrics,
+} from "./metrics";
 import { OVERVIEW_RELATION } from "./rows";
 import { appConfig } from "@/app.config";
 import Link from "next/link";
@@ -31,11 +47,13 @@ import { ChangeBridge } from "@/components/patterns/change-bridge";
 import { fromUnits, toUnits } from "@/lib/data/decimal";
 import { revenueExplanation, revenueBridge } from "./measures";
 import { compactHeadline, formatDateRange, formatMoney } from "@/lib/format";
-import { presentOverviewMeasures, type OverviewMeasureKey } from "./measures";
+import { OVERVIEW_MEASURE_KEYS, presentOverviewMeasures, type OverviewMeasureKey } from "./measures";
 import {
   getOverviewChannels,
   getOverviewReport,
+  overviewChanges,
   overviewSlice,
+  type OverviewField,
   type OverviewFilters,
   type OverviewReport,
 } from "./queries";
@@ -47,7 +65,14 @@ import { OverviewPurchases } from "./purchases";
 import { revenueContributions } from "./contributions";
 import { ChannelChanges, OverviewHighlights } from "./highlights";
 import { SelectFilter } from "@/components/patterns/select-filter";
-import { overviewTrends, SPARKLINE_DAILY_DAYS, sparklineValues, TREND_MODES } from "./trends";
+import {
+  overviewTrends,
+  readsWorkspace,
+  SPARKLINE_DAILY_DAYS,
+  sparklineValues,
+  TREND_MODES,
+  trendInputs,
+} from "./trends";
 import { ReportControls } from "@/components/shell/report-controls";
 import { SalesChannelScope } from "@/components/patterns/sales-channel-scope";
 
@@ -55,8 +80,13 @@ export const metadata: Metadata = { title: "Overview" };
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 export default async function OverviewPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const access = await requireViewer();
   const params = await searchParams;
   const { channel, grain } = overviewOptions(params);
+  const definitions = access.mode === "live" ? access.warehouse.workspace?.definitions : undefined;
+  // Before the load: a channel selection the contract cannot express keeps standard definitions.
+  const revisions = workspaceChannels(channel) === null ? {} : contextRevisions(definitions);
+  const replacing = Object.keys(revisions).length > 0;
   const trendMode = parseChoice(
     params,
     "trend",
@@ -65,23 +95,35 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   );
   return (
     <ReportPage
+      appliesDefinitions
       dataStatusAfterControls
       clientPresentationParams={[SHOW_TRENDS_PARAM]}
       chartParams={["metric"]}
-      bindings={overviewBindings}
+      bindings={overviewMetrics(revisions)}
       maxDays={appConfig.summaryMaxDays}
       sources={[
         {
           relation: OVERVIEW_RELATION,
-          scope:
-            "Daily summary rows, aggregated over the selected sales channels and dates. Revenue and order measures count valid sales channels; spend and traffic count every row.",
+          scope: replacing
+            ? "Measures with a workspace definition use their published sources. Other measures are daily summary rows, aggregated over the selected sales channels and dates."
+            : "Daily summary rows, aggregated over the selected sales channels and dates. Revenue and order measures count valid sales channels; spend and traffic count every row.",
         },
       ]}
       title="Overview"
       description="How the store is doing across sales, orders, ad spend and efficiency."
       pathname="/overview"
       params={{ ...params, sales_channel: channel ?? "" }}
-      agentFilters={{ sales_channel: channel, grain, trend: trendMode }}
+      agentFilters={{
+        ...(replacing
+          ? workspaceFilters(
+              definitions,
+              Object.values(OVERVIEW_WORKSPACE).map((item) => item.metric),
+            )
+          : {}),
+        sales_channel: channel,
+        grain,
+        trend: trendMode,
+      }}
       comparisons="deferred"
     >
       {({ filters, plan, planWithCoverage, timeZone, currency, dataStatus, publicDemo, params: applied, dates }) => {
@@ -113,7 +155,9 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
               <DataRegion
                 timestamp={timeZone}
                 load={() => getOverviewReport(selected, planRanges(plan))}
-                isEmpty={(report) => report.current.days.length === 0}
+                isEmpty={(report) =>
+                  report.current.days.length === 0 && !workspaceProblem(report.current.workspace?.status)
+                }
                 emptyMessage="No rows match this store, sales channel, and date range."
                 emptyAction={
                   channel
@@ -134,6 +178,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
                     currency={currency}
                     trendMode={trendMode}
                     timeZone={timeZone}
+                    definitions={definitions}
                     contextHref={withParams(
                       "/overview/export.json",
                       {},
@@ -187,9 +232,12 @@ function OverviewView({
   currency,
   trendMode,
   timeZone,
+  definitions,
   contextHref,
 }: {
   timeZone: string;
+  /** The workspace's active definitions, for the sections that keep standard ones. */
+  definitions?: Definitions;
   /** The JSON export of this exact report. */
   contextHref: string;
   report: OverviewReport;
@@ -201,7 +249,21 @@ function OverviewView({
   trendMode: (typeof TREND_MODES)[number]["value"];
 }) {
   const data = report.current;
-  const changes = plan ? slotChanges(plan, report.coverage) : null;
+  const replaced = data.workspace?.replaced ?? [];
+  const revisions = loadedRevisions(data.workspace?.status);
+  const bindings = overviewMetrics(revisions, data.workspace?.standard);
+  // Coverage follows each number's own inputs: the summary's for standard ones, the workspace read's for replaced ones.
+  const changesOf = (key: OverviewMeasureKey) =>
+    plan ? overviewChanges(report, plan, trendInputs(key, replaced, data.workspace?.standard)) : null;
+  const standardChanges = plan ? slotChanges(plan, report.coverage) : null;
+  const changes = changesOf("revenue");
+  const drivers: OverviewField[] = ["netRevenue", "orders"];
+  const bridgeChanges = plan ? overviewChanges(report, plan, drivers) : null;
+  // When only one of the two keeps its standard value, revenue per order is standard and cannot split this change.
+  const mixedDrivers =
+    drivers.some((field) => data.workspace?.standard.includes(field)) &&
+    drivers.some((field) => replaced.includes(field));
+  const mixed = trendMode === "cumulative" && OVERVIEW_MEASURE_KEYS.some((key) => readsWorkspace(key, replaced));
   const dayByDate = new Map(data.days.map((day) => [day.date, day]));
   const currentMeasures = presentOverviewMeasures(data.totals, currency);
   const baselineMeasures = report.baselines.map((entry) =>
@@ -227,11 +289,11 @@ function OverviewView({
   function trend(key: OverviewMeasureKey): KpiTrendData {
     return {
       tableHref: dailyTableHref,
-      grain: dates.length > SPARKLINE_DAILY_DAYS ? "week" : "day",
-      values: sparklineValues(selectedDays, key, currency),
+      grain: !readsWorkspace(key, replaced) && dates.length > SPARKLINE_DAILY_DAYS ? "week" : "day",
+      values: sparklineValues(selectedDays, key, currency, replaced),
       comparisons: plan
         ? comparisonDays.map((slot) =>
-            slot ? { label: slot.label, values: sparklineValues(slot.days, key, currency) } : null,
+            slot ? { label: slot.label, values: sparklineValues(slot.days, key, currency, replaced) } : null,
           )
         : undefined,
     };
@@ -241,7 +303,7 @@ function OverviewView({
     const current = currentMeasures[key];
     return slotDeltas(
       plan,
-      changes,
+      changesOf(key),
       (label, slot) =>
         report.baselines[slot]?.data
           ? kpiDelta(
@@ -263,7 +325,12 @@ function OverviewView({
     currency,
     timeZone,
   };
-  const cards: Record<OverviewMeasureKey, { label: string; description: string }> = {
+  const standardCards: Record<OverviewMeasureKey, { label: string; description: string }> = {
+    conversion_rate: {
+      label: "Conversion rate",
+      description:
+        "Orders shoppers placed divided by website sessions. Subscription renewals are not counted. Advertising conversions per click are separate.",
+    },
     revenue: {
       label: "Net revenue",
       description:
@@ -295,6 +362,30 @@ function OverviewView({
         "Published website session counts summed across the selected sales channels for this store and period. Sessions are visits, not unique people.",
     },
   };
+  // A number the workspace replaces is described by its definition; ratios keep their words and follow their inputs.
+  const OWN: Partial<Record<OverviewMeasureKey, OverviewField>> = {
+    revenue: "netRevenue",
+    orders: "orders",
+    spend: "adSpend",
+    sessions: "sessions",
+    mer: "mer",
+    conversion_rate: "conversionRate",
+  };
+  const cards = Object.fromEntries(
+    OVERVIEW_MEASURE_KEYS.map((key) => {
+      const field = OWN[key];
+      const revision = field && revisions[field];
+      return [
+        key,
+        revision
+          ? {
+              label: standardCards[key].label,
+              description: `This workspace's definition v${revision}, calculated over the selected dates. Manage it in Data Catalog, Metrics.`,
+            }
+          : standardCards[key],
+      ];
+    }),
+  ) as Record<OverviewMeasureKey, { label: string; description: string }>;
 
   /**
    * Everything that reads one comparison slot: the chart overlay, the biggest
@@ -308,15 +399,17 @@ function OverviewView({
     const compared = slice.comparison?.data ?? null;
     const range = baseline?.range;
     const showDelta = changes?.[slot]?.show ?? false;
+    const showBridge = !mixedDrivers && (bridgeChanges?.[slot]?.show ?? false);
     // Daily lines align date by date, so they still show; period totals change only when coverage allows.
     const showLines = Boolean(range && compared);
-    const bridge = showDelta ? revenueBridge(data.totals, compared?.totals ?? null) : null;
+    const bridge = showBridge ? revenueBridge(data.totals, compared?.totals ?? null) : null;
     const charts = overviewTrends(
       data.days,
       filters.range,
       trendMode,
       currency,
       showLines && baseline && compared ? { period: baseline, days: compared.days } : undefined,
+      replaced,
     );
     return {
       // Products ranks changes against its first slot. Follow the displayed overlay,
@@ -356,29 +449,27 @@ function OverviewView({
           param="metric"
           kind="line"
           categoryHeader="Date"
-          titleSuffix={trendMode === "cumulative" ? "to date" : "by day"}
-          metrics={charts.map((chart) => ({
-            ...chart,
-            definition: (
-              <MetricDefinition
-                binding={overviewBindings.find((binding) => binding.id === chart.key) ?? overviewBindings[0]}
-                scope={scope}
-              />
-            ),
-            series: [
-              { key: chart.key, label: chart.label, color: "var(--chart-1)" },
-              ...(showLines
-                ? [
-                    {
-                      key: `previous_${chart.key}`,
-                      label: capitalize(baseline?.short ?? "comparison"),
-                      color: "var(--chart-2)",
-                      dashed: true,
-                    },
-                  ]
-                : []),
-            ],
-          }))}
+          titleSuffix={trendMode === "cumulative" ? (mixed ? undefined : "to date") : "by day"}
+          metrics={charts.map((chart) => {
+            const binding = bindings.find((item) => item.id === chart.key);
+            return {
+              ...chart,
+              definition: binding && <MetricDefinition binding={binding} scope={scope} />,
+              series: [
+                { key: chart.key, label: chart.label, color: "var(--chart-1)" },
+                ...(showLines
+                  ? [
+                      {
+                        key: `previous_${chart.key}`,
+                        label: capitalize(baseline?.short ?? "comparison"),
+                        color: "var(--chart-2)",
+                        dashed: true,
+                      },
+                    ]
+                  : []),
+              ],
+            };
+          })}
         />
       ),
       bridge: bridge && range && (
@@ -400,7 +491,8 @@ function OverviewView({
           </p>
         </section>
       ),
-      channels: baseline && (
+      // The channel split reconciles standard net revenue, which the workspace's replaces.
+      channels: !replaced.includes("netRevenue") && baseline && (
         <ChannelChanges
           contributions={contributions}
           currency={currency}
@@ -419,11 +511,9 @@ function OverviewView({
       ),
       purchases: (
         <OverviewPurchases
-          totals={data.totals}
-          priorTotals={compared?.totals}
           current={data.purchases}
           previous={compared?.purchases ?? null}
-          comparedTo={showDelta && range ? formatDateRange(range) : undefined}
+          comparedTo={standardChanges?.[slot]?.show && range ? formatDateRange(range) : undefined}
           currency={currency}
         />
       ),
@@ -431,7 +521,7 @@ function OverviewView({
         <OverviewRevenue
           current={data.revenue}
           previous={compared?.revenue ?? null}
-          compare={showDelta}
+          compare={standardChanges?.[slot]?.show ?? false}
           currency={currency}
         />
       ),
@@ -445,7 +535,7 @@ function OverviewView({
     const card = cards[key];
     const secondary = key === "average" || key === "sessions";
     const current = currentMeasures[key];
-    const binding = overviewBindings.find((binding) => binding.id === key);
+    const binding = bindings.find((binding) => binding.id === key);
     const comparisons = deltas(key);
     return (
       <KpiCard
@@ -461,7 +551,7 @@ function OverviewView({
             : compactHeadline(current.amount, current.display, binding?.format ?? "number", currency)
         }
         trend={secondary || key === "revenue" ? trend(key) : undefined}
-        compact={key === "orders" || key === "spend" || key === "mer"}
+        compact={key === "orders" || key === "spend" || key === "mer" || key === "conversion_rate"}
         fullValue={current.display}
         deltas={key === "revenue" ? comparisons.map((row) => ({ ...row, short: undefined })) : comparisons}
       />
@@ -507,14 +597,34 @@ function OverviewView({
           {pick("channels")}
           {pick("bridge")}
         </div>
-        <div className="grid divide-y overflow-clip rounded-b-xl border-t sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+        <div
+          className={
+            replaced.includes("conversionRate")
+              ? "grid gap-px overflow-clip rounded-b-xl border-t bg-border sm:grid-cols-2 lg:grid-cols-4"
+              : "grid divide-y overflow-clip rounded-b-xl border-t sm:grid-cols-3 sm:divide-x sm:divide-y-0"
+          }
+        >
           {metricCard("orders")}
           {metricCard("spend")}
           {metricCard("mer")}
+          {replaced.includes("conversionRate") && metricCard("conversion_rate")}
         </div>
       </section>
-      {report.baselines.map((entry, index) =>
-        entry?.error ? (
+      {(() => {
+        const notes = [workspaceSummary(data.workspace?.status), workspaceStandardNote(data.workspace?.status)].filter(
+          Boolean,
+        );
+        return notes.length ? <p className="text-sm text-muted-foreground">{notes.join(" ")}</p> : null;
+      })()}
+      {(() => {
+        const notice = workspaceProblem(data.workspace?.status);
+        return notice ? <ErrorState title={notice.title} remedy={notice.remedy} /> : null;
+      })()}
+      {report.baselines.map((entry, index) => {
+        const notice = workspaceProblem(entry?.data?.workspace?.status, plan?.slots[index]?.label);
+        return notice ? (
+          <ErrorState key={index} title={notice.title} remedy={notice.remedy} />
+        ) : entry?.error ? (
           <ErrorState
             key={index}
             title={`Comparison unavailable (${plan?.slots[index]?.label ?? "comparison"}): ${entry.error.title}`}
@@ -522,14 +632,17 @@ function OverviewView({
             detail={entry.error.detail}
             requestId={entry.error.requestId}
           />
-        ) : null,
-      )}
+        ) : null;
+      })}
       <section id="performance-trends" aria-label="Performance trends" className="flex flex-col gap-3">
         {filters.channel && <h2 className="font-semibold wrap-anywhere">{salesChannelLabel(filters.channel)}</h2>}
         {trendMode === "cumulative" && (
           <p className="max-w-prose text-sm text-muted-foreground">
-            Each line starts at its own period&apos;s first day. A missing date or measure stops its cumulative line;
-            missing values are never treated as zeros. KPI cards and the business summary remain period totals.
+            {mixed &&
+              "Measures that read a workspace definition stay daily because adding them can give an incorrect total. "}
+            Each cumulative line starts at its own period&apos;s first day. A missing date or measure stops its
+            cumulative line; missing values are never treated as zeros. KPI cards and the business summary remain period
+            totals.
           </p>
         )}
         {pick("charts")}
@@ -542,10 +655,14 @@ function OverviewView({
       </section>
       {pick("highlights")}
       <div className="flex flex-col-reverse gap-3 text-sm">
-        <p className="text-muted-foreground">
-          Summary orders can include later Shopify cancellations. Refunds post on the refund date. Products uses valid
-          lines by order processing date.
-        </p>
+        <Disclosure summary="About these numbers" variant="note">
+          <div className="max-w-prose space-y-1.5 text-sm text-muted-foreground">
+            <p>
+              Summary orders can include later Shopify cancellations. Refunds post on the refund date. Products uses
+              valid lines by order processing date.
+            </p>
+          </div>
+        </Disclosure>
         <nav
           className="flex flex-wrap gap-2 font-medium text-accent-foreground [&_a]:rounded-md [&_a]:bg-accent [&_a]:px-3 [&_a]:py-2 [&_a]:hover:underline"
           aria-label="Investigate performance"
@@ -578,9 +695,21 @@ function OverviewView({
               {metricCard("average")}
               {metricCard("sessions")}
             </section>
+            {(() => {
+              const note = standardSectionNote(
+                definitions,
+                "New vs repeat purchases",
+                OVERVIEW_STANDARD_SECTIONS.purchases,
+              );
+              return note && <p className="text-sm text-muted-foreground">{note}</p>;
+            })()}
             {pick("purchases")}
           </div>
         </Disclosure>
+        {(() => {
+          const note = standardSectionNote(definitions, "Revenue and deductions", OVERVIEW_STANDARD_SECTIONS.revenue);
+          return note && <p className="text-sm text-muted-foreground">{note}</p>;
+        })()}
         {pick("revenue")}
         <Disclosure summary="Daily summary and downloads" id="summary-details">
           <OverviewSummary
