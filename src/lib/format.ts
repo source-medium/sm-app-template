@@ -6,6 +6,7 @@
 import "server-only";
 import type { ValueFormat } from "./metric-binding";
 import { appConfig } from "@/app.config";
+import { adPlatformLabel } from "@/lib/ad-platforms";
 import { fromUnits, toUnits } from "@/lib/data/decimal";
 
 const integer = new Intl.NumberFormat(appConfig.locale, { maximumFractionDigits: 0 });
@@ -36,9 +37,20 @@ const monthDate = new Intl.DateTimeFormat(appConfig.locale, { year: "numeric", m
 
 export const EMPTY_VALUE = "—";
 
+/** Codes whose capitals cannot be derived, beside the ad platforms' (ad-platforms.ts names those). */
+const NAMES = new Map([
+  ["ga4", "GA4"],
+  ["rudderstack", "RudderStack"],
+  ["snowplow_ga4", "Snowplow GA4"],
+  ["youtube", "YouTube"],
+]);
+
 /** A warehouse code such as "repeat", "paid", or "online_dtc" as a readable label. */
 export function formatLabel(value: string | null): string {
-  const text = value?.trim().replace(/_/g, " ") ?? "";
+  const code = value?.trim() ?? "";
+  const name = NAMES.get(code) ?? adPlatformLabel(code);
+  if (name !== code) return name;
+  const text = code.replace(/_/g, " ");
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : EMPTY_VALUE;
 }
 

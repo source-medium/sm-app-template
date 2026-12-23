@@ -29,7 +29,7 @@ async function load() {
       ]),
     "mta-compare": () => queries.getComparison(health),
     "health-spend": () => queries.getSpend(filters),
-    "mta-model": () => Promise.all([queries.getDepth(model), queries.getCredit(model)]),
+    "mta-model": () => Promise.all([queries.getDepth(model), queries.getCredit(model), queries.getNotCredited(model)]),
     "mta-days": () => queries.getDays(model),
     "mta-ads": () => queries.getAds(filters),
   } as const;
@@ -70,7 +70,9 @@ it("reads each section's declared fields from the documented experimental datase
       expect(new Set(query.queryParameters.map((param) => param.name)), key).toEqual(
         new Set([...query.query.matchAll(/@(\w+)/g)].map((match) => match[1])),
       );
-      if (key === "mta-model" || key === "mta-days") {
+      // The minimum narrows what the models credit, not what they leave out.
+      const modeled = key === "mta-model" || key === "mta-days";
+      if (modeled && query.labels.sm_query !== "mta_not_credited") {
         expect(query.queryParameters).toContainEqual({
           name: "min_values",
           parameterType: { type: "INT64" },
@@ -139,6 +141,17 @@ it("reads the chosen dimension's struct fields, never one named by the browser",
   expect(query).toContain("(distinct_values >= @min_values OR @min_values <= 1)");
   expect(query).toContain("unique_dimension_value_count.landing_pages AS distinct_values");
   expect(query).not.toContain("marketing_channel");
+  await getCredit({ ...health, dimension: "campaign", minValues: 1 });
+  const campaign =
+    fake
+      .submitted()
+      .filter((call) => call.labels.sm_query === "mta_credit")
+      .at(-1)?.query ?? "";
+  // A campaign labels the channel split, and what names none keeps its credit under its own label.
+  expect(campaign).toContain("linear_revenue_impact.marketing_channel AS linear_revenue");
+  expect(campaign).toContain("COALESCE(touches.touch_value, 'No matched campaign') AS dimension_value");
+  // The channel split decides which purchases count, so campaigns and channels cover the same ones.
+  expect(campaign).toContain("sm_is_purchase_attributable_by.marketing_channels AS attributable");
 });
 
 it("marks the ad list partial past MAX_ADS and keeps what matched no ad apart from it", async () => {
@@ -257,7 +270,7 @@ it("lists each tagged reason's largest tags plus one, over the selected dates on
   expect([param("compare"), param("compare_b"), param("include_renewals")]).toEqual(["false", "false", "false"]);
   expect(query.query).toContain(`<= ${MAX_TAGS_PER_REASON + 1}`);
   expect(query.query).toContain("COUNT(*) OVER (PARTITION BY reason) AS tags");
-  expect(query.query).toContain(
+  expect(query.query.replace(/\s+/g, " ")).toContain(
     "((o.reason = 'unmatched_tags' AND t.unmatched) OR (o.reason = 'excluded_channel' AND t.excluded))",
   );
 });

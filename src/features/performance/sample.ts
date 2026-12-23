@@ -11,7 +11,7 @@ import { BUSINESS_RELATION, BusinessRow, PLATFORM_FIELDS, PLATFORM_RELATION, Pla
 
 type Wire = Record<string, string | null>;
 /** Published source_system values; the report shows them by name (src/lib/ad-platforms.ts). */
-const PLATFORMS = ["meta_ads", "google_ads", "pinterest_ads"];
+const PLATFORMS = ["meta_ads", "google_ads", "pinterest"];
 const money = (value: bigint | null) => (value === null ? null : fromUnits(value * 10_000_000n));
 function sum(rows: Wire[], fields: readonly string[]): Wire {
   return Object.fromEntries(fields.map((field) => [field, sumDecimals(rows.map((row) => row[field] ?? null))]));

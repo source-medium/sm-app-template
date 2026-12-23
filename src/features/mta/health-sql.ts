@@ -6,7 +6,7 @@ import { EXAMPLES } from "./evidence";
 import { orderDetails, segmentSql, RENEWAL } from "./order-scope";
 import { AD_PLATFORM_SQL, NO_CHANNEL_SQL } from "@/lib/data/channel-sql";
 import { periodSql } from "@/lib/data/period-sql";
-import { MAX_TAGS_PER_REASON, UNCREDITED_REASONS } from "./health-rows";
+import { MAX_TAGS_PER_REASON, NOT_CREDITED, UNCREDITED_REASONS } from "./health-rows";
 import { MTA_DIMENSIONS } from "./rows";
 
 const orderPeriods = periodSql("order_date");
@@ -30,12 +30,12 @@ function periodCounts(condition: string, name: string) {
  * One row per touch with what the reasons read: whether it is the purchase, its channel and whether that
  * channel is a valid touch, and its tags. A touch is `unmatched` when no channel rule matched it, (other),
  * though it carries a UTM source or medium or a referrer; `excluded` when it has a channel the models leave
- * out, such as brand search.
+ * out, such as order tracking. `rows` picks the store's purchases.
  */
-function touchesSql(journeys: string) {
+function touchesSql(journeys: string, rows: string) {
   return `touches AS (
 SELECT purchase_sm_order_key AS order_key, IFNULL(sm_event_name = 'purchase', FALSE) AS is_purchase,
- source_system, sm_is_purchase_attributable_by,
+ source_system, sm_is_purchase_attributable_by, purchase_order_revenue,
  IFNULL(is_valid_touch.marketing_channel_all, FALSE) AS channel_touch, dimension_value.marketing_channel AS channel,
  ${tagValue("attribution_metadata.event_utm_source")} AS utm_source,
  ${tagValue("attribution_metadata.event_utm_medium")} AS utm_medium,
@@ -43,7 +43,7 @@ SELECT purchase_sm_order_key AS order_key, IFNULL(sm_event_name = 'purchase', FA
  TRIM(attribution_metadata.event_utm_source) AS raw_source, TRIM(attribution_metadata.event_utm_medium) AS raw_medium,
  TRIM(attribution_metadata.event_referrer_domain) AS raw_referrer
 FROM ${journeys}
-WHERE sm_store_id = @store_id AND ${orderPeriods.dateTimeRows("purchase_local_datetime")}
+WHERE sm_store_id = @store_id AND ${rows}
 ), tagged_touches AS (
 SELECT *, IFNULL(channel = '(other)' AND COALESCE(utm_source, utm_medium, referrer) IS NOT NULL, FALSE) AS unmatched,
  IFNULL(channel NOT IN ${NO_CHANNEL_SQL}, FALSE) AND NOT channel_touch AS excluded
@@ -68,6 +68,7 @@ SELECT order_key, MAX(IF(is_purchase, source_system, NULL)) AS source_system,
      IF(utm_source IS NULL AND utm_medium IS NULL, CONCAT('Referrer ', referrer),
        CONCAT(IFNULL(utm_source, '(none)'), ' / ', IFNULL(utm_medium, '(none)'))), NULL)) AS unmatched_visit,
    MIN(IF(NOT is_purchase AND excluded, channel, NULL)) AS excluded_visit,
+ MAX(IF(is_purchase, purchase_order_revenue, NULL)) AS purchase_revenue,
  COUNTIF(NOT is_purchase) > 0 AS visited,
  CASE WHEN IFNULL(LOGICAL_OR(is_purchase AND sm_is_purchase_attributable_by.marketing_channels), FALSE) THEN 'creditable'
   WHEN COUNTIF(NOT is_purchase) = 0 THEN 'purchase_only'
@@ -92,7 +93,8 @@ SELECT DATE(o.order_processed_at_local_datetime) AS order_date, ${orderDetails},
  ${RENEWAL} AS renewal, o.sm_order_landing_page AS landing, o.sm_order_referrer_domain AS referrer,
  p.order_key IS NOT NULL AS tracked, p.source_system,
  ${MTA_DIMENSIONS.map(({ value }) => `IFNULL(p.by_${value}, FALSE) AS by_${value}`).join(", ")},
- CASE p.reason WHEN 'unmatched_tags' THEN p.unmatched_visit WHEN 'excluded_channel' THEN p.excluded_visit END AS visit,
+ CASE WHEN p.reason = 'unmatched_tags' THEN p.unmatched_visit
+  WHEN p.reason = 'excluded_channel' THEN p.excluded_visit END AS visit,
  IFNULL(p.visited, FALSE) AS visited, IFNULL(p.reason, 'not_tracked') AS reason
 FROM ${orders} AS o LEFT JOIN purchases AS p ON p.order_key = o.sm_order_key
 WHERE o.sm_store_id = @store_id AND ${orderPeriods.dateTimeRows("o.order_processed_at_local_datetime")} AND ${segmentSql}
@@ -103,7 +105,16 @@ SELECT *, @include_renewals OR NOT renewal AS in_scope FROM scoped
 
 /** The order population every Health statement reads, through the `orders` CTE. */
 export function healthOrdersSql(journeys: string, orders: string) {
-  return `${touchesSql(journeys)}, ${purchasesSql()}, ${ordersSql(orders)}`;
+  const rows = orderPeriods.dateTimeRows("purchase_local_datetime");
+  return `${touchesSql(journeys, rows)}, ${purchasesSql()}, ${ordersSql(orders)}`;
+}
+
+/** The NOT_CREDITED purchases among `rows`, given the reason Attribution health would give each. */
+export function notCreditedSql(journeys: string, rows: string) {
+  return `WITH ${touchesSql(journeys, rows)}, ${purchasesSql()}
+SELECT reason, COUNT(*) AS purchases, SUM(purchase_revenue) AS revenue FROM purchases
+WHERE reason IN (${NOT_CREDITED.map(({ value }) => `'${value}'`).join(", ")})
+GROUP BY reason`;
 }
 
 /**
@@ -175,7 +186,8 @@ SELECT o.reason, o.order_key, ANY_VALUE(o.revenue) AS order_revenue, t.channel, 
  MIN(t.raw_source) AS raw_source, MIN(t.raw_medium) AS raw_medium, MIN(t.raw_referrer) AS raw_referrer
 FROM orders AS o JOIN tagged_touches AS t ON t.order_key = o.order_key AND NOT t.is_purchase
 WHERE (${orderPeriods.selected}) AND o.in_scope
- AND ((o.reason = 'unmatched_tags' AND t.unmatched) OR (o.reason = 'excluded_channel' AND t.excluded))
+ AND ((o.reason = 'unmatched_tags' AND t.unmatched)
+  OR (o.reason = 'excluded_channel' AND t.excluded))
 GROUP BY o.reason, o.order_key, t.channel, key_source, key_medium, key_referrer
 )
 SELECT reason, channel,

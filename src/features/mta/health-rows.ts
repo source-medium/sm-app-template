@@ -25,9 +25,14 @@ export const UNCREDITED_REASONS = [
   { value: "untagged", group: "check", label: "Only untagged visits" },
 ] as const;
 export type UncreditedReason = (typeof UNCREDITED_REASONS)[number]["value"];
-/** The reasons whose touches carry tags worth listing: what the tags table and support request read. */
+/** The reasons whose touches carry tags worth listing: what the tags table reads. */
 export const TAGGED_REASONS = ["unmatched_tags", "excluded_channel"] as const satisfies readonly UncreditedReason[];
 export type TaggedReason = (typeof TAGGED_REASONS)[number];
+/** The reasons Multi-touch attribution names beside its channel credit: visits the channel models leave out. */
+export const NOT_CREDITED = [{ value: "email_sms_only", label: "Email/SMS" }] as const satisfies readonly {
+  value: UncreditedReason;
+  label: string;
+}[];
 
 /** The headline counts compared across periods; each is counted as `name`, `previous_name` and `second_name`. */
 export const HEALTH_PERIOD_COUNTS = ["orders", "tracked_orders", "creditable", "visited", "renewal_orders"] as const;
@@ -108,6 +113,14 @@ export const TagRow = z.object({
   tags: count,
 });
 export type Tag = z.output<typeof TagRow>;
+
+/** Tracked purchases of one NOT_CREDITED reason, over Multi-touch attribution's purchases. */
+export const NotCreditedRow = z.object({
+  reason: z.enum(NOT_CREDITED.map((item) => item.value)),
+  purchases: count,
+  revenue: money,
+});
+export type NotCredited = z.output<typeof NotCreditedRow>;
 
 /** Online DTC ad spend at one waterfall level, and the part on rows that received any credit. */
 export const SpendRow = z.object({

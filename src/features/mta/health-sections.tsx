@@ -25,7 +25,8 @@ import {
   uncreditedRows,
   type HealthParts,
 } from "./health-summary";
-import { SupportRequest } from "./support-request";
+
+const UTM_GUIDE = "https://sourcemedium.com/docs/help-center/core-concepts/attribution/utm-setup";
 
 type Money = (value: string | number | null) => string;
 type Count = "creditable" | "orders" | "tracked_orders" | "visited";
@@ -236,34 +237,23 @@ export function HealthCoverage({
       <Disclosure summary="How these orders carry over to Multi-touch attribution" variant="note">
         <p data-metric-definition="Creditable orders">
           Each link keeps your order filters and starts with any number of eligible touches. A higher minimum on the
-          model page narrows the results. Health shows net revenue. Models use published purchase revenue, which can
-          differ for negative or missing amounts.
+          model page narrows the results. Campaign, ad group and ad count orders with a visit that names one here. The
+          model page covers every order a channel can be credited for, so it can show more. Health shows net revenue.
+          Models use published purchase revenue, which can differ for negative or missing amounts.
         </p>
       </Disclosure>
     </div>
   );
 }
 
-/**
- * The tags behind the tagged reasons, each reason's largest first, with how many more it has, then the
- * request about unmatched UTM tags when there are any.
- */
-export function ReasonTags({ tags, request, money }: { tags: Tag[]; request: string | null; money: Money }) {
-  return (
-    <>
-      <TagTables tags={tags} money={money} />
-      {request && <SupportRequest text={request} />}
-    </>
-  );
-}
-
-function TagTables({ tags, money }: { tags: Tag[]; money: Money }) {
+/** The tags behind the tagged reasons, each reason's largest first, with how many more it has. */
+export function ReasonTags({ tags, money }: { tags: Tag[]; money: Money }) {
   return tagGroups(tags).map((group) => {
     const rows: DataTableRow[] = group.tags.map((tag, index) => ({
       id: `${group.reason}|${index}`,
       cells: {
         tag: cell(tagLabel(tag), tagLabel(tag)),
-        channel: cell(formatLabel(tag.channel), tag.channel),
+        channel: { ...cell(formatLabel(tag.channel), tag.channel), platform: tag.channel },
         orders: cell(formatCount(tag.orders), tag.orders),
         revenue: cell(money(tag.revenue), decimalToNumber(tag.revenue)),
       },
@@ -286,6 +276,16 @@ function TagTables({ tags, money }: { tags: Tag[]; money: Money }) {
         {more > 0n && (
           <p className="text-xs text-muted-foreground">
             The {formatCount(BigInt(group.tags.length))} tags with the most orders, of {formatCount(group.total)}.
+          </p>
+        )}
+        {group.reason === "unmatched_tags" && (
+          <p className="max-w-prose text-xs text-muted-foreground">
+            A UTM tag that should match a channel can be renamed where it is set, following the{" "}
+            <a className="underline" href={UTM_GUIDE} target="_blank" rel="noreferrer">
+              UTM setup guide
+            </a>
+            ; this applies to new visits only. A referrer with no UTM, such as a returns or subscription app, has no tag
+            to rename. Ask SourceMedium if a tag that follows the guide still matches no rule.
           </p>
         )}
       </div>
@@ -348,8 +348,8 @@ export function HealthReasons({
           look like this.
         </p>
         <p data-metric-definition="Tagged, but no channel rule matches">
-          A visit carries a UTM source or medium, or a referrer, that no marketing channel rule matched. It may need a
-          channel mapping, or it may be intended.
+          A visit carries a UTM source or medium, or a referrer, that no marketing channel rule matched. It may be
+          intended, or a UTM tag may need renaming.
         </p>
         <p data-metric-definition="Only untagged visits">
           The visits have no tags or referrer to read. Direct visits and lost tags both look like this.
@@ -358,7 +358,7 @@ export function HealthReasons({
           The only marketing visits came from email or SMS, which do not make an order creditable to a channel.
         </p>
         <p data-metric-definition="A channel the models never credit">
-          The visits came from a channel the models leave out, such as brand search.
+          The visits came from another channel the models leave out, such as order tracking or a post-purchase survey.
         </p>
         <p>
           An order that fits several reasons counts under the first that applies, checked in this order: no tracked
@@ -375,7 +375,7 @@ export function HealthSources({ parts, money }: { parts: HealthParts; money: Mon
   const rows: DataTableRow[] = parts.sources.map((row) => ({
     id: row.source_system ?? "(none)",
     cells: {
-      source: cell(formatLabel(row.source_system), row.source_system),
+      source: { ...cell(formatLabel(row.source_system), row.source_system), platform: row.source_system },
       orders: cell(formatCount(row.orders), row.orders),
       revenue: cell(money(row.revenue), decimalToNumber(row.revenue)),
       visited: cell(formatShare(shareOf(row.visited, row.orders)), shareOf(row.visited, row.orders)),
@@ -445,8 +445,8 @@ export function HealthSpend({ rows, money }: { rows: Spend[]; money: Money }) {
       <Disclosure summary="About these numbers" variant="note">
         <p data-metric-definition="Received credit">
           Spend counts as receiving credit when its ad, ad group or campaign has first-touch, linear or last-touch
-          purchases above zero across these dates. Spend reported above the ad cannot be credited to one ad. Brand
-          campaigns and spend reported only by channel are in the total and never receive credit here.
+          purchases above zero across these dates. Spend reported above the ad cannot be credited to one ad. Spend
+          reported only by channel is in the total and never receives credit here.
         </p>
       </Disclosure>
     </div>

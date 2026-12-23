@@ -4,17 +4,10 @@ import { sumDecimals } from "@/lib/data/decimal";
 import { samplePaidSource } from "@/lib/sample/ad-delivery";
 import type { ModelFilters } from "./queries";
 import { MAX_ADS, MTA_DIMENSIONS, stillMaturing } from "./rows";
-import { sampleAds, sampleCredit, sampleDays, sampleDepth } from "./sample";
+import { sampleAds, sampleCredit, sampleDays, sampleDepth, sampleJourneys } from "./sample";
 import { EXAMPLES } from "./evidence";
 import { sampleExamples, sampleComparison, sampleHealth, sampleHealthTags, sampleSpend } from "./health-sample";
-import {
-  emptyAction,
-  leftOutRenewals,
-  splitHealth,
-  supportRequest,
-  uncreditedRows,
-  widerDates,
-} from "./health-summary";
+import { emptyAction, leftOutRenewals, splitHealth, uncreditedRows, widerDates } from "./health-summary";
 import { MAX_TAGS_PER_REASON, SPEND_LEVELS, UNCREDITED_REASONS } from "./health-rows";
 
 const range = { from: "2026-09-01", to: "2026-09-28" };
@@ -80,17 +73,24 @@ it.each([excluded, included, { ...excluded, purchase: "repeat" as const, none: "
     const examples = sampleExamples(scope, "not_tracked");
     expect(examples).toHaveLength(Math.min(Number(total.not_tracked), EXAMPLES));
     expect(examples.every((row) => row.source_system === null)).toBe(true);
-    for (const { value } of MTA_DIMENSIONS) {
+    for (const { value, credit: split } of MTA_DIMENSIONS) {
       const filters: ModelFilters = { ...scope, dimension: value, minValues: 1 };
-      const attributable = health.reduce((total, row) => total + row[`${value}_orders`], 0n);
+      const orders = (of: typeof value) => health.reduce((total, row) => total + row[`${of}_orders`], 0n);
       const depth = sampleDepth(filters);
       const credit = sampleCredit(filters);
       const days = sampleDays(filters);
       const modeled = depth.reduce((total, row) => total + row.purchases, 0n);
-      expect(modeled, value).toBe(attributable);
+      // Channel, campaign, ad group and ad cover every purchase their one split credits; Health counts those that
+      // name one of them.
+      expect(modeled, value).toBe(orders(split));
       expect(sumDecimals(depth.map((row) => row.revenue))).toBe(
-        sumDecimals(health.map((row) => row[`${value}_revenue`])),
+        sumDecimals(health.map((row) => row[`${split}_revenue`])),
       );
+      const naming = depth.filter((row) => row.distinct_values > 0n);
+      expect(
+        naming.reduce((total, row) => total + row.purchases, 0n),
+        value,
+      ).toBe(orders(value));
       // One first-touch and one last-touch credit per modeled purchase; linear splits one across its touches.
       expect(credit.reduce((total, row) => total + (row.first_conversions ?? 0n), 0n)).toBe(modeled);
       expect(credit.reduce((total, row) => total + (row.last_conversions ?? 0n), 0n)).toBe(modeled);
@@ -100,6 +100,27 @@ it.each([excluded, included, { ...excluded, purchase: "repeat" as const, none: "
   },
 );
 
+it("credits brand search only on journeys with no other channel", () => {
+  const journeys = sampleJourneys(store, range).map((journey) => new Set(journey.touches.marketing_channel));
+  const branded = journeys.filter((channels) => channels.has("brand_search"));
+  expect(branded.length).toBeGreaterThan(0);
+  expect(branded.every((channels) => channels.size === 1)).toBe(true);
+});
+
+it("credits each purchase once, with campaigns and ads inside their channels' credit", () => {
+  const byName = (dimension: ModelFilters["dimension"]) => {
+    const unmatched = MTA_DIMENSIONS.find(({ value }) => value === dimension)?.unmatched;
+    return sampleCredit({ ...included, dimension, minValues: 1 })
+      .filter((row) => row.dimension_value !== unmatched)
+      .reduce((total, row) => total + (row.linear_conversions ?? 0), 0);
+  };
+  expect(byName("ad")).toBeGreaterThan(0);
+  expect(byName("ad")).toBeLessThan(byName("campaign"));
+  expect(byName("campaign")).toBeLessThan(byName("marketing_channel"));
+  const campaigns = sampleCredit({ ...included, dimension: "campaign", minValues: 1 });
+  expect(campaigns.map((row) => row.dimension_value)).toContain("No matched campaign");
+});
+
 it("narrows to journeys with at least the minimum of distinct values", () => {
   const all = sampleDepth({ ...included, dimension: "marketing_channel", minValues: 1 });
   const deep = sampleDepth({ ...included, dimension: "marketing_channel", minValues: 2 });
@@ -107,7 +128,7 @@ it("narrows to journeys with at least the minimum of distinct values", () => {
   expect(deep).toEqual(all.filter((row) => row.distinct_values >= 2n));
 });
 
-it("leaves brand campaigns out and totals the ads and what matched none", () => {
+it("lists brand campaign ads and totals the ads and what matched none", () => {
   const { rows, unmatched, truncated } = sampleAds({ storeId: store, range });
   expect(rows.length).toBeGreaterThan(0);
   expect(rows.length).toBeLessThanOrEqual(MAX_ADS);
@@ -118,7 +139,7 @@ it("leaves brand campaigns out and totals the ads and what matched none", () => 
       .map((row) => `${row.source_system}|${row.campaign.id}|${row.names.ad}`),
   );
   expect(brandAds.size).toBeGreaterThan(0);
-  expect(rows.some((row) => brandAds.has(row.ad_id))).toBe(false);
+  expect(rows.some((row) => brandAds.has(row.ad_id))).toBe(true);
   assert.isNotNull(unmatched);
   for (const key of ["spend", "first_revenue", "last_revenue"] as const)
     expect(unmatched[`total_${key}`], key).toBe(sumDecimals([...rows, unmatched].map((row) => row[key])));
@@ -175,7 +196,7 @@ it("keeps the total when orders exist but nothing was tracked", () => {
   expect(health.days).toEqual([]);
 });
 
-it("lists the tags behind the tagged reasons, tied to their reasons, and asks only about UTM tags", () => {
+it("lists the tags behind the tagged reasons, tied to their reasons", () => {
   const [total] = sampleHealth(excluded, [null, null]);
   const tags = sampleHealthTags(excluded);
   assert(total);
@@ -186,25 +207,6 @@ it("lists the tags behind the tagged reasons, tied to their reasons, and asks on
     // An order with several tags is listed under each, so a reason's tags add up to at least its orders.
     expect(mine.reduce((sum, tag) => sum + tag.orders, 0n)).toBeGreaterThanOrEqual(total[reason]);
   }
-  const request = supportRequest(tags, { store, from: range.from, to: range.to, renewals: "exclude" });
-  assert(request);
-  expect(request).toContain("Shopify / Web");
-  expect(request).toContain("excluding subscription renewals");
-  expect(request).not.toContain("loopreturns");
-  expect(request).not.toContain("google / cpc");
-  expect(request).not.toContain("partial");
-  expect(supportRequest([], { store, from: range.from, to: range.to, renewals: "exclude" })).toBeNull();
-  // More tags than the list holds: the request says it is partial and how many there are.
-  const [utm] = tags.filter((tag) => tag.reason === "unmatched_tags" && tag.utm_source !== null);
-  assert(utm);
-  const many = Array.from({ length: MAX_TAGS_PER_REASON + 1 }, (_, index) => ({
-    ...utm,
-    utm_source: `source-${index}`,
-    tags: 40n,
-  }));
-  const cut = supportRequest(many, { store, from: range.from, to: range.to, renewals: "exclude" });
-  expect(cut?.split("\n").filter((line) => line.startsWith("- "))).toHaveLength(MAX_TAGS_PER_REASON);
-  expect(cut).toContain("of 40 unmatched tags in all");
 });
 
 it("fills each comparison period that is on, and only those", () => {

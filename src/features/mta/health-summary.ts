@@ -74,43 +74,6 @@ export function tagGroups(rows: readonly Tag[]) {
   }).filter((group) => group.tags.length > 0);
 }
 
-/**
- * The text a viewer copies to ask SourceMedium about unmatched tags: only UTM tags, since a referrer with no
- * UTM is often a post-purchase or subscription app rather than a merchant's tag. Null when there are none.
- */
-export function supportRequest(
-  rows: readonly Tag[],
-  context: {
-    extra?: string;
-    money?: (value: string | null) => string;
-    store: string;
-    from: string;
-    to: string;
-    renewals: "exclude" | "include";
-  },
-) {
-  const read = rows.filter((row) => row.reason === "unmatched_tags").slice(0, MAX_TAGS_PER_REASON);
-  const tags = read.filter((row) => row.utm_source !== null || row.utm_medium !== null);
-  if (tags.length === 0) return null;
-  const scope = context.renewals === "include" ? "including" : "excluding";
-  // Each row carries its reason's count of tags, so a list cut at the bound can say so.
-  const all = read[0]?.tags ?? 0n;
-  const partial =
-    all > BigInt(read.length)
-      ? [`This list is partial: these are the tags with the most orders, of ${all} unmatched tags in all.`]
-      : [];
-  return [
-    `Attribution health for store ${context.store}, ${context.from} to ${context.to}, valid Online DTC orders ${scope} subscription renewals.`,
-    ...(context.extra ? [`Order filters: ${context.extra}`] : []),
-    "These UTM tags reached orders, but no marketing channel rule matched them, so those orders get no channel credit. Please review whether they need a channel mapping:",
-    ...tags.map(
-      (tag) =>
-        `- ${tagLabel(tag)}: ${tag.orders} ${tag.orders === 1n ? "order" : "orders"}${context.money ? " · " + context.money(tag.revenue) : ""}`,
-    ),
-    ...partial,
-  ].join("\n");
-}
-
 /** What each dimension can credit, largest share first. */
 export function coverageRows(total: Health) {
   return MTA_DIMENSIONS.map(({ value, label }) => ({

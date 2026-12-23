@@ -19,6 +19,7 @@ export function revenueContributions(report: OverviewSlice) {
       prior = b ? b.revenue : "0";
     return {
       id,
+      channel: row?.channel ?? null,
       trendChannel: a?.channel ?? null,
       label: row?.channel ? channelName(row.channel) : "Unclassified sales channel",
       current: value,
@@ -34,6 +35,7 @@ export function revenueContributions(report: OverviewSlice) {
   if (total !== null && sum !== null && toUnits(total) !== toUnits(sum)) {
     rows.push({
       id: "residual",
+      channel: null,
       trendChannel: null,
       label: "Unreconciled difference",
       current: null,

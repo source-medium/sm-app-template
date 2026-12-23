@@ -30,6 +30,23 @@ it("totals each billing status before its 50-row list, per currency", () => {
   expect(header("Amount due in status")).toBeNull();
 });
 
+it("writes a channel's and a help desk's name with a capital, beside its mark", () => {
+  const { unmount } = render(
+    <CommerceWorklist
+      section="attribution"
+      rows={[
+        ["meta", "3"],
+        ["organic_search", "1"],
+      ]}
+    />,
+  );
+  expect(screen.getByRole("cell", { name: "Meta" }).querySelector("img")).not.toBeNull();
+  expect(screen.getByRole("cell", { name: "Organic search" }).querySelector("img")).toBeNull();
+  unmount();
+  render(<CommerceWorklist section="first-reply" rows={[["gorgias", "email", "7", "3", "6.0", "60"]]} />);
+  expect(screen.getByRole("cell", { name: "Gorgias" }).querySelector("img")).not.toBeNull();
+});
+
 it("prints one-decimal percentages with one decimal", () => {
   render(<CommerceWorklist section="first-renewal" rows={[["2026-01-01", "120", "95", "79.2"]]} />);
   expect(screen.getByRole("cell", { name: "79.2" })).toBeVisible();

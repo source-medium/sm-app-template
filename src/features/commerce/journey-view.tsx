@@ -159,13 +159,13 @@ function cohortView(cohort: string, scoped: Row[], params: SearchParams) {
       id: name,
       cells: {
         label: detailRow
-          ? { display: top ? formatLabel(top.name) : (items[0]?.coverage ?? "Unknown") }
-          : { display: formatLabel(name) },
+          ? { display: top ? formatLabel(top.name) : (items[0]?.coverage ?? "Unknown"), platform: top?.name }
+          : { display: formatLabel(name), platform: name },
         orders: count(sum(items)),
         matched: count(sum(comparable)),
         opener: detailRow
-          ? { display: top ? formatLabel(items[0]?.last ?? "Unknown") : "Unavailable" }
-          : { display: top ? `${formatLabel(top.name)} · ${orderCount(top.n)}` : "Unavailable" },
+          ? { display: top ? formatLabel(items[0]?.last ?? "Unknown") : "Unavailable", platform: top && items[0]?.last }
+          : { display: top ? `${formatLabel(top.name)} · ${orderCount(top.n)}` : "Unavailable", platform: top?.name },
         survey: count(sum(items, "surveys")),
         codes: count(sum(items, "codes")),
         example: { display: detail ? "View evidence" : "Unavailable", href: detail },

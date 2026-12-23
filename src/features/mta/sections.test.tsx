@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { assert, beforeEach, expect, it, vi } from "vitest";
 import { ChartCard } from "@/components/charts/chart-card";
 import { MTA_DIMENSIONS, type Ad, type Credit } from "./rows";
+import type { NotCredited } from "./health-rows";
 import { AdsView, ModelView } from "./sections";
 
 // Inspect the series passed to the chart without relying on measured SVG layout.
@@ -45,15 +46,55 @@ beforeEach(() => vi.mocked(ChartCard).mockClear());
 
 it("shows marketing channels as the Order journeys page does and keeps other values as published", () => {
   const view = (value: string, name: string) =>
-    render(<ModelView dimension={dimension(value)} depth={[]} credit={[credit(name)]} money={money} currency={null} />);
+    render(
+      <ModelView
+        notCredited={null}
+        dimension={dimension(value)}
+        depth={[]}
+        credit={[credit(name)]}
+        money={money}
+        currency={null}
+      />,
+    );
   view("marketing_channel", "google_search_non_brand").unmount();
   expect(chartData()[0]).toMatchObject({ label: "Google search non brand" });
   view("landing_page", "https://example.com/some_page");
   expect(chartData()[0]).toMatchObject({ label: "https://example.com/some_page" });
 });
 
+it("marks marketing channel values, and no other dimension's even when one reads like a platform", () => {
+  const marked = (value: string) => {
+    render(
+      <ModelView
+        notCredited={null}
+        dimension={dimension(value)}
+        depth={[]}
+        credit={[credit("meta")]}
+        money={money}
+        currency={null}
+      />,
+    ).unmount();
+    // The credit table is the chart card's table view.
+    const table = render(<>{vi.mocked(ChartCard).mock.calls.at(-1)?.[0].tableView}</>);
+    const found = table.container.querySelector("td img") !== null;
+    table.unmount();
+    return found;
+  };
+  expect(marked("marketing_channel")).toBe(true);
+  expect(marked("campaign")).toBe(false);
+});
+
 it("gives a long value a short axis label and keeps the full value for hover and the table", () => {
-  render(<ModelView dimension={dimension("ad")} depth={[]} credit={[credit(LONG_AD)]} money={money} currency={null} />);
+  render(
+    <ModelView
+      notCredited={null}
+      dimension={dimension("ad")}
+      depth={[]}
+      credit={[credit(LONG_AD)]}
+      money={money}
+      currency={null}
+    />,
+  );
   const [point] = chartData();
   expect(point?.label).toBe(LONG_AD);
   expect(point?.axisLabel).toMatch(/^Image_TOTE-infl-.*….*Advertorial$/);
@@ -64,6 +105,7 @@ it("tells same-named values without an ID apart by their platform tag", () => {
   const values = ["[Meta Ads] Summer sale", "[Google Ads] Summer sale", "[Meta Ads] Winter sale"];
   render(
     <ModelView
+      notCredited={null}
       dimension={dimension("campaign")}
       depth={[]}
       credit={values.map(credit)}
@@ -87,6 +129,7 @@ it("never gives two values the same axis label and drops only numeric IDs", () =
   ];
   render(
     <ModelView
+      notCredited={null}
       dimension={dimension("campaign")}
       depth={[]}
       credit={values.map(credit)}
@@ -226,7 +269,16 @@ it.each([
     { distinct_values: 1n, purchases: 3n, can_differ: 0n, revenue: "30.00" },
     { distinct_values: 10n, purchases: 1n, can_differ: 1n, revenue: "10.00" },
   ];
-  render(<ModelView dimension={dimension(value)} depth={depth} credit={[]} money={money} currency={null} />);
+  render(
+    <ModelView
+      notCredited={null}
+      dimension={dimension(value)}
+      depth={depth}
+      credit={[]}
+      money={money}
+      currency={null}
+    />,
+  );
   expect(screen.getByRole("heading", { name: heading })).toBeTruthy();
   const table = within(screen.getByRole("table", { name: heading }));
   expect(table.getAllByRole("columnheader")[0]?.textContent?.startsWith(column)).toBe(true);
@@ -257,7 +309,16 @@ it("shows where the models can differ and how each value's credit moves from fir
     { distinct_values: 2n, purchases: 1n, can_differ: 1n, revenue: "10.00" },
   ];
   const moved: Credit = { ...credit("Meta"), first_revenue: "30.10", last_revenue: "20.05" };
-  render(<ModelView dimension={dimension("campaign")} depth={depth} credit={[moved]} money={money} currency={null} />);
+  render(
+    <ModelView
+      notCredited={null}
+      dimension={dimension("campaign")}
+      depth={depth}
+      credit={[moved]}
+      money={money}
+      currency={null}
+    />,
+  );
   const card = screen.getByText("Models can differ", { exact: true }).closest('[data-agent-component="KpiCard"]');
   expect(card?.textContent).toContain("50%");
   expect(card?.textContent).toContain("2 of 4 purchases");
@@ -265,4 +326,23 @@ it("shows where the models can differ and how each value's credit moves from fir
   // Last touch minus first touch, exactly.
   expect(screen.getByRole("columnheader", { name: /First to last change/ })).toBeTruthy();
   expect(screen.getByRole("cell", { name: money("-10.05") })).toBeTruthy();
+});
+
+it("names the purchases the channel models leave out, and says why they get no credit", () => {
+  const note = (notCredited: NotCredited[]) =>
+    render(
+      <ModelView
+        notCredited={notCredited}
+        dimension={dimension("marketing_channel")}
+        depth={[]}
+        credit={[credit("meta")]}
+        money={money}
+        currency={null}
+      />,
+    );
+  const shown = note([{ reason: "email_sms_only", purchases: 212n, revenue: "18400" }]);
+  const text = shown.container.textContent;
+  expect(text).toContain("Brand search gets credit only when no other marketing can.");
+  expect(text).toContain("Email and SMS get no first-touch or linear channel credit.");
+  expect(text).toContain("Not credited: Email/SMS 212 purchases ($18400).");
 });

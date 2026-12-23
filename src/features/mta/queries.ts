@@ -12,11 +12,19 @@ import {
   queryDepth,
   queryHealth,
   queryHealthTags,
+  queryNotCredited,
   querySpend,
 } from "./bigquery";
 import { MIN_VALUE_CHOICES, MTA_DIMENSIONS, type MtaDimension } from "./rows";
 import { sampleAds, sampleCredit, sampleDays, sampleDepth } from "./sample";
-import { sampleExamples, sampleComparison, sampleHealth, sampleHealthTags, sampleSpend } from "./health-sample";
+import {
+  sampleExamples,
+  sampleComparison,
+  sampleHealth,
+  sampleHealthTags,
+  sampleNotCredited,
+  sampleSpend,
+} from "./health-sample";
 import { orderScope, type OrderScope } from "@/lib/attribution-scope";
 
 /** The model sections' filters: which dimension, and the fewest distinct values a journey touched. */
@@ -58,6 +66,11 @@ export async function getSpend(filters: ReportFilters) {
 export async function getDepth(filters: ModelFilters) {
   const access = await requireViewer({ storeId: filters.storeId });
   return access.mode === "live" ? queryDepth(filters) : sampleDepth(filters);
+}
+
+export async function getNotCredited(filters: ModelFilters) {
+  const access = await requireViewer({ storeId: filters.storeId });
+  return access.mode === "live" ? queryNotCredited(filters) : sampleNotCredited(filters);
 }
 
 export async function getCredit(filters: ModelFilters) {

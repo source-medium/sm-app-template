@@ -148,11 +148,15 @@ different behavior, not a different look.
   refresh, Share); add report actions to a section instead.
 - A chip marks a state that could be otherwise and changes how the page reads
   ("Sample data", "New"). A state that cannot change gets no chip.
-- An ad platform's mark sits before its name on creative cards and in tables
-  and rankings, so a row is recognized at a glance: always with the name, never
-  alone, never in menus or chart legends. Marks are SourceMedium's connector
-  marks (`contracts/connector-assets-v1`), copied byte for byte, on a white tile
-  (`--mark-ground`) in both themes.
+- A platform's mark sits before its name wherever a report names one (ad
+  platforms, marketing channels, tracking tools, marketplaces, help desks), so a
+  row is recognized at a glance: always with the name, never alone, never in
+  menus or chart legends. A value that names no single platform, such as
+  `email` or a UTM tag, has none; in a column or list where another name has a
+  mark, it keeps the same space so names line up. In a `DataTable`, set the
+  cell's `platform`; never place a mark in `leading`. Marks are SourceMedium's
+  connector marks (`contracts/connector-assets-v1`), copied byte for byte, on a
+  white tile (`--mark-ground`) in both themes.
 
 ## Motion
 

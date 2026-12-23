@@ -11,9 +11,12 @@ import { randomInt, seededRandom } from "@/lib/sample/random";
 import { SAMPLE_STORE_SCALE } from "@/lib/sample/stores";
 import {
   MAX_TAGS_PER_REASON,
+  NOT_CREDITED,
   SPEND_LEVELS,
+  TAGGED_REASONS,
   UNCREDITED_REASONS,
   type Health,
+  type NotCredited,
   type Spend,
   type Tag,
   type TaggedReason,
@@ -31,16 +34,21 @@ const MIN_UNTRACKED_CENTS = 2_500;
 const MAX_UNTRACKED_CENTS = 18_000;
 /** Of the orders with touches but no channel credit and no email or SMS, the share whose tags no rule matched. */
 const UNMATCHED_SHARE = 0.45;
-/** Of the same orders, the share (after the unmatched ones) with only touches the models leave out. */
-const EXCLUDED_SHARE = 0.1;
-/** Sample tags, as raw as stores record them: unmatched ones and a left-out brand search. */
+/** Of the same orders, the share (after the unmatched ones) with only other visits the models leave out. */
+const EXCLUDED_SHARE = 0.05;
+/** Sample tags, as raw as stores record them: unmatched ones and an order-tracking link. */
 const UNMATCHED_TAGS = [
   { utm_source: "Shopify", utm_medium: "Web", referrer: null },
   { utm_source: "superfiliate", utm_medium: "PP", referrer: null },
   { utm_source: "AMZN_US_ShopDirect", utm_medium: null, referrer: null },
   { utm_source: null, utm_medium: null, referrer: "loopreturns" },
 ] as const;
-const EXCLUDED_TAGS = [{ utm_source: "google", utm_medium: "cpc", referrer: null }] as const;
+const EXCLUDED_TAG = { utm_source: "malomo", utm_medium: "shipping", referrer: null } as const;
+/** The channel each tagged reason's sample touches carry. */
+const TAGGED_CHANNEL: Record<TaggedReason, string> = {
+  unmatched_tags: "(other)",
+  excluded_channel: "order_tracking",
+};
 /** Share of sample placements at each level that received any credit, in SPEND_LEVELS order. */
 const CREDITED_SHARE = [0.85, 0.7, 0.6, 0] as const;
 
@@ -67,7 +75,7 @@ function trackedOrder(journey: Journey): Order {
   if (journey.emailSmsOnly) return { ...base, reason: "email_sms_only" };
   if (split < UNMATCHED_SHARE)
     return { ...base, reason: "unmatched_tags", tag: UNMATCHED_TAGS[Math.floor(pick * UNMATCHED_TAGS.length)] ?? null };
-  if (split < UNMATCHED_SHARE + EXCLUDED_SHARE) return { ...base, reason: "excluded_channel", tag: EXCLUDED_TAGS[0] };
+  if (split < UNMATCHED_SHARE + EXCLUDED_SHARE) return { ...base, reason: "excluded_channel", tag: EXCLUDED_TAG };
   return { ...base, reason: "untagged" };
 }
 
@@ -139,7 +147,7 @@ function selectedMeasures(orders: readonly Order[]) {
   );
   const dimensions = Object.fromEntries(
     MTA_DIMENSIONS.flatMap(({ value }) => {
-      const mine = orders.filter((order) => (order.journey?.touches[value].length ?? 0) > 0);
+      const mine = orders.filter((order) => order.journey?.touches[value].some((touch) => touch !== null));
       return [
         [`${value}_orders`, BigInt(mine.length)],
         [`${value}_revenue`, revenueOf(mine)],
@@ -201,14 +209,13 @@ export function sampleHealth(filters: HealthFilters, [baseline, second]: Baselin
 /** The sample's tags per tagged reason, each reason's largest first plus one, as tagsSql returns them. */
 export function sampleHealthTags(filters: HealthFilters): Tag[] {
   const orders = sampleOrders(filters, filters.range).filter(inScope(filters));
-  const reasons: TaggedReason[] = ["excluded_channel", "unmatched_tags"];
-  return reasons.flatMap((reason) => {
+  return TAGGED_REASONS.flatMap((reason) => {
     const mine = orders.filter((order) => order.reason === reason && order.tag);
     const groups = [...Map.groupBy(mine, (order) => JSON.stringify(order.tag)).values()].map((group) => {
       const tag = group[0]?.tag ?? { utm_source: null, utm_medium: null, referrer: null };
       return {
         reason,
-        channel: reason === "excluded_channel" ? "brand_search" : "(other)",
+        channel: TAGGED_CHANNEL[reason],
         ...tag,
         orders: BigInt(group.length),
         revenue: money(centsOf(group)),
@@ -219,6 +226,15 @@ export function sampleHealthTags(filters: HealthFilters): Tag[] {
     return ranked
       .slice(0, MAX_TAGS_PER_REASON + 1)
       .map(({ cents: _cents, ...row }) => ({ ...row, tags: BigInt(ranked.length) }));
+  });
+}
+
+/** The sample's tracked purchases the channel models leave out, as notCreditedSql returns them. */
+export function sampleNotCredited(filters: HealthFilters): NotCredited[] {
+  const orders = sampleOrders(filters, filters.range).filter(inScope(filters));
+  return NOT_CREDITED.flatMap(({ value }) => {
+    const mine = orders.filter((order) => order.reason === value);
+    return mine.length ? [{ reason: value, purchases: BigInt(mine.length), revenue: revenueOf(mine) }] : [];
   });
 }
 
@@ -253,7 +269,7 @@ function evidence(order: Order) {
   const { pair, campaign, referrer, landing } = order.details;
   return {
     sample: true,
-    visit: order.reason === "excluded_channel" ? "Brand search" : order.tag ? tagLabel(order.tag) : null,
+    visit: order.reason === "excluded_channel" ? "Order tracking" : order.tag ? tagLabel(order.tag) : null,
     order_key: order.details.id,
     order_name: order.details.id,
     processed: order.date + "T12:00:00",

@@ -58,9 +58,9 @@ class MtaSql(SqlCase):
                 self.insert("fct_order_attribution_signals", [dict(sm_order_key=key, order_processed_at=when,
                     sm_utm_final_source_priority=1, sm_marketing_channel=channel)])
         totals = {r["bucket"]: r["orders"] for r in self.query("mta_compare")}
-        # No journey credits brand search, so that order could not have matched. Only the renewal, which these
-        # filters leave out, credits google: whether a channel can be credited never depends on them. (other) and
-        # (none) name no channel, so those orders have no clear source, not one the models leave out.
+        # No journey here credits google_brand_search, so that order could not have matched. Only the renewal,
+        # which these filters leave out, credits google: whether a channel can be credited never depends on them.
+        # (other) and (none) name no channel, so those orders have no clear source, not one the models leave out.
         self.assertEqual(totals, {"same": 1, "different": 1, "outside": 1, "missing": 3, "uncredited": 2})
         for filters, orders, credited in [({}, 8, 6), ({"include_renewals": True}, 9, 7),
                                            ({"direct": "exclude", "unset": "exclude"}, 7, 5)]:
@@ -125,7 +125,6 @@ class MtaSql(SqlCase):
             # Neither a lower level nor an ad row without an ID can be credited to one ad.
             {**spend("campaign_level"), "ad_spend": 1, "sm_last_touch_revenue": 700},
             {**spend("ad_level"), "ad_spend": None, "sm_last_touch_revenue": 30},
-            spend("ad_level", "brand", ad_campaign_tactic="Brand"),
             {**spend("ad_group_level"), "sm_channel": "amazon"}, {**spend("ad_level", "b"), "sm_store_id": "b"}])
         rows = self.query("mta_ads")
         # Meta's older code is the same platform, so an ad stored under both is one row.
@@ -137,35 +136,50 @@ class MtaSql(SqlCase):
         self.assertEqual((len(ads), rest["platform"], rest["spend"], rest["last_revenue"]), (200, None, 1, 730))
         self.assertEqual({(r["ad_count"], r["total_spend"], r["total_last_revenue"]) for r in rows}, {(201, 2011, 1735)})
 
-    def test_models_can_differ_on_one_ad_when_last_touch_credits_brand_search(self):
+    def test_ads_list_brand_search_campaigns_like_any_other(self):
+        # The report has already decided what brand campaigns are credited, so the dashboard filters none out.
+        self.insert("rpt_ad_attribution_performance_daily", [
+            dict(date="2026-11-04", sm_channel="online_dtc", source_system="google_ads", waterfall_level="ad_level",
+                 ad_id=ad_id, ad_spend=10, ad_campaign_tactic="Brand", ad_campaign_type=campaign_type)
+            for ad_id, campaign_type in [("search", "Search"), ("video", "Video")]])
+        self.assertEqual(sorted(r["ad_id"] for r in self.query("mta_ads")), ["search", "video"])
+
+    def test_models_can_differ_on_one_ad_when_only_last_touch_credits_the_other(self):
         when = "2026-11-04 07:00:00"
-        def journey(key, touches, distinct, days, attributable=True):
+        def journey(key, touches, distinct, days, by_ad=True, by_channel=True):
             self.insert("obt_orders", [dict(sm_order_key=key, order_processed_at_local_datetime=when,
                 is_order_sm_valid=True, sm_channel="online_dtc", order_net_revenue=100)])
             row = dict(purchase_sm_order_key=key, purchase_local_datetime=when, purchase_order_revenue=100)
             self.insert("obt_purchase_journeys_with_mta_models", [
-                {**row, "sm_event_name": "purchase", "sm_is_purchase_attributable_by": {"ads": attributable},
-                 "unique_dimension_value_count": {"ads": distinct}, "days_to_conversion": {"ad": days}},
-                *[{**row, "sm_event_name": "visit", "dimension_value": {"ad": ad},
-                   "first_touch_conversion_impact": {"ad": int(first)}, "first_touch_revenue_impact": {"ad": 100 * first},
-                   "linear_conversion_impact": {"ad": linear}, "linear_revenue_impact": {"ad": 100 * linear},
-                   "last_touch_conversion_impact": {"ad": int(last)}, "last_touch_revenue_impact": {"ad": 100 * last}}
+                {**row, "sm_event_name": "purchase", "sm_is_purchase_attributable_by": {"ads": by_ad, "marketing_channels": by_channel},
+                 "unique_dimension_value_count": {"ads": distinct}, "days_to_conversion": {"marketing_channel": days}},
+                # A visit that matched no ad still carries its raw tag as the name.
+                *[{**row, "sm_event_name": "visit", "dimension_value": {"ad": ad or "raw-tag"},
+                   **{f"{model}_{measure}_impact": {"marketing_channel": value, "ad": value if ad else 0}
+                      for model, credit in (("first_touch", first), ("linear", linear), ("last_touch", last))
+                      for measure, value in (("conversion", credit), ("revenue", 100 * credit))}}
                   for ad, first, linear, last in touches]])
-        # One ad and nothing else; two ads; one ad, then a brand search ad only last touch credits, so the ad count
-        # stays 1; and a journey with only that brand search visit, which cannot be credited by ad.
+        # One ad and nothing else; two ads; one ad, then an email visit's ad that only last touch credits, so the
+        # ad count stays 1; and a journey with only that email visit, which no channel can be credited for.
         journey("one", [("Tote", 1, 1, 1)], 1, 2)
         journey("two", [("Tote", 1, 0.5, 0), ("Bag", 0, 0.5, 1)], 2, 4)
-        journey("brand", [("Tote", 1, 1, 0), ("Brand", 0, 0, 1)], 1, 6)
-        journey("only-brand", [("Brand", 0, 0, 1)], 0, None, attributable=False)
+        journey("emailed", [("Tote", 1, 1, 0), ("Emailed", 0, 0, 1)], 1, 6)
+        journey("only-email", [("Emailed", 0, 0, 1)], 0, None, by_ad=False, by_channel=False)
+        # An ad, then an organic visit that takes last touch: one ad, and credit the ad did not earn. Then only an
+        # organic visit: no ad at all, and still a purchase the ads view covers, as the channel view does.
+        journey("organic", [("Tote", 1, 0.5, 0), (None, 0, 0.5, 1)], 1, 8)
+        journey("only-organic", [(None, 1, 1, 1)], 0, 10, by_ad=False)
         self.assertEqual([(r["distinct_values"], r["purchases"], r["can_differ"], r["revenue"]) for r in self.query("mta_depth_by_ad")],
-                         [(1, 2, 1, 200), (2, 1, 1, 100)])
+                         [(0, 1, 0, 100), (1, 3, 2, 300), (2, 1, 1, 100)])
         self.assertEqual([(r["distinct_values"], r["can_differ"]) for r in self.query("mta_depth_by_ad", min_values=2)], [(2, 1)])
-        # Each model divides the same three purchases; the fourth is in none of them.
+        # Each model divides the same five purchases, the organic visits' share on its own row. The
+        # one with only an email visit is in none of them.
         self.assertEqual([(r["dimension_value"], r["first_revenue"], r["linear_revenue"], r["last_revenue"], r["last_conversions"])
                           for r in self.query("mta_credit_by_ad")],
-                         [("Tote", 300, 250, 100, 1), ("Bag", 0, 50, 100, 1), ("Brand", 0, 0, 100, 1)])
-        days, = self.query("mta_days_by_ad")
-        self.assertEqual((days["first_value"], days["purchases"], days["total_days"], days["revenue"]), ("Tote", 3, 12, 300))
+                         [("Tote", 400, 300, 100, 1), ("No matched ad", 100, 150, 200, 2), ("Bag", 0, 50, 100, 1),
+                          ("Emailed", 0, 0, 100, 1)])
+        self.assertEqual([(r["first_value"], r["purchases"], r["total_days"], r["revenue"]) for r in self.query("mta_days_by_ad")],
+                         [("Tote", 4, 20, 400), ("No matched ad", 1, 10, 100)])
 
     def test_health_keeps_order_revenue_comparable_when_tracking_stops(self):
         for day, tracked in [("2026-11-04", True), ("2026-11-20", False)]:
@@ -182,7 +196,7 @@ class MtaSql(SqlCase):
     def test_health_tags_show_the_most_used_spelling_and_count_each_order_once(self):
         when = "2026-11-04 07:00:00"
         for key, source, channel in [("a", "Partner", "(other)"), ("b", "Partner", "(other)"), ("c", " partner ", "(other)"),
-                                     ("d", "google", "brand_search")]:
+                                     ("e", "aftership", "order_tracking")]:
             self.insert("obt_orders", [dict(sm_order_key=key, order_processed_at_local_datetime=when,
                 is_order_sm_valid=True, sm_channel="online_dtc", order_net_revenue=10)])
             touch = dict(purchase_sm_order_key=key, purchase_local_datetime=when, sm_event_name="visit",
@@ -192,8 +206,31 @@ class MtaSql(SqlCase):
                 purchase_local_datetime=when, sm_event_name="purchase")])
         rows = [(r["reason"], r["channel"], r["utm_source"], r["referrer"], r["orders"], r["revenue"], r["tags"])
                 for r in self.query("mta_health_tags")]
-        self.assertEqual(rows, [("excluded_channel", "brand_search", "google", None, 1, 10, 1),
+        self.assertEqual(rows, [("excluded_channel", "order_tracking", "aftership", None, 1, 10, 1),
                                 ("unmatched_tags", "(other)", "Partner", None, 3, 30, 1)])
+
+    def test_names_purchases_the_channel_models_leave_out_and_no_others(self):
+        when = "2026-11-04 07:00:00"
+        def journey(key, *visits, credited=False, **order):
+            self.insert("obt_orders", [{**dict(sm_order_key=key, order_processed_at_local_datetime=when,
+                is_order_sm_valid=True, sm_channel="online_dtc", order_net_revenue=999), **order}])
+            shared = dict(purchase_sm_order_key=key, purchase_local_datetime=when, purchase_order_revenue=10,
+                          sm_is_purchase_attributable_by={"marketing_channels": credited})
+            self.insert("obt_purchase_journeys_with_mta_models", [dict(shared, sm_event_name="purchase"), *[
+                dict(shared, sm_event_name="visit", dimension_value={"marketing_channel": channel},
+                     is_valid_touch={"marketing_channel_all": valid}) for channel, valid in visits]])
+        journey("email", ("email", True))
+        journey("email-and-tracking", ("order_tracking", False), ("email", True))
+        # With nothing else to credit, the warehouse makes a brand search visit valid, so the order is not listed.
+        journey("brand", ("brand_search", True), ("(none)", False), credited=True)
+        journey("tracking", ("order_tracking", False))
+        journey("direct", ("(none)", False))
+        # Orders the report's own filters leave out are not in this note either.
+        journey("renewal", ("email", True), sm_valid_order_index=2, is_recurring_subscription_order=True)
+        journey("retail", ("email", True), sm_channel="retail")
+        rows = {r["reason"]: (r["purchases"], r["revenue"]) for r in self.query("mta_not_credited")}
+        # An order with both reasons counts once, under email and SMS, as Attribution health counts it.
+        self.assertEqual(rows, {"email_sms_only": (2, 20)})
 
     def test_spend_counts_an_ad_as_credited_when_its_credit_lands_on_a_day_without_spend(self):
         def row(level, spend, conversions=0, **ids):
