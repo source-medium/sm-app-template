@@ -212,7 +212,7 @@ export function AgentPrompt({
               <SheetTitle>Vibe code</SheetTitle>
               <SheetDescription>
                 {hosting === "sourcemedium"
-                  ? "Write a request here, then paste it into Claude Code or Codex working in this app's own copy of its code."
+                  ? "Paste your request into Claude Code or Codex. If SourceMedium MCP offers personal previews, the agent can make a private draft. Otherwise, use an agent working in this app's own copy of its code."
                   : "Prepare a request for Codex, Claude Code, or your coding agent."}
               </SheetDescription>
             </SheetHeader>
@@ -398,9 +398,7 @@ function HostedCodeSteps({ fromTemplate }: { fromTemplate: boolean }) {
         {fromTemplate ? "This version runs the standard template" : "No copy of this app's code yet?"}
       </h3>
       <p className="mt-1 text-muted-foreground">
-        {fromTemplate
-          ? "An agent changes this app in its own GitHub copy of SourceMedium's template. If none is connected yet, a workspace admin or editor sets one up once:"
-          : "An agent changes this app in its GitHub copy. A workspace admin or editor sets one up once:"}
+        If you choose GitHub and have no connected copy, a workspace admin or editor can set one up.
       </p>
       <ol className="mt-2 list-decimal space-y-1 pl-5">
         <li>

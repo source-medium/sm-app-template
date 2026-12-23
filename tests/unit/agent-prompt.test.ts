@@ -94,6 +94,21 @@ describe("composeAgentPrompt", () => {
     expect(composeAgentPrompt("ask", "Why?", context)).toContain("Do not change any files.");
   });
 
+  it.each(["template", "repository", null] as const)(
+    "offers personal previews for hosted %s edits only",
+    (codeSource) => {
+      const hosted = { ...context, hosting: "sourcemedium" as const, codeSource };
+      for (const intent of AGENT_INTENTS) {
+        const prompt = composeAgentPrompt(intent.id, "Check this", hosted);
+        expect(prompt.includes("get_git_access")).toBe(intent.changesCode);
+        expect(prompt.includes("helper and checksum from get_app")).toBe(intent.changesCode);
+        expect(prompt.includes("full commit and changed report path")).toBe(intent.changesCode);
+        expect(prompt.includes("Stop before publishing")).toBe(intent.changesCode);
+        expect(composeAgentPrompt(intent.id, "Check this", context)).not.toContain("get_git_access");
+      }
+    },
+  );
+
   it("sends a SourceMedium-hosted app's changes through its repository and preview, never sm-cloud", () => {
     const hosted = composeAgentPrompt("add", "Add a chart", { ...context, mode: "live", hosting: "sourcemedium" });
     expect(hosted).toContain("Change it in the app's GitHub repository");

@@ -52,6 +52,8 @@ export default async function AppLayout({
           {/* scroll-mt keeps the report title below the sticky top bar when the skip link scrolls to it. */}
           <div id="report" tabIndex={-1} className="mx-auto w-full max-w-7xl scroll-mt-16 p-4 outline-none sm:p-6">
             {children}
+            {/* The hosted verifier accepts this shell only after the full HTML stream ends without a section failure. */}
+            <span hidden data-sm-report="v1:complete" />
           </div>
         </SidebarInset>
       </SidebarProvider>

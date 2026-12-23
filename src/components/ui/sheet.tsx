@@ -1,11 +1,18 @@
 "use client";
 
 import * as React from "react";
+import { setNonce } from "get-nonce";
 import { cn } from "@/lib/utils";
 import { XIcon } from "lucide-react";
 import { Dialog as SheetPrimitive } from "radix-ui";
 
 function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) {
+  // Radix adds a scroll-lock stylesheet when a dialog opens. In a personal
+  // preview it must carry the nonce the gateway gave this document.
+  React.useInsertionEffect(() => {
+    const nonce = document.querySelector<HTMLScriptElement>("script[nonce]")?.nonce;
+    if (nonce) setNonce(nonce);
+  }, []);
   return <SheetPrimitive.Root data-slot="sheet" {...props} />;
 }
 

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { AgentPrompt } from "@/components/shell/agent-prompt";
 import { HOSTED_CODE_GUIDE } from "@/lib/agent-prompt";
@@ -16,6 +16,8 @@ function open(props: Partial<Parameters<typeof AgentPrompt>[0]>) {
 it("tells a template-hosted app's viewer to get the code first, with the setup steps and the guide", () => {
   const dialog = open({ hosting: "sourcemedium", codeSource: "template" });
   const steps = within(dialog).getByRole("region", { name: "This version runs the standard template" });
+  expect(dialog).toHaveTextContent("SourceMedium MCP offers personal previews");
+  expect(steps).toHaveTextContent("If you choose GitHub");
   expect(steps).toHaveTextContent("Customize the code");
   expect(steps).toHaveTextContent("Create repository");
   expect(within(steps).getByRole("link", { name: "How changing a hosted app works" })).toHaveAttribute(
@@ -39,4 +41,19 @@ it("shows no hosted steps for a self-hosted or sample app", () => {
   const dialog = open({});
   expect(within(dialog).queryByText("Customize the code")).toBeNull();
   expect(dialog).toHaveTextContent("Prepare a request for Codex, Claude Code, or your coding agent.");
+});
+
+it("uses the document nonce for the dialog's scroll-lock stylesheet", async () => {
+  const script = document.createElement("script");
+  script.nonce = "test-preview-nonce";
+  document.head.append(script);
+  try {
+    open({ hosting: "sourcemedium", codeSource: "repository" });
+    await waitFor(() => {
+      const sheet = document.head.querySelector<HTMLStyleElement>("style[nonce]");
+      expect(sheet?.nonce).toBe(script.nonce);
+    });
+  } finally {
+    script.remove();
+  }
 });
