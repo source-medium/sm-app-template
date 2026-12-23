@@ -230,6 +230,37 @@ it("keys on the store, the SQL and the parameters, so another store never reads 
   );
 });
 
+it("separates an inherited formula from a same-revision publication and its restore", async () => {
+  const scope = {
+    source: "managed" as const,
+    environment: "local",
+    applicationId: "app",
+    projectId: "p",
+    transformedDatasetId: "t",
+    metadataDatasetId: "m",
+  };
+  const key = (revisions: Record<string, number>) =>
+    cacheKey(scope, {
+      name: "workspace_metric",
+      workspace_metric: {
+        metric: "order_count_summary",
+        revision: 1,
+        revisions,
+        store: "store-a",
+        start: "2026-12-01",
+        end: "2026-12-02",
+        grain: "day",
+      },
+    });
+  const inherited = await key({ order_count: 1 });
+  const published = await key({ order_count_summary: 1 });
+  // An installed dashboard could still have this selection cached under
+  // the old summary-only pin, even though the base supplied its formula.
+  expect(published).not.toBe("7287010d3883fe96503717c831478761b6a3ea56161aa330d9645913ba6f6750");
+  expect(inherited).not.toBe(published);
+  expect(await key({ order_count: 1 })).toBe(inherited);
+});
+
 const nextViewerRequest = () =>
   (requestHeaders.current = new Headers({ authorization: `Basic ${btoa(`viewer:${TEST_PASSWORD}`)}` }));
 

@@ -136,6 +136,28 @@ class MtaSql(SqlCase):
         self.assertEqual((len(ads), rest["platform"], rest["spend"], rest["last_revenue"]), (200, None, 1, 730))
         self.assertEqual({(r["ad_count"], r["total_spend"], r["total_last_revenue"]) for r in rows}, {(201, 2011, 1735)})
 
+    def test_shared_ad_keeps_one_row_without_assigning_all_spend_to_one_campaign(self):
+        base = dict(date="2026-11-04", sm_channel="online_dtc", source_system="applovin", waterfall_level="ad_level",
+                    ad_id="shared", sm_last_touch_revenue=5)
+        self.insert("rpt_ad_attribution_performance_daily", [
+            dict(base, ad_campaign_id="a", ad_campaign_name="Summer", ad_spend=10),
+            dict(base, ad_campaign_id="b", ad_campaign_name="Winter", ad_spend=90)])
+        ad, = self.query("mta_ads")
+        self.assertEqual((ad["campaign_name"], ad["spend"], ad["last_revenue"]), ("Multiple campaigns", 100, 10))
+
+    def test_campaign_names_are_a_fallback_only_for_incomplete_ids(self):
+        def row(ad, day, campaign, name):
+            return dict(date=day, sm_channel="online_dtc", source_system="applovin", waterfall_level="ad_level",
+                        ad_id=ad, ad_campaign_id=campaign, ad_campaign_name=name, ad_spend=1)
+        self.insert("rpt_ad_attribution_performance_daily", [
+            row("mixed", "2026-11-04", "a", "One"), row("mixed", "2026-11-04", None, "Two"),
+            row("unknown", "2026-11-04", None, "One"), row("unknown", "2026-11-04", None, "Two"),
+            row("shared", "2026-11-04", "a", "One"), row("shared", "2026-11-04", "b", "One"),
+            row("rename", "2026-11-03", "a", "Old"), row("rename", "2026-11-04", "a", "New")])
+        self.assertEqual({r["ad_id"]: r["campaign_name"] for r in self.query("mta_ads")},
+                         {"mixed": "Multiple campaigns", "unknown": "Multiple campaigns",
+                          "shared": "Multiple campaigns", "rename": "New"})
+
     def test_ads_list_brand_search_campaigns_like_any_other(self):
         # The report has already decided what brand campaigns are credited, so the dashboard filters none out.
         self.insert("rpt_ad_attribution_performance_daily", [

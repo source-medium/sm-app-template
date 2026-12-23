@@ -54,8 +54,12 @@ values carries a sparkline that opens its metric in the lead chart.
 | Section     | Shows                                                                                                                              | Needs connected in SourceMedium    |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
 | Sales       | Orders, new and repeat customer orders, average order value (gross), gross checkout sales, discounts                               | Shopify                            |
-| Sessions    | Sessions                                                                                                                           | GA4 BigQuery Export or Audiense    |
+| Sessions    | Sessions                                                                                                                           | GA4 (export or API) or Audiense    |
 | Advertising | Spend, **Provisional MER** (gross after discounts divided by ad spend), impressions, clicks, click-through rate and cost per click | Meta Ads, Google Ads or TikTok Ads |
+
+Live uses one session source for each store and day. It prefers the GA4
+streaming export, then Audiense, then the GA4 Data API. For hours the Data API
+has yet to process, Live estimates sessions from GA4 Realtime session starts.
 
 Every section compares with the same hours yesterday or on the same weekday last
 week, once the section is ready: sales as the daily build settled them (Live's

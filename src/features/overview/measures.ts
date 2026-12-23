@@ -8,14 +8,7 @@ import { overviewBindings } from "./metrics";
 import type { MetricValue, Polarity } from "@/lib/comparison";
 import { toChartNumber } from "@/lib/data/decode";
 import { decimalToNumber, ratio } from "@/lib/data/decimal";
-import {
-  formatCount,
-  formatPercent,
-  formatMeasure,
-  formatMetricValue,
-  formatMoney,
-  formatMultiple,
-} from "@/lib/format";
+import { formatPercent, formatMetricValue, formatMoney, formatMultiple } from "@/lib/format";
 import type { OverviewMeasures } from "./queries";
 
 export const OVERVIEW_MEASURE_KEYS = [
@@ -44,10 +37,8 @@ export type PresentedMeasure = {
 
 export type OverviewPresentation = Record<OverviewMeasureKey, PresentedMeasure>;
 
-const measure = (value: MetricValue | null) => formatMeasure(typeof value === "bigint" ? null : value);
 const multiple = (value: MetricValue | null) => formatMultiple(typeof value === "number" ? value : null);
-const count = (value: MetricValue | null) =>
-  formatCount(typeof value === "bigint" || typeof value === "number" ? value : null);
+const count = (value: MetricValue | null) => formatMetricValue(value, "count", undefined, null);
 
 /** `measures` is null when the period has no rows. `currency` is the store's reporting currency (ReportContext.currency). */
 export function presentOverviewMeasures(
@@ -80,7 +71,7 @@ export function presentOverviewMeasures(
       display: formatMetricValue(orders, "count", overviewBindings[1].canonical.value_format, currency),
       sort: orders,
       amount: orders,
-      format: measure,
+      format: count,
       better: "higher",
       additive: true,
     },
@@ -117,7 +108,7 @@ export function presentOverviewMeasures(
       additive: false,
     },
     sessions: {
-      display: formatCount(sessions),
+      display: count(sessions),
       sort: sessions === null ? null : toChartNumber(sessions),
       amount: sessions,
       format: count,
