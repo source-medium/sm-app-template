@@ -12,8 +12,11 @@ export const AD_ATTRIBUTION_SOURCE = `experimental.${AD_ATTRIBUTION_RELATION}`;
 /**
  * The six dimensions the journeys table models. `field` names the per-dimension struct field
  * (dimension_value, *_impact, days_to_conversion); `plural` names the field in
- * sm_is_purchase_attributable_by and unique_dimension_value_count. `one`, `many` and `short` are the
- * store owner's words for a journey's count of values. Code picks one; the URL only names it.
+ * sm_is_purchase_attributable_by and unique_dimension_value_count. `credit` names the split the
+ * dimension reads: campaigns, ad groups and ads describe the touches the channel models credit, so
+ * they share its split, and `unmatched` labels the credit of touches that name none. `one`, `many`
+ * and `short` are the store owner's words for a journey's count of values. Code picks one; the URL
+ * only names it.
  */
 export const MTA_DIMENSIONS = [
   {
@@ -21,16 +24,30 @@ export const MTA_DIMENSIONS = [
     label: "Marketing channel",
     field: "marketing_channel",
     plural: "marketing_channels",
+    credit: "marketing_channel",
+    unmatched: "Unknown",
     one: "marketing channel",
     many: "marketing channels",
     short: "Channels",
   },
-  { value: "ad", label: "Ad", field: "ad", plural: "ads", one: "ad", many: "ads", short: "Ads" },
+  {
+    value: "ad",
+    label: "Ad",
+    field: "ad",
+    plural: "ads",
+    credit: "marketing_channel",
+    unmatched: "No matched ad",
+    one: "ad",
+    many: "ads",
+    short: "Ads",
+  },
   {
     value: "campaign",
     label: "Campaign",
     field: "campaign",
     plural: "campaigns",
+    credit: "marketing_channel",
+    unmatched: "No matched campaign",
     one: "campaign",
     many: "campaigns",
     short: "Campaigns",
@@ -40,6 +57,8 @@ export const MTA_DIMENSIONS = [
     label: "Ad group",
     field: "ad_group",
     plural: "ad_groups",
+    credit: "marketing_channel",
+    unmatched: "No matched ad group",
     one: "ad group",
     many: "ad groups",
     short: "Ad groups",
@@ -49,6 +68,8 @@ export const MTA_DIMENSIONS = [
     label: "Landing page",
     field: "landing_page",
     plural: "landing_pages",
+    credit: "landing_page",
+    unmatched: "Unknown",
     one: "landing page",
     many: "landing pages",
     short: "Landing pages",
@@ -58,6 +79,8 @@ export const MTA_DIMENSIONS = [
     label: "Email and SMS",
     field: "email_sms",
     plural: "email_sms",
+    credit: "email_sms",
+    unmatched: "Unknown",
     one: "email or SMS message",
     many: "email and SMS messages",
     short: "Messages",
@@ -96,8 +119,8 @@ const approximate = bq.float64().nullable();
 
 /**
  * Modeled journeys by how many distinct values of the dimension they touched. `can_differ` counts those the
- * models can credit differently: more than one value, or a last touch on another value than the first, because
- * last touch also credits visits that count leaves out (email and SMS, where that is turned on).
+ * models can credit differently, because more than one value has credit: two campaigns, or a campaign and a
+ * visit with none. Last touch can also credit an email or SMS visit, where that is turned on.
  */
 export const DepthRow = z.object({ distinct_values: count, purchases: count, can_differ: count, revenue: money });
 export type Depth = z.output<typeof DepthRow>;

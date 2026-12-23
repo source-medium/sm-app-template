@@ -86,20 +86,27 @@ function selectedPurchases(warehouse: Warehouse) {
  * The modeled journeys: one row per purchase with a single purchase row that the dimension can
  * attribute and that touched at least @min_values distinct values. At 1 every attributable journey
  * counts, including one whose distinct count is 0, as the health section counts it. First- and last-touch values
- * come from the touches that carry the credit, so they agree with the credit sums.
+ * come from the touches that carry the credit, so they agree with the credit sums. A campaign, ad group or ad
+ * reads the channel split, and a credited touch that names none has no value, so every model still divides the
+ * whole purchase.
  */
 function modeledJourneys(warehouse: Warehouse, dataset: string, value: MtaDimension) {
-  const { field, plural } = dimensionOf(value);
+  const { field, plural, credit } = dimensionOf(value);
   const journeys = warehouse.table(JOURNEYS_RELATION, dataset);
+  const touchValue =
+    field === credit
+      ? `dimension_value.${field}`
+      : `IF(first_touch_conversion_impact.${field} > 0 OR linear_conversion_impact.${field} > 0
+  OR last_touch_conversion_impact.${field} > 0, dimension_value.${field}, NULL)`;
   return `touches AS (
 SELECT purchase_sm_order_key AS order_key, sm_event_name = 'purchase' AS is_purchase,
- dimension_value.${field} AS touch_value,
- first_touch_revenue_impact.${field} AS first_revenue, linear_revenue_impact.${field} AS linear_revenue,
- last_touch_revenue_impact.${field} AS last_revenue,
- first_touch_conversion_impact.${field} AS first_conversions, linear_conversion_impact.${field} AS linear_conversions,
- last_touch_conversion_impact.${field} AS last_conversions,
+ ${touchValue} AS touch_value,
+ first_touch_revenue_impact.${credit} AS first_revenue, linear_revenue_impact.${credit} AS linear_revenue,
+ last_touch_revenue_impact.${credit} AS last_revenue,
+ first_touch_conversion_impact.${credit} AS first_conversions, linear_conversion_impact.${credit} AS linear_conversions,
+ last_touch_conversion_impact.${credit} AS last_conversions,
  sm_is_purchase_attributable_by.${plural} AS attributable, unique_dimension_value_count.${plural} AS distinct_values,
- days_to_conversion.${field} AS days, purchase_order_revenue
+ days_to_conversion.${credit} AS days, purchase_order_revenue
 FROM ${journeys} WHERE sm_store_id = @store_id AND ${selectedPurchases(warehouse)}
 ), journeys AS (
 SELECT order_key, COUNTIF(is_purchase) AS purchase_rows,
@@ -108,7 +115,8 @@ SELECT order_key, COUNTIF(is_purchase) AS purchase_rows,
  MAX(IF(is_purchase, days, NULL)) AS days,
  MAX(IF(is_purchase, purchase_order_revenue, NULL)) AS revenue,
  MAX(IF(NOT is_purchase AND first_conversions = 1, touch_value, NULL)) AS first_value,
- MAX(IF(NOT is_purchase AND last_conversions = 1, touch_value, NULL)) AS last_value
+ COUNT(DISTINCT IF(NOT is_purchase AND (first_conversions > 0 OR linear_conversions > 0 OR last_conversions > 0),
+  COALESCE(touch_value, ''), NULL)) AS credited_values
 FROM touches GROUP BY order_key
 ), modeled AS (
 SELECT * FROM journeys WHERE purchase_rows = 1 AND attributable AND (distinct_values >= @min_values OR @min_values <= 1)
@@ -119,7 +127,7 @@ SELECT * FROM journeys WHERE purchase_rows = 1 AND attributable AND (distinct_va
 function depthSql(warehouse: Warehouse, dataset: string, value: MtaDimension) {
   return `WITH ${modeledJourneys(warehouse, dataset, value)}
 SELECT LEAST(distinct_values, ${DEPTH_CAP}) AS distinct_values, COUNT(*) AS purchases,
- COUNTIF(distinct_values > 1 OR first_value IS DISTINCT FROM last_value) AS can_differ, SUM(revenue) AS revenue
+ COUNTIF(credited_values > 1) AS can_differ, SUM(revenue) AS revenue
 FROM modeled GROUP BY 1 ORDER BY 1`;
 }
 
@@ -129,7 +137,7 @@ FROM modeled GROUP BY 1 ORDER BY 1`;
  */
 function creditSql(warehouse: Warehouse, dataset: string, value: MtaDimension) {
   return `WITH ${modeledJourneys(warehouse, dataset, value)}, credited AS (
-SELECT COALESCE(touches.touch_value, 'Unknown') AS dimension_value,
+SELECT COALESCE(touches.touch_value, '${dimensionOf(value).unmatched}') AS dimension_value,
  SUM(touches.first_revenue) AS first_revenue, SUM(touches.linear_revenue) AS linear_revenue,
  SUM(touches.last_revenue) AS last_revenue, SUM(touches.first_conversions) AS first_conversions,
  SUM(touches.linear_conversions) AS linear_conversions, SUM(touches.last_conversions) AS last_conversions
@@ -150,7 +158,7 @@ FROM ranked GROUP BY 1 ORDER BY MIN(value_rank)`;
 /** Modeled journeys by first-touch value, with summed days so a rollup keeps an exact average. */
 function daysSql(warehouse: Warehouse, dataset: string, value: MtaDimension) {
   return `WITH ${modeledJourneys(warehouse, dataset, value)}, grouped AS (
-SELECT COALESCE(first_value, 'Unknown') AS first_value, COUNT(*) AS purchases, SUM(days) AS total_days, SUM(revenue) AS revenue
+SELECT COALESCE(first_value, '${dimensionOf(value).unmatched}') AS first_value, COUNT(*) AS purchases, SUM(days) AS total_days, SUM(revenue) AS revenue
 FROM modeled GROUP BY 1
 ), ranked AS (
 SELECT *, ROW_NUMBER() OVER (ORDER BY purchases DESC, first_value) AS value_rank, COUNT(*) OVER () AS value_total FROM grouped

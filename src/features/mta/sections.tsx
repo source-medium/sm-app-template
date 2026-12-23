@@ -97,6 +97,9 @@ const axisLabels = (labels: string[]) => {
 
 /** The crediting rule a breakdown's numbers do not show. */
 const BRAND_SEARCH_RULE = "Brand search gets credit only when no other marketing can.";
+/** Campaigns, ad groups and ads label the channel credit, so what names none is a row, not a gap in the total. */
+const unmatchedRule = (dimension: Dimension) =>
+  `Each purchase is credited once, and ${dimension.many} describe the visit that earned it. Credit for visits with no ${dimension.one} from your ad platforms, such as organic search, is under ${dimension.unmatched}.`;
 
 /** What the channel models leave out, and how many purchases had nothing else to credit. */
 function NotCreditedNote({ rows, money }: { rows: NotCredited[]; money: Money }) {
@@ -189,11 +192,14 @@ export function ModelView({
           label="Models can differ"
           value={formatShare(ratio(Number(canDiffer), Number(purchases)))}
           period={`${formatCount(canDiffer)} of ${formatCount(purchases)} purchases`}
-          description={`Purchases with more than one ${dimension.one} involved, or whose last touch credits a different ${dimension.one} than the first. Every model credits the rest to the same ${dimension.one}.`}
+          description={`Purchases whose credit goes to more than one row below. Every model credits the rest to the same ${dimension.one}.`}
         />
       </div>
       {dimension.value !== "landing_page" && dimension.value !== "email_sms" && (
-        <p className="text-sm text-muted-foreground">{BRAND_SEARCH_RULE}</p>
+        <p className="text-sm text-muted-foreground">
+          {dimension.credit !== dimension.field && `${unmatchedRule(dimension)} `}
+          {BRAND_SEARCH_RULE}
+        </p>
       )}
       {notCredited && <NotCreditedNote rows={notCredited} money={money} />}
       <ChartCard
@@ -248,7 +254,7 @@ export function ModelView({
         mobileSort={false}
       />
       <Disclosure summary="About the models" variant="note">
-        <p>First touch gives a purchase to its first eligible touch for this breakdown.</p>
+        <p>First touch gives a purchase to its first eligible touch.</p>
         <p>Last touch gives it to the last eligible touch. Channel eligibility can differ from the order source.</p>
         <p>Linear splits it evenly across eligible touches.</p>
         <p>
@@ -302,7 +308,10 @@ export function DaysView({
   const name = dimension.label.toLowerCase();
   return (
     <div className="flex flex-col gap-4">
-      <SectionHeader title={heading} description={`Days from the first ${name} touch to the purchase.`} />
+      <SectionHeader
+        title={heading}
+        description={`Days from the ${dimension.credit === "marketing_channel" ? "first eligible" : `first ${name}`} touch to the purchase.`}
+      />
       <DataTable
         caption={`Days to conversion by first-touch ${name}`}
         columns={[
@@ -445,7 +454,8 @@ export function AdsView({
         <p data-metric-definition="Not matched to a specific ad">
           Not matched to a specific ad is credit for visits matched only to a campaign or ad group, and spend the
           platform reports above the ad. It has no ROAS of its own, because most of the spend behind its credit is on
-          the ads listed. Visits that match no campaign, ad group or ad are not in this section.
+          the ads listed. Each purchase is credited once, so what went to organic search or another visit with no
+          campaign is not in this section.
         </p>
         <p>
           These totals differ from the credit above. Credit here is dated by the touch, not the purchase, and includes

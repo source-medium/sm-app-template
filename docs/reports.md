@@ -442,15 +442,18 @@ event, that touched at least that many distinct values. **Credit by model**, its
 depth table and **Days to conversion** all count that one population, so their
 purchases agree. A purchase that involved one value (one channel, say) usually
 gives it the same credit in every model. **Models can differ** counts the
-purchases that involved two or more, and those whose last touch credits another
-value than the first: where email and SMS last touch is turned on, it also
-credits email and SMS visits that the other two models and the distinct counts
-leave out. **First to last change** is last-touch revenue less first-touch
-revenue: above zero, the row closes more than it opens. Campaign, ad group and
-ad credit a touch only when it matches an ID the ad platforms report. Brand
-search gets credit only when no other marketing can, in those three breakdowns
-and in the channel one. Each model divides the same revenue, so do not add the
-columns. Purchases that only such a last touch reaches are left out here, so
+purchases whose credit goes to more than one row: two channels, or a campaign
+and a visit with none. Where email and SMS last touch is turned on, last touch
+also credits email and SMS visits that the other two models and the distinct
+counts leave out. **First to last change** is last-touch revenue less first-touch
+revenue: above zero, the row closes more than it opens. Each model credits a
+purchase once, to visits, and channel, campaign, ad group and ad describe the
+visit that earned it. A campaign's credit is therefore part of its channel's.
+Campaign, ad group and ad name a visit only when it matches an ID the ad
+platforms report; the rest of the credit, such as organic search's, is under
+**No matched campaign**, **No matched ad group** or **No matched ad**, so every
+table adds up to the same revenue. Brand search gets credit only when no other
+marketing can. Each model divides the same revenue, so do not add the columns. Purchases that only such a last touch reaches are left out here, so
 last-touch totals can be lower than **Ad creatives**, which keeps them. Linear
 credit and platform revenue are FLOAT64. Lists show up to 100 values; above
 that, they show the first 99 and sum the rest into one row.

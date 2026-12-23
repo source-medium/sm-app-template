@@ -100,6 +100,20 @@ it("credits brand search only on journeys with no other channel", () => {
   expect(branded.every((channels) => channels.size === 1)).toBe(true);
 });
 
+it("credits each purchase once, with campaigns and ads inside their channels' credit", () => {
+  const byName = (dimension: ModelFilters["dimension"]) => {
+    const unmatched = MTA_DIMENSIONS.find(({ value }) => value === dimension)?.unmatched;
+    return sampleCredit({ ...included, dimension, minValues: 1 })
+      .filter((row) => row.dimension_value !== unmatched)
+      .reduce((total, row) => total + (row.linear_conversions ?? 0), 0);
+  };
+  expect(byName("ad")).toBeGreaterThan(0);
+  expect(byName("ad")).toBeLessThan(byName("campaign"));
+  expect(byName("campaign")).toBeLessThan(byName("marketing_channel"));
+  const campaigns = sampleCredit({ ...included, dimension: "campaign", minValues: 1 });
+  expect(campaigns.map((row) => row.dimension_value)).toContain("No matched campaign");
+});
+
 it("narrows to journeys with at least the minimum of distinct values", () => {
   const all = sampleDepth({ ...included, dimension: "marketing_channel", minValues: 1 });
   const deep = sampleDepth({ ...included, dimension: "marketing_channel", minValues: 2 });

@@ -139,6 +139,16 @@ it("reads the chosen dimension's struct fields, never one named by the browser",
   expect(query).toContain("(distinct_values >= @min_values OR @min_values <= 1)");
   expect(query).toContain("unique_dimension_value_count.landing_pages AS distinct_values");
   expect(query).not.toContain("marketing_channel");
+  await getCredit({ ...health, dimension: "campaign", minValues: 1 });
+  const campaign =
+    fake
+      .submitted()
+      .filter((call) => call.labels.sm_query === "mta_credit")
+      .at(-1)?.query ?? "";
+  // A campaign labels the channel split, and what names none keeps its credit under its own label.
+  expect(campaign).toContain("linear_revenue_impact.marketing_channel AS linear_revenue");
+  expect(campaign).toContain("COALESCE(touches.touch_value, 'No matched campaign') AS dimension_value");
+  expect(campaign).toContain("sm_is_purchase_attributable_by.campaigns AS attributable");
 });
 
 it("marks the ad list partial past MAX_ADS and keeps what matched no ad apart from it", async () => {
