@@ -237,8 +237,9 @@ export function HealthCoverage({
       <Disclosure summary="How these orders carry over to Multi-touch attribution" variant="note">
         <p data-metric-definition="Creditable orders">
           Each link keeps your order filters and starts with any number of eligible touches. A higher minimum on the
-          model page narrows the results. Health shows net revenue. Models use published purchase revenue, which can
-          differ for negative or missing amounts.
+          model page narrows the results. Campaign, ad group and ad count orders with a visit that names one here. The
+          model page covers every order a channel can be credited for, so it can show more. Health shows net revenue.
+          Models use published purchase revenue, which can differ for negative or missing amounts.
         </p>
       </Disclosure>
     </div>

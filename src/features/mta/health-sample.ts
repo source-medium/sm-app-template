@@ -43,7 +43,7 @@ const UNMATCHED_TAGS = [
   { utm_source: "AMZN_US_ShopDirect", utm_medium: null, referrer: null },
   { utm_source: null, utm_medium: null, referrer: "loopreturns" },
 ] as const;
-const EXCLUDED_TAG = { utm_source: "aftership", utm_medium: "email", referrer: null } as const;
+const EXCLUDED_TAG = { utm_source: "malomo", utm_medium: "shipping", referrer: null } as const;
 /** The channel each tagged reason's sample touches carry. */
 const TAGGED_CHANNEL: Record<TaggedReason, string> = {
   unmatched_tags: "(other)",

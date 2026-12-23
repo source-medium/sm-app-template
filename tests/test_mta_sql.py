@@ -153,7 +153,8 @@ class MtaSql(SqlCase):
             self.insert("obt_purchase_journeys_with_mta_models", [
                 {**row, "sm_event_name": "purchase", "sm_is_purchase_attributable_by": {"ads": by_ad, "marketing_channels": by_channel},
                  "unique_dimension_value_count": {"ads": distinct}, "days_to_conversion": {"marketing_channel": days}},
-                *[{**row, "sm_event_name": "visit", "dimension_value": {"ad": ad},
+                # A visit that matched no ad still carries its raw tag as the name.
+                *[{**row, "sm_event_name": "visit", "dimension_value": {"ad": ad or "raw-tag"},
                    **{f"{model}_{measure}_impact": {"marketing_channel": value, "ad": value if ad else 0}
                       for model, credit in (("first_touch", first), ("linear", linear), ("last_touch", last))
                       for measure, value in (("conversion", credit), ("revenue", 100 * credit))}}
@@ -210,9 +211,9 @@ class MtaSql(SqlCase):
 
     def test_names_purchases_the_channel_models_leave_out_and_no_others(self):
         when = "2026-11-04 07:00:00"
-        def journey(key, *visits, credited=False):
-            self.insert("obt_orders", [dict(sm_order_key=key, order_processed_at_local_datetime=when,
-                is_order_sm_valid=True, sm_channel="online_dtc", order_net_revenue=999)])
+        def journey(key, *visits, credited=False, **order):
+            self.insert("obt_orders", [{**dict(sm_order_key=key, order_processed_at_local_datetime=when,
+                is_order_sm_valid=True, sm_channel="online_dtc", order_net_revenue=999), **order}])
             shared = dict(purchase_sm_order_key=key, purchase_local_datetime=when, purchase_order_revenue=10,
                           sm_is_purchase_attributable_by={"marketing_channels": credited})
             self.insert("obt_purchase_journeys_with_mta_models", [dict(shared, sm_event_name="purchase"), *[
@@ -224,6 +225,9 @@ class MtaSql(SqlCase):
         journey("brand", ("brand_search", True), ("(none)", False), credited=True)
         journey("tracking", ("order_tracking", False))
         journey("direct", ("(none)", False))
+        # Orders the report's own filters leave out are not in this note either.
+        journey("renewal", ("email", True), sm_valid_order_index=2, is_recurring_subscription_order=True)
+        journey("retail", ("email", True), sm_channel="retail")
         rows = {r["reason"]: (r["purchases"], r["revenue"]) for r in self.query("mta_not_credited")}
         # An order with both reasons counts once, under email and SMS, as Attribution health counts it.
         self.assertEqual(rows, {"email_sms_only": (2, 20)})

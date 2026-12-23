@@ -29,7 +29,7 @@ async function load() {
       ]),
     "mta-compare": () => queries.getComparison(health),
     "health-spend": () => queries.getSpend(filters),
-    "mta-model": () => Promise.all([queries.getDepth(model), queries.getCredit(model)]),
+    "mta-model": () => Promise.all([queries.getDepth(model), queries.getCredit(model), queries.getNotCredited(model)]),
     "mta-days": () => queries.getDays(model),
     "mta-ads": () => queries.getAds(filters),
   } as const;
@@ -70,7 +70,9 @@ it("reads each section's declared fields from the documented experimental datase
       expect(new Set(query.queryParameters.map((param) => param.name)), key).toEqual(
         new Set([...query.query.matchAll(/@(\w+)/g)].map((match) => match[1])),
       );
-      if (key === "mta-model" || key === "mta-days") {
+      // The minimum narrows what the models credit, not what they leave out.
+      const modeled = key === "mta-model" || key === "mta-days";
+      if (modeled && query.labels.sm_query !== "mta_not_credited") {
         expect(query.queryParameters).toContainEqual({
           name: "min_values",
           parameterType: { type: "INT64" },

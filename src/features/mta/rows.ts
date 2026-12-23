@@ -88,6 +88,11 @@ export const MTA_DIMENSIONS = [
 ] as const;
 export type MtaDimension = (typeof MTA_DIMENSIONS)[number]["value"];
 
+/** What a breakdown's touches are credited by, in words: a campaign's by marketing channel. */
+export function creditedBy(dimension: (typeof MTA_DIMENSIONS)[number]) {
+  return (MTA_DIMENSIONS.find(({ value }) => value === dimension.credit) ?? dimension).label.toLowerCase();
+}
+
 /** Journeys need at least this many distinct values of the dimension; 1 keeps every journey its split can credit. */
 export const MIN_VALUE_CHOICES = ["1", "2", "3", "4", "5"] as const;
 export type MinValues = (typeof MIN_VALUE_CHOICES)[number];

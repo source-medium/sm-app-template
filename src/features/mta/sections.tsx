@@ -22,8 +22,17 @@ import {
 } from "@/lib/format";
 import { AdThumbnail } from "./ad-thumbnail";
 import { NOT_CREDITED, type NotCredited } from "./health-rows";
-import { MAX_ADS, MTA_DIMENSIONS, MTA_LOOKBACK_DAYS, type Ads, type Credit, type Days, type Depth } from "./rows";
-import { DEPTH_CAP } from "./rows";
+import {
+  creditedBy,
+  DEPTH_CAP,
+  MAX_ADS,
+  MTA_LOOKBACK_DAYS,
+  type Ads,
+  type Credit,
+  type Days,
+  type Depth,
+  type MTA_DIMENSIONS,
+} from "./rows";
 
 type Money = (value: string | number | null) => string;
 /** The chart shows this many values; the table lists them all. */
@@ -138,7 +147,6 @@ export function ModelView({
   const revenue = sumDecimals(depth.map((row) => row.revenue));
   const canDiffer = depth.reduce((total, row) => total + row.can_differ, 0n);
   const name = dimension.label.toLowerCase();
-  const creditedBy = (MTA_DIMENSIONS.find(({ value }) => value === dimension.credit) ?? dimension).label.toLowerCase();
   const valueLabel = (row: Credit) =>
     row.dimension_value === null ? rollupLabel(row.value_count) : valueText(dimension, row.dimension_value);
   const charted = credit.filter((row) => row.dimension_value !== null).slice(0, CHART_VALUES);
@@ -182,7 +190,7 @@ export function ModelView({
         <KpiCard
           label="Creditable purchases"
           value={formatCount(purchases)}
-          description={`Tracked purchases that can be credited by ${creditedBy}. A minimum keeps those with at least that many ${dimension.many} involved.`}
+          description={`Tracked purchases that can be credited by ${creditedBy(dimension)}. A minimum keeps those with at least that many ${dimension.many} involved.`}
         />
         <KpiCard
           label="Creditable revenue"

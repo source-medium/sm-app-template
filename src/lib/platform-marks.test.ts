@@ -46,7 +46,7 @@ it("marks every published value that names one platform, and nothing else", () =
 });
 
 it("names a platform beside its mark as the platform writes it", () => {
-  const codes = ["tiktok", "ga4", "rudderstack", "snowplow_ga4", "applovin", "youtube", "x_ads"];
+  const codes = ["tiktok", "ga4", "rudderstack", "snowplow_ga4", "applovin", "youtube", "x_ads", "mntn", "adroll"];
   expect(codes.map(formatLabel)).toEqual([
     "TikTok",
     "GA4",
@@ -55,6 +55,9 @@ it("names a platform beside its mark as the platform writes it", () => {
     "AppLovin",
     "YouTube",
     "X Ads",
+    // A channel the warehouse names after its platform reads as the ads table names that platform.
+    "MNTN",
+    "AdRoll",
   ]);
 });
 

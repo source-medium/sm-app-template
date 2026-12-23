@@ -381,7 +381,9 @@ applies:
   last touch, so the two could not have matched. Email and survey answers usually
   fall here. The rule reads the journeys; it holds no channel
   list.
-- **Different channel**: they differ, and the models credit both.
+- **Different channel**: they differ, and the models credit both. Brand search as
+  the order source usually lands here, because a journey credits it only when
+  nothing else can take the credit.
 
 Each group shows its full count and net revenue with up to 25 recent examples.
 Selecting a Health reason also shows up to 25 orders with a next step. The visit
@@ -403,7 +405,9 @@ source and medium. Open a live order to read **Why attributed here?**.
   purchase, so a source can fall because another recorded more.
 - **What attribution can credit**: per breakdown, the share of orders it can
   credit, with those orders and their revenue. An order can count in several
-  rows. Each row opens that breakdown on Multi-touch attribution.
+  rows. Each row opens that breakdown on Multi-touch attribution. Campaign, ad
+  group and ad count orders with a visit that names one here; the model page
+  covers every order a channel can be credited for, so it can show more.
 - **Why orders cannot be credited to a channel**: every order not creditable
   falls in the first reason that applies, and the reasons are listed in two
   tables. **Worth checking** can point to a tracking or tagging problem: no
