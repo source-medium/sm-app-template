@@ -241,8 +241,8 @@ the photographed colorways there and the campaign photos and videos in
   ratios. Missing is never shown as zero, and fractional attributed conversions
   stay fractional.
 - **Populations stay distinct.** Executive Summary orders are not valid-order
-  counts, revenue per order is not AOV, and platform ROAS is not store marketing
-  efficiency. Every number's definition says which one you are looking at.
+  counts, and platform ROAS is not store marketing efficiency. Every number's
+  definition says which one you are looking at.
 - **Scope travels, and nothing is dropped silently.** Drill-downs carry store,
   dates, population, date basis, and compatible filters, and explain any
   transition they cannot preserve.
