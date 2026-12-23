@@ -179,7 +179,10 @@ function adsSql(warehouse: Warehouse, dataset: string) {
 SELECT IF(waterfall_level = 'ad_level' AND ad_id IS NOT NULL, ${AD_PLATFORM_SQL}, NULL) AS platform,
  IF(waterfall_level = 'ad_level', ad_id, NULL) AS ad_id,
  ARRAY_AGG(ad_name IGNORE NULLS ORDER BY date DESC LIMIT 1)[SAFE_OFFSET(0)] AS ad_name,
- ARRAY_AGG(ad_campaign_name IGNORE NULLS ORDER BY date DESC LIMIT 1)[SAFE_OFFSET(0)] AS campaign_name,
+ -- Trust IDs across renames. Compare names too when some named rows lack an ID.
+ IF(MIN(ad_campaign_id) != MAX(ad_campaign_id)
+    OR (COUNTIF(ad_campaign_id IS NULL AND ad_campaign_name IS NOT NULL) > 0 AND MIN(ad_campaign_name) != MAX(ad_campaign_name)),
+    'Multiple campaigns', ARRAY_AGG(ad_campaign_name IGNORE NULLS ORDER BY date DESC, ad_campaign_name DESC LIMIT 1)[SAFE_OFFSET(0)]) AS campaign_name,
  ARRAY_AGG(NULLIF(TRIM(ad_creative_image_url), '') IGNORE NULLS ORDER BY date DESC LIMIT 1)[SAFE_OFFSET(0)] AS image_url,
  SUM(ad_spend) AS spend, SUM(sm_first_touch_revenue) AS first_revenue, SUM(sm_linear_revenue) AS linear_revenue,
  SUM(sm_last_touch_revenue) AS last_revenue, SUM(ad_platform_reported_revenue) AS platform_revenue
