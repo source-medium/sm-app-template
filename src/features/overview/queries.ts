@@ -5,7 +5,17 @@
  * warehouse's reporting currency, as SourceMedium's models publish it.
  */
 import "server-only";
-import { requireViewer } from "@/lib/auth/require-viewer";
+import {
+  alignReads,
+  earliest,
+  overlayDates,
+  overlayTotal,
+  workspaceOverlay,
+  type Overlay,
+  type WorkspaceRead,
+  type WorkspaceStatus,
+} from "@/lib/data/workspace-metrics";
+import { requireViewer, type ViewerAccess } from "@/lib/auth/require-viewer";
 import type { TimeGrain } from "@/lib/time-grain";
 import type { DateRange, ReportFilters } from "@/lib/filters";
 import {
@@ -15,9 +25,12 @@ import {
   type PeriodChanges,
   type PeriodCoverage,
 } from "@/lib/comparison";
+import { decimalToNumber, ratio } from "@/lib/data/decimal";
 import { WarehouseError } from "@/lib/data/warehouse-error";
 import { queryOverview, queryOverviewChannels } from "./bigquery";
 import { sampleOverview } from "./sample";
+import { ratioInputs } from "./rows";
+import { OVERVIEW_WORKSPACE } from "./metrics";
 import { sampleSummaryChannels } from "@/lib/sample/executive-summary";
 import { sellingChannels } from "@/lib/sales-channels";
 
@@ -26,10 +39,28 @@ export type OverviewMeasures = {
   netRevenue: string | null;
   /** INT64 in the warehouse (order_count), read as a number for its ratios. */
   orders: number | null;
-  /** INT64, exact. */
-  sessions: bigint | null;
+  /** INT64, exact; a workspace's sessions are a number and need not be whole. */
+  sessions: bigint | number | null;
   /** NUMERIC, exact decimal text, in the reporting currency: SUM(ad_spend). */
   adSpend: string | null;
+  /** A workspace's own MER, read whole for each date and period; absent unless the workspace replaces it. */
+  mer?: number | null;
+  /** The standard ratio when an operand was refused. */
+  average?: number | null;
+  /** A workspace's own conversion rate (SUMMARY_CATALOG_RATIOS); absent unless the workspace replaces it. */
+  conversionRate?: number | null;
+};
+
+/** The numbers Overview reads that a workspace can replace (OVERVIEW_WORKSPACE). */
+export type OverviewField = "netRevenue" | "orders" | "sessions" | "adSpend" | "mer" | "conversionRate";
+
+/** The workspace definitions this load applied, and the coverage of each replaced number. */
+export type OverviewWorkspace = {
+  status: WorkspaceStatus;
+  /** Numbers read from the workspace, or unknown after a failed read. Never summed across dates. */
+  replaced: OverviewField[];
+  standard: OverviewField[];
+  latest: Partial<Record<OverviewField, string | null>>;
 };
 
 export type OverviewFilters = ReportFilters & { channel?: string | null; grain?: TimeGrain };
@@ -37,7 +68,8 @@ export type OverviewFilters = ReportFilters & { channel?: string | null; grain?:
 export type OverviewDay = OverviewMeasures & { date: string };
 
 export type PurchaseMeasures = { netRevenue: string | null; orders: number | null };
-export type PurchaseMix = { first: PurchaseMeasures; repeat: PurchaseMeasures };
+/** New and repeat orders, and the standard totals they reconcile against for the unclassified balance. */
+export type PurchaseMix = { first: PurchaseMeasures; repeat: PurchaseMeasures; total: PurchaseMeasures };
 
 export type RevenueDeductions = {
   gross: string | null;
@@ -52,6 +84,7 @@ export type RevenueContribution = {
 };
 
 export type OverviewData = {
+  workspace?: OverviewWorkspace;
   /** Optional supporting breakdown; never used to compute the report totals. */
   contributions?: RevenueContribution[] | null;
   revenue: RevenueDeductions | null;
@@ -66,9 +99,20 @@ export type OverviewData = {
   latestDate: string | null;
 };
 
+type LoadedOverview = { data: OverviewData; reads?: WorkspaceRead<OverviewField>[] };
+
+/** One range's standard rows and, separately, its workspace reads; sample data has none. */
+async function loadOverview(access: ViewerAccess, filters: OverviewFilters): Promise<LoadedOverview> {
+  return access.mode === "live" ? queryOverview(filters) : { data: await sampleOverview(filters) };
+}
+
+function withWorkspace({ data, reads }: LoadedOverview): OverviewData {
+  return reads ? applyOverviewWorkspace(data, workspaceOverlay(OVERVIEW_WORKSPACE, reads)) : data;
+}
+
 export async function getOverview(filters: OverviewFilters): Promise<OverviewData> {
   const access = await requireViewer({ storeId: filters.storeId });
-  return access.mode === "live" ? queryOverview(filters) : sampleOverview(filters);
+  return withWorkspace(await loadOverview(access, filters));
 }
 
 /** Options are scoped to the selected store and dates, before applying the channel filter. */
@@ -103,36 +147,108 @@ export type OverviewSlice = {
   changes: PeriodChanges;
 };
 
+/**
+ * Whether each comparison shows, for numbers read from `fields`. A workspace
+ * definition has its own coverage: a number is complete through the earliest
+ * last date among its inputs, the summary's for a standard input and the
+ * workspace read's for a replaced one.
+ */
+export function overviewChanges(report: OverviewReport, plan: ComparisonPlan, fields: readonly OverviewField[]) {
+  if (!fields.some((field) => report.current.workspace?.replaced.includes(field)))
+    return slotChanges(plan, report.coverage);
+  const latest = (data?: OverviewData | null) =>
+    data
+      ? earliest(
+          fields.map((field) =>
+            data.workspace?.replaced.includes(field) ? (data.workspace.latest[field] ?? null) : data.latestDate,
+          ),
+        )
+      : null;
+  return slotChanges(plan, {
+    latest_date: latest(report.current),
+    previous_latest_date: latest(report.baselines[0]?.data),
+    second_latest_date: latest(report.baselines[1]?.data),
+  });
+}
+
 export function overviewSlice(report: OverviewReport, slot: 0 | 1, plan: ComparisonPlan | undefined): OverviewSlice {
   const comparison = report.baselines[slot];
   return {
     current: report.current,
     comparison,
-    changes: plan && comparison?.data ? slotChanges(plan, report.coverage)[slot] : { show: false, issue: null },
+    changes:
+      plan && comparison?.data ? overviewChanges(report, plan, ["netRevenue"])[slot] : { show: false, issue: null },
   };
 }
 
 /** Up to three bounded, independently aggregated periods, read side by side; Off makes only the current-period query. */
 export async function getOverviewReport(filters: OverviewFilters, baselines: BaselineRanges): Promise<OverviewReport> {
-  await requireViewer({ storeId: filters.storeId });
-  const load = (range: DateRange | null): Promise<OverviewBaseline> | null =>
+  const access = await requireViewer({ storeId: filters.storeId });
+  type Settled = { loaded: LoadedOverview; error: null } | { loaded: null; error: WarehouseError };
+  const load = (range: DateRange | null): Promise<Settled> | null =>
     range
-      ? getOverview({ ...filters, range }).then(
-          (data): OverviewBaseline => ({ data, error: null }),
-          (error: unknown): OverviewBaseline => {
+      ? loadOverview(access, { ...filters, range }).then(
+          (loaded): Settled => ({ loaded, error: null }),
+          (error: unknown): Settled => {
             if (!(error instanceof WarehouseError)) throw error;
-            return { data: null, error };
+            return { loaded: null, error };
           },
         )
       : null;
-  const [current, first, second] = await Promise.all([getOverview(filters), load(baselines[0]), load(baselines[1])]);
+  const [now, ...slots] = await Promise.all([loadOverview(access, filters), load(baselines[0]), load(baselines[1])]);
+  // A number uses one definition in every period the page compares.
+  const [nowReads, ...slotReads] = alignReads([now.reads, ...slots.map((slot) => slot?.loaded?.reads)]);
+  const current = withWorkspace({ data: now.data, reads: nowReads });
+  const [first, second] = slots.map((slot, index): OverviewBaseline | null =>
+    !slot
+      ? null
+      : slot.loaded
+        ? { data: withWorkspace({ data: slot.loaded.data, reads: slotReads[index] }), error: null }
+        : { data: null, error: slot.error },
+  );
   return {
     current,
-    baselines: [first, second],
+    baselines: [first ?? null, second ?? null],
     coverage: {
       latest_date: current.latestDate,
       previous_latest_date: first?.data?.latestDate ?? null,
       second_latest_date: second?.data?.latestDate ?? null,
     },
+  };
+}
+
+/**
+ * Overview with the workspace's values in place of its own for every number
+ * the workspace replaces, at each date, period and the whole range. Ratios
+ * computed from these rows follow. A workspace value may be a ratio or a
+ * distinct count, so each period and the total come from its own rows.
+ */
+function applyOverviewWorkspace(data: OverviewData, overlay: Overlay<OverviewField>): OverviewData {
+  const blank: OverviewMeasures = { netRevenue: null, sessions: null, adSpend: null, orders: null };
+  const { status, replaced, latest, standard } = overlay;
+  const standardMer = !replaced.includes("mer") && ratioInputs("mer", standard).length === 0;
+  const standardAverage = ratioInputs("average", standard).length === 0;
+  const merge = (row: OverviewMeasures | null | undefined, values: Partial<Record<OverviewField, unknown>>) => {
+    const base = row ?? blank;
+    const merged = { ...base, ...values } as OverviewMeasures;
+    // A 422 applies to the whole ratio. Its individually valid inputs still
+    // display their own workspace numbers on their own cards.
+    if (standardMer) merged.mer = ratio(decimalToNumber(base.netRevenue), decimalToNumber(base.adSpend));
+    if (standardAverage) merged.average = ratio(decimalToNumber(base.netRevenue), base.orders);
+    return merged;
+  };
+  const join = (rows: OverviewDay[], buckets: Overlay<OverviewField>["days"]) =>
+    overlayDates(overlay, new Map(rows.map((row) => [row.date, row])), buckets, (row, date, values) => ({
+      ...merge(row, values),
+      date,
+    }));
+  return {
+    ...data,
+    workspace: { status, replaced, latest, standard },
+    days: join(data.days, overlay.days),
+    summaries: join(data.summaries, overlay.periods),
+    totals: merge(data.totals, overlayTotal(overlay, !!data.totals)),
+    // The channel split reconciles standard net revenue; the workspace's has no channel breakdown.
+    ...(replaced.includes("netRevenue") ? { contributions: null } : {}),
   };
 }

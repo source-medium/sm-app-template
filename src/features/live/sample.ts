@@ -2,7 +2,7 @@ import { LiveHourRow, LiveMetricRow } from "./rows";
 import { calendarDate, calendarDateTime } from "@/lib/format";
 import type { StoreOption } from "@/lib/data/stores.server";
 import { sampleHasSource } from "@/lib/sample/stores";
-import { LIVE_TABLE, PACING_METRICS, liveMetrics, liveReaders, type LiveMetric } from "./sql";
+import { LIVE_TABLE, PACING_METRICS, liveMetrics, liveReaders, type Family, type LiveMetric } from "./sql";
 
 const stamp = (at: Date) => String(BigInt(at.getTime()) * 1000n);
 const minutesBefore = (now: Date, minutes: number) => new Date(now.getTime() - minutes * 60000);
@@ -44,38 +44,39 @@ const PRIOR: Record<"prior_day" | "prior_week", typeof TODAY> = {
   },
 };
 
-// As in the sample executive summary, orders come from Online DTC and Amazon, and sessions
-// from Online DTC. The sample's ads are all Online DTC's: Live reads no Amazon Ads. Allocate
-// whole orders and dollars once.
+// Every sample order, ad and session Live reads is Online DTC's: it reads nothing from Amazon,
+// whose orders the sample executive summary adds.
 function sampleTotals(channels: string[]) {
   const online = !channels.length || channels.includes("online_dtc");
-  const amazon = !channels.length || channels.includes("amazon");
   function select(day: typeof TODAY) {
-    const sales = (total: number, includeAmazon = amazon) => {
-      const marketplace = Math.round(total / 4);
-      return (online ? total - marketplace : 0) + (includeAmazon ? marketplace : 0);
+    const orders = day.new_customer_order_count + day.repeat_customer_order_count;
+    const totals = {
+      ...day,
+      order_count: orders,
+      conversion_order_count: orders,
+      order_gross_revenue_after_discounts: day.order_gross_revenue + day.order_discounts,
     };
-    const first = sales(day.new_customer_order_count);
-    const repeat = sales(day.repeat_customer_order_count);
-    const gross = sales(day.order_gross_revenue);
-    const discounts = sales(day.order_discounts);
-    const onlineOnly = (total: number) => (online ? total : 0);
-    return {
-      website_sessions: onlineOnly(day.website_sessions),
-      ad_spend: onlineOnly(day.ad_spend),
-      ad_spend_with_delivery: onlineOnly(day.ad_spend_with_delivery),
-      ad_impressions: onlineOnly(day.ad_impressions),
-      ad_clicks: onlineOnly(day.ad_clicks),
-      new_customer_order_count: first,
-      repeat_customer_order_count: repeat,
-      order_count: first + repeat,
-      onlineOrders: sales(day.new_customer_order_count, false) + sales(day.repeat_customer_order_count, false),
-      order_gross_revenue: gross,
-      order_discounts: discounts,
-      order_gross_revenue_after_discounts: gross + discounts,
-    };
+    return online ? totals : Object.fromEntries(Object.keys(totals).map((column) => [column, 0]));
   }
   return [select(TODAY), select(PRIOR.prior_day), select(PRIOR.prior_week)] as const;
+}
+
+const familyOfState = new Map(
+  liveReaders.metrics.flatMap((metric) =>
+    metric.type === "simple"
+      ? metric.inputs.map((input) => [input.state_column, metric.family as Family] as const)
+      : [],
+  ),
+);
+
+/** Whether a metric reads a family that has no Live source for any selected channel, as the readers decide it. */
+function outsideLive(metric: LiveMetric, channels: string[]): boolean {
+  return metric.inputs.some((input) => {
+    const family = familyOfState.get(input.state_column);
+    if (!family) throw new Error(`The Live contract gives ${input.state_column} no family`);
+    const outside = liveReaders.policy.channels_outside_live[family];
+    return channels.length > 0 && channels.every((channel) => outside.includes(channel));
+  });
 }
 
 /**
@@ -89,8 +90,7 @@ const PRIOR_SHAPE = [2, 1, 1, 1, 1, 1, 2, 3, 5, 6, 7, 7, 8, 8, 8, 8, 9, 10, 11, 
 /** A metric over sample totals, the way its contract inputs combine; null when an input has no value. */
 function evaluate(metric: LiveMetric, totals: Record<string, number>): string | null {
   const [numerator, denominator] = metric.inputs.map((input) => {
-    // The conversion rate counts only Online DTC orders, even with all channels selected.
-    const total = input.filter === "sm_channel = 'online_dtc'" ? totals.onlineOrders : totals[input.column];
+    const total = totals[input.column];
     return total === undefined ? null : total * input.multiplier;
   });
   const value =
@@ -109,22 +109,23 @@ export function sampleLiveToday(stores: StoreOption[], now: Date, channels: stri
   return stores
     .filter((store) => sampleHasSource(store.id, LIVE_TABLE))
     .flatMap((store) =>
-      liveReaders.metrics.map((metric) =>
-        LiveMetricRow.parse({
+      liveReaders.metrics.map((metric) => {
+        const outside = outsideLive(metric, channels);
+        return LiveMetricRow.parse({
           sm_store_id: store.id,
           date: calendarDate(now, store.timeZone ?? "UTC"),
           store_timezone: store.timeZone ?? "UTC",
           store_currency_code: store.currency ?? "USD",
           table_built_at: stamp(minutesBefore(now, 20)),
           metric_name: metric.name,
-          value: evaluate(metric, current),
-          state: "ready",
-          reason: null,
+          value: outside ? null : evaluate(metric, current),
+          state: outside ? "unavailable" : "ready",
+          reason: outside ? "channel_outside_live" : null,
           captured_through: stamp(minutesBefore(now, metric.family === "ads" ? 60 : 25)),
-          prior_day_value: metric.comparisons.length ? evaluate(metric, yesterday) : null,
-          prior_week_value: metric.comparisons.length ? evaluate(metric, lastWeek) : null,
-        }),
-      ),
+          prior_day_value: metric.comparisons.length && !outside ? evaluate(metric, yesterday) : null,
+          prior_week_value: metric.comparisons.length && !outside ? evaluate(metric, lastWeek) : null,
+        });
+      }),
     );
 }
 
@@ -157,6 +158,8 @@ export function sampleLiveHours(stores: StoreOption[], now: Date, channels: stri
       return PACING_METRICS.flatMap((name) => {
         const metric = liveMetrics.get(name);
         if (!metric) throw new Error(`The Live contract has no ${name}`);
+        // The page reads only hours with a running total, which these never have.
+        if (outsideLive(metric, channels)) return [];
         const [today, day, week] = [current, yesterday, lastWeek].map((totals) => evaluate(metric, totals));
         return points.map(([local, at], index) =>
           LiveHourRow.parse({

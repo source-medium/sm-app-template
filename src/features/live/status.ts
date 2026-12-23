@@ -18,6 +18,7 @@ const reasonGuidance: Record<string, string> = {
   not_yet_captured: "Today's first numbers arrive within the hour.",
   not_captured: "Waiting for this source's first hourly capture.",
   stale: "Live numbers are delayed. They resume with the next hourly update.",
+  channel_outside_live: "Live doesn't include this channel's numbers. See them in a completed period.",
 };
 
 type StatusRow = { state: string; reason: string | null };

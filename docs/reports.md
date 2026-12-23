@@ -75,7 +75,10 @@ Business performance (`rpt_executive_summary_daily`) has three metric groups:
 revenue and orders, marketing efficiency, and new and repeat purchases. Platform
 performance (`rpt_ad_performance_daily`) compares ad platforms, with one
 platform's detail or all combined. Both offer day, week or month rows over up to
-a year, comparisons and CSV.
+a year, comparisons and a CSV with the measures and then the ratios the page
+divides them into. CPM, CPC and platform conversion rate leave out spend and
+conversions reported without impressions or clicks; the CSV's `delivered_`
+columns are what they divide.
 
 ## All stores
 
@@ -88,10 +91,11 @@ fixed-store deployment hides this view.
 
 ## Paid marketing
 
-Reads `rpt_ad_performance_daily`. CPC is spend divided by clicks, and platform
-ROAS is platform-reported revenue divided by spend. Every ratio divides period
-sums. Platform attribution can overlap, so these are not blended MER or
-incremental revenue.
+Reads `rpt_ad_performance_daily`. CPC is spend divided by clicks, leaving out
+spend reported without impressions or clicks, and platform ROAS is
+platform-reported revenue divided by spend. Every ratio divides period sums.
+Platform attribution can overlap, so these are not blended MER or incremental
+revenue.
 
 - **Spend breakdown** ranks ad platforms, campaigns, campaign types or tactics
   (`?breakdown=`), top 10, with spend in the selected period. Shares use all

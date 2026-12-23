@@ -1,6 +1,6 @@
 import { toUnits, fromUnits } from "@/lib/data/decimal";
 /**
- * The six overview measures, formatted once for the KPI cards and the summary
+ * The overview measures, formatted once for the KPI cards and the summary
  * table. Descriptions and sparklines stay with the card. CSV export stays raw.
  */
 import "server-only";
@@ -8,10 +8,25 @@ import { overviewBindings } from "./metrics";
 import type { MetricValue, Polarity } from "@/lib/comparison";
 import { toChartNumber } from "@/lib/data/decode";
 import { decimalToNumber, ratio } from "@/lib/data/decimal";
-import { formatCount, formatMeasure, formatMetricValue, formatMoney, formatMultiple } from "@/lib/format";
+import {
+  formatCount,
+  formatPercent,
+  formatMeasure,
+  formatMetricValue,
+  formatMoney,
+  formatMultiple,
+} from "@/lib/format";
 import type { OverviewMeasures } from "./queries";
 
-export const OVERVIEW_MEASURE_KEYS = ["revenue", "orders", "average", "spend", "mer", "sessions"] as const;
+export const OVERVIEW_MEASURE_KEYS = [
+  "revenue",
+  "orders",
+  "average",
+  "spend",
+  "mer",
+  "sessions",
+  "conversion_rate",
+] as const;
 export type OverviewMeasureKey = (typeof OVERVIEW_MEASURE_KEYS)[number];
 
 export type PresentedMeasure = {
@@ -44,8 +59,9 @@ export function presentOverviewMeasures(
   const orders = measures?.orders ?? null;
   const spend = decimalToNumber(measures?.adSpend ?? null);
   const sessions = measures?.sessions ?? null;
-  const average = ratio(revenue, orders);
-  const mer = ratio(revenue, spend);
+  const average = measures?.average !== undefined ? measures.average : ratio(revenue, orders);
+  // A workspace that replaces MER itself supplies it; otherwise it divides the (possibly replaced) inputs.
+  const mer = measures?.mer !== undefined ? measures.mer : ratio(revenue, spend);
   return {
     revenue: {
       display: formatMetricValue(
@@ -89,6 +105,14 @@ export function presentOverviewMeasures(
       sort: mer,
       amount: mer,
       format: multiple,
+      better: "higher",
+      additive: false,
+    },
+    conversion_rate: {
+      display: formatPercent(measures?.conversionRate ?? null),
+      sort: measures?.conversionRate ?? null,
+      amount: measures?.conversionRate ?? null,
+      format: (value) => formatPercent(typeof value === "number" ? value : null),
       better: "higher",
       additive: false,
     },

@@ -183,6 +183,8 @@ export const samplePaidMarketing = cache(function samplePaidMarketing(
       clicks: String(sums.clicks),
       conversions: String(sums.conversions),
       platform_revenue: String(sums.revenue),
+      // Every sample row reports delivery.
+      delivered_spend: money(sums.spend),
     }));
 
   return {

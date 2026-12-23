@@ -1,3 +1,4 @@
+import { overlayDates, overlayTotal, workspaceSeries } from "@/lib/data/workspace-metrics";
 import { AD_PLATFORM_SQL, SALES_CHANNEL_PREDICATE, summaryMeasure } from "@/lib/data/channel-sql";
 import "server-only";
 import { requireViewer } from "@/lib/auth/require-viewer";
@@ -9,6 +10,8 @@ import {
   BUSINESS_FIELDS,
   BUSINESS_RELATION,
   BusinessRow,
+  BUSINESS_WORKSPACE,
+  type BusinessRecord,
   performanceRowLimit,
   PLATFORM_FIELDS,
   PLATFORM_RELATION,
@@ -26,11 +29,12 @@ function params(filters: PerformanceFilters) {
 }
 export async function queryBusiness(filters: PerformanceFilters) {
   const { warehouse } = await requireViewer({ live: true, storeId: filters.storeId });
-  const result = await warehouse.query({
-    name: "performance_business",
-    cache: CACHE_POLICY.aggregate,
-    maxRows: performanceRowLimit(filters.range, filters.grain),
-    sql: `WITH scoped AS (
+  const [result, workspace] = await Promise.all([
+    warehouse.query({
+      name: "performance_business",
+      cache: CACHE_POLICY.aggregate,
+      maxRows: performanceRowLimit(filters.range, filters.grain),
+      sql: `WITH scoped AS (
       SELECT DATE_TRUNC(date, ${GRAIN_SQL[filters.grain]}) AS period_date,
         ${Object.entries(BUSINESS_FIELDS)
           .map(([alias, field]) => `${summaryMeasure(field)} AS ${alias}`)
@@ -44,9 +48,41 @@ export async function queryBusiness(filters: PerformanceFilters) {
         .join(",\n")}
     FROM scoped GROUP BY GROUPING SETS ((period_date), ())
     ORDER BY is_total, period_date DESC`,
-    params: params(filters),
-  });
-  return decodeRows(BusinessRow, result.rows, BUSINESS_RELATION);
+      params: params(filters),
+    }),
+    workspaceSeries(warehouse.workspace, BUSINESS_WORKSPACE, filters),
+  ]);
+  const rows = decodeRows(BusinessRow, result.rows, BUSINESS_RELATION);
+  if (!workspace) return rows;
+  // Replaced numbers come from the workspace for each period and the whole selection; ratios follow them.
+  const blank = Object.fromEntries(Object.keys(BUSINESS_FIELDS).map((key) => [key, null]));
+  const merge = (
+    row: (typeof rows)[number] | undefined,
+    period_date: string | null,
+    values: object,
+  ): BusinessRecord => {
+    const base = row ?? BusinessRow.parse({ ...blank, period_date, is_total: period_date === null ? "true" : "false" });
+    return {
+      ...base,
+      ...values,
+      workspace: workspace.status,
+      standard: { fields: workspace.standard, row: base },
+    };
+  };
+  const periods = overlayDates(
+    workspace,
+    new Map(rows.flatMap((row) => (row.period_date ? [[row.period_date, row] as const] : []))),
+    workspace.periods,
+    merge,
+  );
+  return [
+    ...periods.reverse(),
+    merge(
+      rows.find((row) => row.is_total),
+      null,
+      overlayTotal(workspace, rows.length > 0),
+    ),
+  ];
 }
 export async function queryPlatforms(filters: PerformanceFilters) {
   const { warehouse } = await requireViewer({ live: true, storeId: filters.storeId });

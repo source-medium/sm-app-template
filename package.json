@@ -40,6 +40,7 @@
     "readme-images": "tsx scripts/readme-images.ts",
     "check:deploy": "node scripts/check-deploy.mjs",
     "reconcile": "tsx scripts/reconcile.ts",
+    "numbers": "tsx scripts/numbers.ts",
     "app:setup": "tsx --conditions=react-server scripts/setup.ts",
     "deploy:preview-base": "node scripts/check-deploy.mjs --publish --preview-base"
   },

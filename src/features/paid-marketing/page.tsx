@@ -668,8 +668,9 @@ function CampaignTable({
         <div data-metric-definition="Paid marketing metrics" className="max-w-prose space-y-2">
           <p>
             Platform attribution can overlap across ad platforms. ROAS is attributed revenue / spend; cost per
-            conversion is spend / platform conversions. Ratios use summed inputs within each interval, including Other.
-            Missing or zero denominators stay unavailable.
+            conversion is spend / platform conversions; CPC is spend / clicks and leaves out spend reported without
+            impressions or clicks. Ratios use summed inputs within each interval, including Other. Missing or zero
+            denominators stay unavailable.
           </p>
           <p>
             Weekly intervals start on Monday and monthly intervals follow the calendar. Boundary intervals include only
