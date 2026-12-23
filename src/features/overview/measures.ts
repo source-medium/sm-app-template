@@ -38,7 +38,7 @@ export type PresentedMeasure = {
   format: (value: MetricValue | null) => string;
   /** Which way is good; see Polarity. Spend is neither on its own; MER says whether it paid off. */
   better: Polarity;
-  /** Adds up across days. A ratio (revenue per order, MER) does not; it divides its own totals. */
+  /** Adds up across days. A ratio (average order value, MER) does not; it divides its own totals. */
   additive: boolean;
 };
 
@@ -59,8 +59,8 @@ export function presentOverviewMeasures(
   const orders = measures?.orders ?? null;
   const spend = decimalToNumber(measures?.adSpend ?? null);
   const sessions = measures?.sessions ?? null;
+  // A workspace that replaces a ratio itself supplies it; otherwise it divides the (possibly replaced) inputs.
   const average = measures?.average !== undefined ? measures.average : ratio(revenue, orders);
-  // A workspace that replaces MER itself supplies it; otherwise it divides the (possibly replaced) inputs.
   const mer = measures?.mer !== undefined ? measures.mer : ratio(revenue, spend);
   return {
     revenue: {
@@ -151,16 +151,16 @@ export function revenueExplanation(bridge: NonNullable<ReturnType<typeof revenue
     value = toUnits(bridge.value);
   if (!volume && !value) return "Neither factor changed net revenue";
   if (!volume)
-    return value > 0n ? "Higher revenue per order drove the gain" : "Lower revenue per order drove the decline";
+    return value > 0n ? "Higher average order value drove the gain" : "Lower average order value drove the decline";
   if (!value) return volume > 0n ? "Order volume drove the gain" : "Order volume drove the decline";
   if (volume > 0n && value > 0n) return "Both factors lifted revenue";
   if (volume < 0n && value < 0n) return "Both factors reduced revenue";
   if (volume + value === 0n) return "The two effects canceled out";
   const volumeDominates = volume + value > 0n === volume > 0n;
-  const factor = volumeDominates ? "Order volume" : "Revenue per order";
+  const factor = volumeDominates ? "Order volume" : "Average order value";
   return (
     factor +
     (volume + value > 0n ? " outweighed the drag from " : " outweighed the gain from ") +
-    (volumeDominates ? "revenue per order" : "order volume")
+    (volumeDominates ? "average order value" : "order volume")
   );
 }

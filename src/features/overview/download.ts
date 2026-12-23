@@ -6,6 +6,13 @@ import { overviewOptions } from "./filters";
 import { overviewSummaryRows } from "./summary-rows";
 import { workspaceColumns, workspaceProblem } from "@/lib/data/workspace-metrics";
 
+/** Ratios the summary shows only from a workspace's own definition, by the names a file gives them. */
+const WORKSPACE_RATIOS = [
+  ["conversion_rate", "conversionRate"],
+  ["mer", "mer"],
+  ["average_order_value", "average"],
+] as const;
+
 /** Re-read the applied summary filters; export period rows and one explicitly marked full total. */
 export async function GET(request: Request): Promise<Response> {
   await requireViewer();
@@ -29,18 +36,13 @@ export async function GET(request: Request): Promise<Response> {
           { header: "period_from", value: (row) => row.from },
           { header: "period_to", value: (row) => row.to },
           { header: "net_revenue", value: (row) => row.netRevenue, numeric: true },
-          ...(data.workspace?.replaced.includes("conversionRate")
-            ? [
-                {
-                  header: "conversion_rate",
-                  value: (row: (typeof rows)[number]) => row.conversionRate ?? null,
-                  numeric: true,
-                },
-              ]
-            : []),
-          ...(data.workspace?.replaced.includes("mer")
-            ? [{ header: "mer", value: (row: (typeof rows)[number]) => row.mer ?? null, numeric: true }]
-            : []),
+          ...WORKSPACE_RATIOS.filter(([, field]) => data.workspace?.replaced.includes(field)).map(
+            ([header, field]) => ({
+              header,
+              value: (row: (typeof rows)[number]) => row[field] ?? null,
+              numeric: true,
+            }),
+          ),
           { header: "summary_orders", value: (row) => row.orders, numeric: true },
           { header: "ad_spend", value: (row) => row.adSpend, numeric: true },
           { header: "website_sessions", value: (row) => row.sessions, numeric: true },

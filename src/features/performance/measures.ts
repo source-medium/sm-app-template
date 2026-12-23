@@ -7,13 +7,13 @@ export function businessRatios(row: BusinessRecord) {
   const { standard } = row;
   const inputs = (...fields: BusinessField[]) =>
     standard && fields.some((field) => standard.fields.includes(field)) ? standard.row : row;
-  const average = inputs("revenue", "orders");
+  const average = inputs("average", "revenue", "orders");
   const mer = inputs("mer", "revenue", "spend");
   const share = inputs("revenue", "spend");
   const cpo = inputs("spend", "orders");
   const cps = inputs("spend", "sessions");
   return {
-    average: ratio(decimalToNumber(average.revenue), average.orders),
+    average: row.average !== undefined ? row.average : ratio(decimalToNumber(average.revenue), average.orders),
     mer: row.mer !== undefined ? row.mer : ratio(decimalToNumber(mer.revenue), decimalToNumber(mer.spend)),
     cpo: ratio(decimalToNumber(cpo.spend), cpo.orders),
     cps: ratio(decimalToNumber(cps.spend), cps.sessions === null ? null : toChartNumber(cps.sessions)),

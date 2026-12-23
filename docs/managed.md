@@ -167,7 +167,7 @@ A workspace can replace the definition of a SourceMedium catalog metric in
 **Data Catalog → Metrics**. Overview, Performance and All stores read each
 number they show that has a published replacement from SourceMedium: for every
 day, period, the whole selection and each store, with the selected sales
-channels. Ratios the dashboard computes, such as MER and revenue per order,
+channels. Ratios the dashboard computes, such as MER and average order value,
 divide the numbers shown; a replaced ratio is read whole. Conversion rate
 (`session_conversion_rate_summary`) appears when the workspace replaces it.
 Downloads carry the same values and name the definitions and revisions they

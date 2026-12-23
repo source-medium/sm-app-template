@@ -3,10 +3,11 @@ import { buildChartData } from "@/components/charts/chart-data";
 import { comparisonDates, type Comparison } from "@/lib/comparison";
 import { decimalToNumber, sumDecimals } from "@/lib/data/decimal";
 import { toChartNumber } from "@/lib/data/decode";
+import type { Replaceable } from "@/lib/data/workspace-metrics";
 import { datesInRange, type DateRange } from "@/lib/filters";
 import { formatDate, formatDay, moneyAxis } from "@/lib/format";
 import { OVERVIEW_MEASURE_KEYS, presentOverviewMeasures, type OverviewMeasureKey } from "./measures";
-import { OVERVIEW_WORKSPACE, overviewBindings } from "./metrics";
+import { MEASURE_FIELD, OVERVIEW_WORKSPACE, overviewBindings } from "./metrics";
 import type { OverviewDay, OverviewField, OverviewMeasures } from "./queries";
 import { ratioInputs } from "./rows";
 import type { MetricValue } from "@/lib/comparison";
@@ -23,22 +24,9 @@ export function trendInputs(
   replaced: readonly OverviewField[],
   standard?: readonly OverviewField[],
 ): readonly OverviewField[] {
-  if (key === "mer" && replaced.includes("mer")) return ["mer"];
-  switch (key) {
-    case "revenue":
-      return ["netRevenue"];
-    case "orders":
-      return ["orders"];
-    case "average":
-    case "mer":
-      return ratioInputs(key, standard);
-    case "spend":
-      return ["adSpend"];
-    case "sessions":
-      return ["sessions"];
-    case "conversion_rate":
-      return ["conversionRate"];
-  }
+  const own = MEASURE_FIELD[key];
+  const { otherwise }: Replaceable = OVERVIEW_WORKSPACE[own];
+  return otherwise === "ratio" && !replaced.includes(own) ? ratioInputs(key, standard) : [own];
 }
 
 /**

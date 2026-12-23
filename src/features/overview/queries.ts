@@ -43,16 +43,18 @@ export type OverviewMeasures = {
   sessions: bigint | number | null;
   /** NUMERIC, exact decimal text, in the reporting currency: SUM(ad_spend). */
   adSpend: string | null;
-  /** A workspace's own MER, read whole for each date and period; absent unless the workspace replaces it. */
+  /**
+   * MER and average order value: a workspace's own, read whole for each date and period, or the standard ratio when
+   * an operand was refused. Absent when the page divides the numbers it shows.
+   */
   mer?: number | null;
-  /** The standard ratio when an operand was refused. */
   average?: number | null;
   /** A workspace's own conversion rate (SUMMARY_CATALOG_RATIOS); absent unless the workspace replaces it. */
   conversionRate?: number | null;
 };
 
 /** The numbers Overview reads that a workspace can replace (OVERVIEW_WORKSPACE). */
-export type OverviewField = "netRevenue" | "orders" | "sessions" | "adSpend" | "mer" | "conversionRate";
+export type OverviewField = "netRevenue" | "orders" | "sessions" | "adSpend" | "mer" | "average" | "conversionRate";
 
 /** The workspace definitions this load applied, and the coverage of each replaced number. */
 export type OverviewWorkspace = {
@@ -227,7 +229,7 @@ function applyOverviewWorkspace(data: OverviewData, overlay: Overlay<OverviewFie
   const blank: OverviewMeasures = { netRevenue: null, sessions: null, adSpend: null, orders: null };
   const { status, replaced, latest, standard } = overlay;
   const standardMer = !replaced.includes("mer") && ratioInputs("mer", standard).length === 0;
-  const standardAverage = ratioInputs("average", standard).length === 0;
+  const standardAverage = !replaced.includes("average") && ratioInputs("average", standard).length === 0;
   const merge = (row: OverviewMeasures | null | undefined, values: Partial<Record<OverviewField, unknown>>) => {
     const base = row ?? blank;
     const merged = { ...base, ...values } as OverviewMeasures;

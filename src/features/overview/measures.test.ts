@@ -70,7 +70,7 @@ it("decomposes revenue using prior order value and requires both denominators", 
 });
 
 it("summarizes offsetting revenue effects without inferring order growth from their sign", () => {
-  expect(revenueExplanation({ volume: "-40", value: "80" })).toMatch(/Revenue per order outweighed the drag/);
+  expect(revenueExplanation({ volume: "-40", value: "80" })).toMatch(/Average order value outweighed the drag/);
   expect(revenueExplanation({ volume: "-41", value: "40" })).toMatch(/Order volume outweighed the gain/);
   expect(revenueExplanation({ volume: "-40", value: "40" })).toMatch(/canceled out/);
   expect(revenueExplanation({ volume: "0", value: "0" })).toMatch(/Neither/);

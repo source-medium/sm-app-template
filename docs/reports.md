@@ -9,13 +9,13 @@ in [data.md](data.md). A view whose source has nothing for the store moves under
 ## Overview
 
 Reads `rpt_executive_summary_daily`. Net revenue is `SUM(order_net_revenue)`,
-revenue per summary order is net revenue divided by summary orders, and MER is
-net revenue divided by ad spend. These implement the catalog's Executive Summary
+average order value (AOV) is net revenue divided by orders, and MER is net
+revenue divided by ad spend. These implement the catalog's Executive Summary
 metrics (`order_net_revenue_summary`, `order_count_summary`,
-`total_ad_spend_summary`), which is not an independent reconciliation. Orders are
-published summary measures, so do not present revenue per order as valid-order
-AOV. The Looker template may open on `online_dtc`; match its channel before
-comparing.
+`average_order_value_net_summary`, `total_ad_spend_summary`,
+`marketing_efficiency_ratio_summary`), which is not an independent
+reconciliation. The Looker template may open on `online_dtc`; match its channel
+before comparing.
 
 - **Performance trends** shows each KPI daily or cumulative. Cumulative ratios
   divide the running totals, and a missing date leaves the rest of that series
@@ -53,7 +53,7 @@ values carries a sparkline that opens its metric in the lead chart.
 
 | Section     | Shows                                                                                                                              | Needs connected in SourceMedium    |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| Sales       | Orders, new and repeat customer orders, average order value, gross checkout sales, discounts                                       | Shopify                            |
+| Sales       | Orders, new and repeat customer orders, average order value (gross), gross checkout sales, discounts                               | Shopify                            |
 | Sessions    | Sessions                                                                                                                           | GA4 BigQuery Export or Audiense    |
 | Advertising | Spend, **Provisional MER** (gross after discounts divided by ad spend), impressions, clicks, click-through rate and cost per click | Meta Ads, Google Ads or TikTok Ads |
 

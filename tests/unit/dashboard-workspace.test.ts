@@ -41,12 +41,14 @@ const SESSIONS = "website_sessions_summary";
 const ORDERS = "order_count_summary";
 const SPEND = "total_ad_spend_summary";
 const MER = "marketing_efficiency_ratio_summary";
+const AOV = "average_order_value_net_summary";
 /** Each metric's values: first and last day of the current range, its whole total, and the previous range's. */
 const SERIES: Record<string, [string, string | null, string, string]> = {
   [REVENUE]: ["30.05", "13.25", "36.123456789", "10"],
   [RATE]: ["0.2", null, "0.125", "0.5"],
   [SPEND]: ["10", "5", "15", "3"],
   [MER]: ["4", "2.5", "3.5", "1"],
+  [AOV]: ["12.5", "7", "9.25", "8"],
   [ORDERS]: ["3", "2", "5", "4"],
   // A workspace may scale a count, so it need not be whole.
   [SESSIONS]: ["8.5", "3.25", "11.75", "2.5"],
@@ -302,7 +304,7 @@ it("replaces each declared number with its revision, ratios follow, and restores
   for (const value of vendored) expect(api.calls).toContainEqual(value);
 
   expect(data.totals).toMatchObject({ netRevenue: "36.123456789", orders: 4, conversionRate: 0.125 });
-  // MER and revenue per order divide the workspace's net revenue by standard spend and orders.
+  // MER and average order value divide the workspace's net revenue by standard spend and orders.
   const presented = presentOverviewMeasures(data.totals, "USD");
   expect(presented.average.amount).toBeCloseTo(36.123456789 / 4, 9);
   expect(presented.mer.amount).toBeCloseTo(36.123456789 / 40, 9);
@@ -643,7 +645,7 @@ it("dates a comparison by the earliest coverage among its inputs, and hides it a
     coverage: { latest_date: null, previous_latest_date: null },
   } as unknown as OverviewReport;
   expect(overviewChanges(report, plan, ["netRevenue"])[0]).toEqual({ show: true, issue: null });
-  // Revenue per order also reads standard orders, so the summary's earlier date bounds it.
+  // Average order value also reads standard orders, so the summary's earlier date bounds it.
   expect(overviewChanges(report, plan, ["netRevenue", "orders"])).toEqual(
     slotChanges(plan, { latest_date: "2026-09-05", previous_latest_date: "2026-08-30" }),
   );
@@ -679,6 +681,30 @@ it("uses the standard operands together for a refused ratio and retains independ
     assert(total);
     expect(businessRatios(total).mer).toBe(2);
   }
+});
+
+it("reads a workspace's own average order value whole, and divides the standard numbers when it is refused", async () => {
+  const api = setup();
+  api.open({ [REVENUE]: 3, [AOV]: 4 });
+  const data = await getOverview(filters);
+  // The definition's own values, never the revenue and orders shown divided.
+  expect(presentOverviewMeasures(data.totals, "USD").average.amount).toBe(9.25);
+  expect(data.days.map((day) => presentOverviewMeasures(day, "USD").average.amount)).toEqual([12.5, 7]);
+  expect(trendInputs("average", data.workspace?.replaced ?? [], data.workspace?.standard)).toEqual(["average"]);
+  const average = overviewMetrics(loadedRevisions(data.workspace?.status)).find((item) => item.id === "average");
+  expect(average?.canonical).toBeUndefined();
+  expect(average?.calculation).toContain(`v4 of ${AOV}`);
+  const total = (await getBusiness(filters)).find((row) => row.is_total);
+  assert(total);
+  expect(businessRatios(total).average).toBe(9.25);
+
+  api.refuse(AOV, { ...UNAVAILABLE, reason: "missing_inputs" });
+  const refused = await getOverview(filters);
+  expect(refused.totals?.netRevenue).toBe("36.123456789");
+  expect(presentOverviewMeasures(refused.totals, "USD").average.amount).toBe(20);
+  const standard = (await getBusiness(filters)).find((row) => row.is_total);
+  assert(standard);
+  expect(businessRatios(standard).average).toBe(20);
 });
 
 it("counts missing summary revenue as zero for a spend-only date", async () => {
@@ -889,7 +915,7 @@ it("dates a store by the numbers that have rows when a definition counts a missi
   expect(unknown.html).toContain("No rows in selected period");
 });
 
-it("shows revenue drivers only when net revenue and orders use the same definitions as revenue per order", async () => {
+it("shows revenue drivers only when net revenue and orders use the same definitions as average order value", async () => {
   const api = setup();
   const refusal = { ...UNAVAILABLE, reason: "cross_table" };
   const drivers = async (active: Record<string, number>, ...refused: string[]) => {
@@ -900,14 +926,19 @@ it("shows revenue drivers only when net revenue and orders use the same definiti
   };
   const both = { [REVENUE]: 3, [ORDERS]: 1 };
   expect(await drivers(both)).toBe(true);
-  // Revenue per order then divides the workspace's net revenue by standard orders, and so does the split.
+  // Average order value then divides the workspace's net revenue by standard orders, and so does the split.
   expect(await drivers({ [REVENUE]: 3 })).toBe(true);
-  // With one refused, revenue per order is standard, so it cannot split a change that reads the other's definition.
+  // With one refused, average order value is standard, so it cannot split a change that reads the other's definition.
   expect(await drivers(both, ORDERS)).toBe(false);
   expect(await drivers(both, REVENUE)).toBe(false);
   // With both refused, everything is standard again.
   expect(await drivers(both, ORDERS, REVENUE)).toBe(true);
   expect(await drivers({})).toBe(true);
+  // A workspace's own average order value is not the revenue and orders shown divided.
+  expect(await drivers({ [AOV]: 1 })).toBe(false);
+  // Refused, average order value is standard, so it cannot split a change that reads the workspace's net revenue.
+  expect(await drivers({ [REVENUE]: 3, [AOV]: 1 }, AOV)).toBe(false);
+  expect(await drivers({ [AOV]: 1 }, AOV)).toBe(true);
 });
 
 it("labels a standard ratio's trend point with its value when the workspace has no row that day", async () => {

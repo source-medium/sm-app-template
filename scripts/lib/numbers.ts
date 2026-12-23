@@ -95,7 +95,7 @@ export const REPORTS: readonly Report[] = [
       first_orders: "new_customer_order_count_summary",
       repeat_orders: "repeat_customer_order_count_summary",
       sessions: "website_sessions_summary",
-      net_revenue_per_order: ["order_net_revenue_summary", "order_count_summary"],
+      net_revenue_per_order: "average_order_value_net_summary",
       mer: "marketing_efficiency_ratio_summary",
       spend_per_order: ["total_ad_spend_summary", "order_count_summary"],
       spend_per_session: ["total_ad_spend_summary", "website_sessions_summary"],
