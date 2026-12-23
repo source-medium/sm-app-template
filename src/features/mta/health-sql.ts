@@ -4,7 +4,7 @@
  */
 import { EXAMPLES } from "./evidence";
 import { orderDetails, segmentSql, RENEWAL } from "./order-scope";
-import { AD_PLATFORM_SQL, BRAND_SEARCH_CHANNEL, NO_CHANNEL_SQL } from "@/lib/data/channel-sql";
+import { AD_PLATFORM_SQL, NO_CHANNEL_SQL } from "@/lib/data/channel-sql";
 import { periodSql } from "@/lib/data/period-sql";
 import { MAX_TAGS_PER_REASON, NOT_CREDITED, UNCREDITED_REASONS } from "./health-rows";
 import { MTA_DIMENSIONS } from "./rows";
@@ -30,7 +30,7 @@ function periodCounts(condition: string, name: string) {
  * One row per touch with what the reasons read: whether it is the purchase, its channel and whether that
  * channel is a valid touch, and its tags. A touch is `unmatched` when no channel rule matched it, (other),
  * though it carries a UTM source or medium or a referrer; `excluded` when it has a channel the models leave
- * out, such as brand search. `rows` picks the store's purchases.
+ * out, such as order tracking. `rows` picks the store's purchases.
  */
 function touchesSql(journeys: string, rows: string) {
   return `touches AS (
@@ -74,7 +74,6 @@ SELECT order_key, MAX(IF(is_purchase, source_system, NULL)) AS source_system,
   WHEN COUNTIF(NOT is_purchase) = 0 THEN 'purchase_only'
   WHEN LOGICAL_OR(NOT is_purchase AND channel_touch) THEN 'email_sms_only'
   WHEN LOGICAL_OR(NOT is_purchase AND unmatched) THEN 'unmatched_tags'
-  WHEN LOGICAL_OR(NOT is_purchase AND excluded AND channel = '${BRAND_SEARCH_CHANNEL}') THEN 'brand_search_only'
   WHEN LOGICAL_OR(NOT is_purchase AND excluded) THEN 'excluded_channel'
   ELSE 'untagged' END AS reason
 FROM tagged_touches WHERE order_key IS NOT NULL
@@ -95,7 +94,7 @@ SELECT DATE(o.order_processed_at_local_datetime) AS order_date, ${orderDetails},
  p.order_key IS NOT NULL AS tracked, p.source_system,
  ${MTA_DIMENSIONS.map(({ value }) => `IFNULL(p.by_${value}, FALSE) AS by_${value}`).join(", ")},
  CASE WHEN p.reason = 'unmatched_tags' THEN p.unmatched_visit
-  WHEN p.reason IN ('brand_search_only', 'excluded_channel') THEN p.excluded_visit END AS visit,
+  WHEN p.reason = 'excluded_channel' THEN p.excluded_visit END AS visit,
  IFNULL(p.visited, FALSE) AS visited, IFNULL(p.reason, 'not_tracked') AS reason
 FROM ${orders} AS o LEFT JOIN purchases AS p ON p.order_key = o.sm_order_key
 WHERE o.sm_store_id = @store_id AND ${orderPeriods.dateTimeRows("o.order_processed_at_local_datetime")} AND ${segmentSql}
@@ -188,7 +187,7 @@ SELECT o.reason, o.order_key, ANY_VALUE(o.revenue) AS order_revenue, t.channel, 
 FROM orders AS o JOIN tagged_touches AS t ON t.order_key = o.order_key AND NOT t.is_purchase
 WHERE (${orderPeriods.selected}) AND o.in_scope
  AND ((o.reason = 'unmatched_tags' AND t.unmatched)
-  OR (o.reason IN ('brand_search_only', 'excluded_channel') AND t.excluded))
+  OR (o.reason = 'excluded_channel' AND t.excluded))
 GROUP BY o.reason, o.order_key, t.channel, key_source, key_medium, key_referrer
 )
 SELECT reason, channel,

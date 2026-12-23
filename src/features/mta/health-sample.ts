@@ -34,23 +34,19 @@ const MIN_UNTRACKED_CENTS = 2_500;
 const MAX_UNTRACKED_CENTS = 18_000;
 /** Of the orders with touches but no channel credit and no email or SMS, the share whose tags no rule matched. */
 const UNMATCHED_SHARE = 0.45;
-/** Of the same orders, the share (after the unmatched ones) with only brand search visits. */
-const BRAND_SEARCH_SHARE = 0.1;
-/** Of the same orders, the share (after those) with only other visits the models leave out. */
+/** Of the same orders, the share (after the unmatched ones) with only other visits the models leave out. */
 const EXCLUDED_SHARE = 0.05;
-/** Sample tags, as raw as stores record them: unmatched ones, a brand search and an order-tracking link. */
+/** Sample tags, as raw as stores record them: unmatched ones and an order-tracking link. */
 const UNMATCHED_TAGS = [
   { utm_source: "Shopify", utm_medium: "Web", referrer: null },
   { utm_source: "superfiliate", utm_medium: "PP", referrer: null },
   { utm_source: "AMZN_US_ShopDirect", utm_medium: null, referrer: null },
   { utm_source: null, utm_medium: null, referrer: "loopreturns" },
 ] as const;
-const BRAND_SEARCH_TAG = { utm_source: "google", utm_medium: "cpc", referrer: null } as const;
 const EXCLUDED_TAG = { utm_source: "aftership", utm_medium: "email", referrer: null } as const;
 /** The channel each tagged reason's sample touches carry. */
 const TAGGED_CHANNEL: Record<TaggedReason, string> = {
   unmatched_tags: "(other)",
-  brand_search_only: "brand_search",
   excluded_channel: "order_tracking",
 };
 /** Share of sample placements at each level that received any credit, in SPEND_LEVELS order. */
@@ -79,10 +75,7 @@ function trackedOrder(journey: Journey): Order {
   if (journey.emailSmsOnly) return { ...base, reason: "email_sms_only" };
   if (split < UNMATCHED_SHARE)
     return { ...base, reason: "unmatched_tags", tag: UNMATCHED_TAGS[Math.floor(pick * UNMATCHED_TAGS.length)] ?? null };
-  if (split < UNMATCHED_SHARE + BRAND_SEARCH_SHARE)
-    return { ...base, reason: "brand_search_only", tag: BRAND_SEARCH_TAG };
-  if (split < UNMATCHED_SHARE + BRAND_SEARCH_SHARE + EXCLUDED_SHARE)
-    return { ...base, reason: "excluded_channel", tag: EXCLUDED_TAG };
+  if (split < UNMATCHED_SHARE + EXCLUDED_SHARE) return { ...base, reason: "excluded_channel", tag: EXCLUDED_TAG };
   return { ...base, reason: "untagged" };
 }
 
@@ -276,14 +269,7 @@ function evidence(order: Order) {
   const { pair, campaign, referrer, landing } = order.details;
   return {
     sample: true,
-    visit:
-      order.reason === "brand_search_only"
-        ? "Brand search"
-        : order.reason === "excluded_channel"
-          ? "Order tracking"
-          : order.tag
-            ? tagLabel(order.tag)
-            : null,
+    visit: order.reason === "excluded_channel" ? "Order tracking" : order.tag ? tagLabel(order.tag) : null,
     order_key: order.details.id,
     order_name: order.details.id,
     processed: order.date + "T12:00:00",

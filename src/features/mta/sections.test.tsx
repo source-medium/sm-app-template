@@ -342,6 +342,7 @@ it("names the purchases the channel models leave out, and says why they get no c
     );
   const shown = note([{ reason: "email_sms_only", purchases: 212n, revenue: "18400" }]);
   const text = shown.container.textContent;
-  expect(text).toContain("Email, SMS and brand search get no channel credit.");
-  expect(text).toContain("Email/SMS 212 purchases ($18400) · Brand search 0 purchases.");
+  expect(text).toContain("Brand search gets credit only when no other marketing can.");
+  expect(text).toContain("Email and SMS get no first-touch or linear channel credit.");
+  expect(text).toContain("Not credited: Email/SMS 212 purchases ($18400).");
 });

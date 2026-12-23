@@ -109,7 +109,6 @@ it("separates reasons worth checking from those by design, and accounts for ever
   ]);
   expect(design.map((row) => row.reason).toSorted()).toEqual([
     "A channel the models never credit",
-    "Brand search, no creditable channel",
     "Email or SMS, no creditable channel",
   ]);
   for (const group of [check, design])
@@ -126,7 +125,6 @@ it("shows each tagged reason's tags", () => {
   expect(within(unmatched).getByText("Shopify / Web")).toBeTruthy();
   expect(within(unmatched).getByText("Referrer loopreturns, no UTM")).toBeTruthy();
   expect(screen.getByRole("table", { name: "Tags behind A channel the models never credit" })).toBeTruthy();
-  expect(screen.getByRole("table", { name: "Tags behind Brand search, no creditable channel" })).toBeTruthy();
   // Only the unmatched tags have something to do: the guide, and when to ask SourceMedium.
   expect(screen.getByRole("link", { name: "UTM setup guide" })).toHaveAttribute(
     "href",

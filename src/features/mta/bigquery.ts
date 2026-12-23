@@ -161,7 +161,7 @@ FROM ranked GROUP BY 1 ORDER BY MIN(value_rank)`;
 }
 
 /**
- * Online DTC spend and credit per ad outside brand search campaigns, by the day of the touch, and one row (no platform or ad_id)
+ * Online DTC spend and credit per ad, by the day of the touch, and one row (no platform or ad_id)
  * for all that names no ad. Totals are taken over every row before the list keeps the MAX_ADS ads with the
  * most spend.
  */
@@ -177,8 +177,6 @@ SELECT IF(waterfall_level = 'ad_level' AND ad_id IS NOT NULL, ${AD_PLATFORM_SQL}
  SUM(sm_last_touch_revenue) AS last_revenue, SUM(ad_platform_reported_revenue) AS platform_revenue
 FROM ${ads}
 WHERE sm_store_id = @store_id AND date BETWEEN @from AND @to AND sm_channel = 'online_dtc'
- AND NOT (LOWER(IFNULL(ad_campaign_tactic, '')) = 'brand'
-  AND LOWER(IFNULL(ad_campaign_type, 'search')) IN ('search', 'shopping', 'search & content'))
 GROUP BY 1, 2
 )
 SELECT *, SUM(spend) OVER () AS total_spend, SUM(first_revenue) OVER () AS total_first_revenue,
@@ -344,7 +342,7 @@ function endpoint(model: "first" | "last") {
 
 /**
  * Keep signal and journey fan-out out of order totals. Count before limiting the examples. An order source
- * that no journey in the dates credits (brand search, email, a survey answer) could never match a last touch,
+ * that no journey in the dates credits (email, a survey answer) could never match a last touch,
  * so its orders are `outside`, not a disagreement; one that names no channel (NO_CHANNEL_SQL) is no source. That reads every journey, whatever the order filters.
  */
 function compareSql(journeys: string, orders: string, signals: string) {

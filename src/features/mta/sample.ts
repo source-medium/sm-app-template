@@ -43,8 +43,16 @@ const ATTRIBUTABLE_SHARE: Record<MtaDimension, number> = {
   email_sms: 0.4,
 };
 const VALUES: Record<MtaDimension, readonly string[]> = {
-  // Only channels the models credit: never email, SMS or brand search.
-  marketing_channel: ["meta", "google_search_non_brand", "organic_search", "affiliate", "pinterest", "tiktok"],
+  // Channels the models credit: never email or SMS.
+  marketing_channel: [
+    "meta",
+    "google_search_non_brand",
+    "organic_search",
+    "affiliate",
+    "pinterest",
+    "tiktok",
+    "brand_search",
+  ],
   ad: ["UGC | evergreen", "Static | test", "Founder video", "Bundle carousel"],
   campaign: ["Prospecting – Broad", "Performance Max", "Spark Ads – Creators", "Pinterest Shopping"],
   ad_group: ["Core audience | 30d", "Expansion | 90d", "Lookalike 1%"],
@@ -102,7 +110,10 @@ export function sampleJourneys(storeId: string, range: ReportFilters["range"]): 
         MTA_DIMENSIONS.map(({ value }) => {
           const length = random() < ATTRIBUTABLE_SHARE[value] ? randomInt(random, 1, MAX_TOUCHES) : 0;
           const pool = VALUES[value];
-          return [value, Array.from({ length }, () => pool[randomInt(random, 0, pool.length - 1)] ?? "")];
+          const drawn = Array.from({ length }, () => pool[randomInt(random, 0, pool.length - 1)] ?? "");
+          // Brand search gets credit only when no other marketing can.
+          const others = drawn.filter((touch) => touch !== "brand_search");
+          return [value, others.length ? others : drawn];
         }),
       ) as Record<MtaDimension, string[]>;
       const journey = {
@@ -239,14 +250,12 @@ export function sampleLevels(rows: readonly PaidSourceRow[]) {
   };
 }
 
-/** Spend and credit from the sample's paid delivery, as adsSql reads the warehouse's. Its one Brand campaign is a search one, so it is left out. */
+/** Spend and credit from the sample's paid delivery, as adsSql reads the warehouse's. */
 export function sampleAds(filters: ReportFilters): Ads {
   const rows = samplePaidSource(filters.storeId, filters.range);
   const levelOf = sampleLevels(rows);
-  const groups = Map.groupBy(
-    rows.filter((row) => row.campaign.tactic !== "Brand"),
-    (row) =>
-      levelOf(row.campaign.id) === "ad_level" ? `${row.source_system}|${row.campaign.id}|${row.names.ad}` : null,
+  const groups = Map.groupBy(rows, (row) =>
+    levelOf(row.campaign.id) === "ad_level" ? `${row.source_system}|${row.campaign.id}|${row.names.ad}` : null,
   );
   const creditCents = (platform: number, share: number) => BigInt(Math.round(platform * share * CENTS));
   const ads = [...groups.entries()].map(([ad_id, mine]) => {

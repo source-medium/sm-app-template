@@ -378,8 +378,8 @@ applies:
 - **Same channel**: the two match.
 - **Order source the models don't credit**: they differ, and no journey in the
   selected dates, whatever the order filters, credits the order source with a
-  last touch, so the two could not have matched. Brand search, email and survey
-  answers usually fall here. The rule reads the journeys; it holds no channel
+  last touch, so the two could not have matched. Email and survey answers usually
+  fall here. The rule reads the journeys; it holds no channel
   list.
 - **Different channel**: they differ, and the models credit both.
 
@@ -413,9 +413,11 @@ source and medium. Open a live order to read **Why attributed here?**.
   is how the channel models work: email or SMS with no creditable channel touch
   (valid for the all-channels rule, `is_valid_touch.marketing_channel_all`, but
   not the non-brand rule), or a visit from a channel the models never credit,
-  such as brand search. An order that fits several reasons counts under the
-  first, so its later tags are not listed. Tags compare trimmed and lower-cased,
-  and an empty or `(not set)` value is no tag. The reasons and the creditable
+  such as order tracking. Brand search gets credit only when no other marketing
+  can, so it is not one of these reasons. An order that fits several reasons
+  counts under the first, so its later tags are not listed. Tags compare trimmed
+  and lower-cased, and an empty or `(not set)` value is no tag. The reasons and
+  the creditable
   orders add up to the orders, and so does their revenue. Beneath, **Tags
   behind** each of the two tagged reasons lists its tags (source / medium, or the
   referrer when the touch had no UTM, spelled as most often recorded) with their
@@ -430,8 +432,8 @@ source and medium. Open a live order to read **Why attributed here?**.
   `rpt_ad_attribution_performance_daily` by `waterfall_level`, and the share on
   rows whose first-touch, linear or last-touch conversions, summed per platform
   and ad, ad group or campaign over the dates, are above zero. The table gives
-  brand campaigns and spend reported only by channel no credit, so both are in the
-  total and never in the share.
+  spend reported only by channel no credit, so it is in the total and never in
+  the share.
 
 **Break down by** and the minimum below it (**Channels involved**, **Campaigns
 involved** and so on, named for the breakdown), on Credit by model, choose the
@@ -445,14 +447,15 @@ value than the first: where email and SMS last touch is turned on, it also
 credits email and SMS visits that the other two models and the distinct counts
 leave out. **First to last change** is last-touch revenue less first-touch
 revenue: above zero, the row closes more than it opens. Campaign, ad group and
-ad credit a touch only when it matches an ID the ad platforms report. Each model
-divides the same revenue, so do not add the columns. Purchases that only such a
-last touch reaches are left out here, so last-touch totals can be lower than
-**Ad creatives**, which keeps them. Linear credit and platform revenue are
-FLOAT64. Lists show up to 100 values; above that, they show the first 99 and sum
-the rest into one row.
+ad credit a touch only when it matches an ID the ad platforms report. Brand
+search gets credit only when no other marketing can, in those three breakdowns
+and in the channel one. Each model divides the same revenue, so do not add the
+columns. Purchases that only such a last touch reaches are left out here, so
+last-touch totals can be lower than **Ad creatives**, which keeps them. Linear
+credit and platform revenue are FLOAT64. Lists show up to 100 values; above
+that, they show the first 99 and sum the rest into one row.
 
-**Ad creatives** covers Online DTC ad spend outside brand campaigns and lists
+**Ad creatives** covers Online DTC ad spend and lists
 the 200 ads with the most spend, each with its most recent campaign name so ads
 that share a name can be told apart. Its totals and ROAS cover every ad and
 **Not matched to a specific ad**, a row pinned under the list: credit for visits

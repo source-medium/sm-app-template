@@ -21,23 +21,18 @@ export const UNCREDITED_REASONS = [
   { value: "purchase_only", group: "check", label: "No qualifying visit" },
   { value: "email_sms_only", group: "design", label: "Email or SMS, no creditable channel" },
   { value: "unmatched_tags", group: "check", label: "Tagged, but no channel rule matches" },
-  { value: "brand_search_only", group: "design", label: "Brand search, no creditable channel" },
   { value: "excluded_channel", group: "design", label: "A channel the models never credit" },
   { value: "untagged", group: "check", label: "Only untagged visits" },
 ] as const;
 export type UncreditedReason = (typeof UNCREDITED_REASONS)[number]["value"];
 /** The reasons whose touches carry tags worth listing: what the tags table reads. */
-export const TAGGED_REASONS = [
-  "unmatched_tags",
-  "brand_search_only",
-  "excluded_channel",
-] as const satisfies readonly UncreditedReason[];
+export const TAGGED_REASONS = ["unmatched_tags", "excluded_channel"] as const satisfies readonly UncreditedReason[];
 export type TaggedReason = (typeof TAGGED_REASONS)[number];
 /** The reasons Multi-touch attribution names beside its channel credit: visits the channel models leave out. */
-export const NOT_CREDITED = [
-  { value: "email_sms_only", label: "Email/SMS" },
-  { value: "brand_search_only", label: "Brand search" },
-] as const satisfies readonly { value: UncreditedReason; label: string }[];
+export const NOT_CREDITED = [{ value: "email_sms_only", label: "Email/SMS" }] as const satisfies readonly {
+  value: UncreditedReason;
+  label: string;
+}[];
 
 /** The headline counts compared across periods; each is counted as `name`, `previous_name` and `second_name`. */
 export const HEALTH_PERIOD_COUNTS = ["orders", "tracked_orders", "creditable", "visited", "renewal_orders"] as const;

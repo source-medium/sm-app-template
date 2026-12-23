@@ -128,8 +128,8 @@ export function Comparison({ rows, params, money }: Props & { rows: Compared[] }
           Both name a channel the models credit, and the two are not the same.
         </p>
         <p data-metric-definition={GROUPS.outside}>
-          The order source is a channel no journey in these dates credits with a last touch, such as brand search, email
-          or a survey answer, so the two could not have matched.
+          The order source is a channel no journey in these dates credits with a last touch, such as email or a survey
+          answer, so the two could not have matched.
         </p>
         <p data-metric-definition={GROUPS.uncredited}>
           The journey has no single credited last touch: it is missing, incomplete or conflicting.

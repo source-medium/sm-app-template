@@ -95,11 +95,14 @@ const axisLabels = (labels: string[]) => {
   );
 };
 
+/** The crediting rule a breakdown's numbers do not show. */
+const BRAND_SEARCH_RULE = "Brand search gets credit only when no other marketing can.";
+
 /** What the channel models leave out, and how many purchases had nothing else to credit. */
 function NotCreditedNote({ rows, money }: { rows: NotCredited[]; money: Money }) {
   return (
     <p className="text-sm text-muted-foreground">
-      Email, SMS and brand search get no channel credit. Last touch credits email and SMS only where that is turned on
+      Email and SMS get no first-touch or linear channel credit. Last touch credits them only where that is turned on
       for your account. Not credited:{" "}
       {NOT_CREDITED.map(({ value, label }) => {
         const row = rows.find((item) => item.reason === value);
@@ -189,6 +192,9 @@ export function ModelView({
           description={`Purchases with more than one ${dimension.one} involved, or whose last touch credits a different ${dimension.one} than the first. Every model credits the rest to the same ${dimension.one}.`}
         />
       </div>
+      {dimension.value !== "landing_page" && dimension.value !== "email_sms" && (
+        <p className="text-sm text-muted-foreground">{BRAND_SEARCH_RULE}</p>
+      )}
       {notCredited && <NotCreditedNote rows={notCredited} money={money} />}
       <ChartCard
         title={`Revenue credit by ${name}`}
@@ -382,7 +388,7 @@ export function AdsView({
     <div className="flex flex-col gap-4">
       <SectionHeader
         title={heading}
-        description="Online DTC ads outside brand search campaigns, by touch date. Order filters and minimum touches do not apply to this section."
+        description={`Online DTC ads by touch date. ${BRAND_SEARCH_RULE} Order filters and minimum touches do not apply to this section.`}
       />
       {maturing && (
         <p className="text-sm text-muted-foreground">
@@ -394,7 +400,7 @@ export function AdsView({
         <KpiCard
           label="Ad spend"
           value={money(total?.total_spend ?? null)}
-          description="Online DTC ad spend outside brand search campaigns, at every level the platforms report."
+          description="Online DTC ad spend at every level the platforms report."
         />
         <KpiCard
           label="First-touch ROAS"

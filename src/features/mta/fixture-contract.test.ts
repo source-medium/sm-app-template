@@ -4,7 +4,7 @@ import { sumDecimals } from "@/lib/data/decimal";
 import { samplePaidSource } from "@/lib/sample/ad-delivery";
 import type { ModelFilters } from "./queries";
 import { MAX_ADS, MTA_DIMENSIONS, stillMaturing } from "./rows";
-import { sampleAds, sampleCredit, sampleDays, sampleDepth } from "./sample";
+import { sampleAds, sampleCredit, sampleDays, sampleDepth, sampleJourneys } from "./sample";
 import { EXAMPLES } from "./evidence";
 import { sampleExamples, sampleComparison, sampleHealth, sampleHealthTags, sampleSpend } from "./health-sample";
 import { emptyAction, leftOutRenewals, splitHealth, uncreditedRows, widerDates } from "./health-summary";
@@ -93,6 +93,13 @@ it.each([excluded, included, { ...excluded, purchase: "repeat" as const, none: "
   },
 );
 
+it("credits brand search only on journeys with no other channel", () => {
+  const journeys = sampleJourneys(store, range).map((journey) => new Set(journey.touches.marketing_channel));
+  const branded = journeys.filter((channels) => channels.has("brand_search"));
+  expect(branded.length).toBeGreaterThan(0);
+  expect(branded.every((channels) => channels.size === 1)).toBe(true);
+});
+
 it("narrows to journeys with at least the minimum of distinct values", () => {
   const all = sampleDepth({ ...included, dimension: "marketing_channel", minValues: 1 });
   const deep = sampleDepth({ ...included, dimension: "marketing_channel", minValues: 2 });
@@ -100,7 +107,7 @@ it("narrows to journeys with at least the minimum of distinct values", () => {
   expect(deep).toEqual(all.filter((row) => row.distinct_values >= 2n));
 });
 
-it("leaves brand search campaigns out and totals the ads and what matched none", () => {
+it("lists brand campaign ads and totals the ads and what matched none", () => {
   const { rows, unmatched, truncated } = sampleAds({ storeId: store, range });
   expect(rows.length).toBeGreaterThan(0);
   expect(rows.length).toBeLessThanOrEqual(MAX_ADS);
@@ -111,7 +118,7 @@ it("leaves brand search campaigns out and totals the ads and what matched none",
       .map((row) => `${row.source_system}|${row.campaign.id}|${row.names.ad}`),
   );
   expect(brandAds.size).toBeGreaterThan(0);
-  expect(rows.some((row) => brandAds.has(row.ad_id))).toBe(false);
+  expect(rows.some((row) => brandAds.has(row.ad_id))).toBe(true);
   assert.isNotNull(unmatched);
   for (const key of ["spend", "first_revenue", "last_revenue"] as const)
     expect(unmatched[`total_${key}`], key).toBe(sumDecimals([...rows, unmatched].map((row) => row[key])));

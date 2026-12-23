@@ -72,7 +72,7 @@ export default async function MultiTouchAttributionPage({ searchParams }: { sear
           : [
               {
                 relation: AD_ATTRIBUTION_SOURCE,
-                scope: "Online DTC spend and credit outside brand search campaigns, at every level, by touch date.",
+                scope: "Online DTC spend and credit at every level, by touch date.",
               },
             ]),
         {
@@ -238,7 +238,7 @@ export default async function MultiTouchAttributionPage({ searchParams }: { sear
                     missing={missingSection?.("mta-ads", HEADINGS["mta-ads"])}
                     load={() => getAds(filters)}
                     isEmpty={(data) => data.rows.length === 0 && !data.unmatched}
-                    emptyMessage="No Online DTC ad activity outside brand search campaigns for these dates."
+                    emptyMessage="No Online DTC ad activity for these dates."
                     emptyAction={widerDates(PATHNAME, applied)}
                   >
                     {(data) => (
