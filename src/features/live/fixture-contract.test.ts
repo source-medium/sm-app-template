@@ -101,9 +101,6 @@ it("has no sample numbers for a channel Live has no source for, as a real store 
   const none = { value: null, state: "unavailable", reason: "channel_outside_live", prior_day_value: null };
   for (const row of read("amazon").values()) expect(row, row.metric_name).toMatchObject(none);
   expect(sampleLiveHours(stores, now, ["amazon"])).toEqual([]);
-  // TikTok Ads feeds Live, so only the shop's own orders are missing, with what divides them.
-  const tiktok = read("tiktok_shop");
-  expect(tiktok.get("order_count_summary")).toMatchObject(none);
-  expect(tiktok.get("marketing_efficiency_ratio_gross_after_discounts_summary")).toMatchObject(none);
-  expect(tiktok.get("total_ad_spend_summary")).toMatchObject({ value: "0", state: "ready" });
+  // TikTok Shop's orders (its connector and Shopify) and its ads (TikTok Ads) both feed Live.
+  for (const row of read("tiktok_shop").values()) expect(row.reason, row.metric_name).toBeNull();
 });
