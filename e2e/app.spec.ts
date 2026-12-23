@@ -776,3 +776,65 @@ test("Vibe code opens and focuses a manual preview when clipboard access fails",
       .evaluate((element: HTMLTextAreaElement) => element.selectionEnd - element.selectionStart),
   ).toBeGreaterThan(100);
 });
+
+test("preview CSP nonce allows shell menus and sheets without style violations", async ({ page }) => {
+  const nonce = "previewE2eNonce0123456789ab";
+  const policy = [
+    "default-src 'none'",
+    `script-src 'self' 'nonce-${nonce}'`,
+    "script-src-attr 'none'",
+    `style-src 'self' 'nonce-${nonce}'`,
+    "style-src-attr 'unsafe-inline'",
+    "connect-src 'self'",
+    "img-src 'self'",
+    "media-src 'self'",
+    "font-src 'self'",
+    "manifest-src 'self'",
+    "form-action 'self'",
+    "base-uri 'none'",
+    "frame-ancestors 'none'",
+    "object-src 'none'",
+    "frame-src 'none'",
+    "worker-src 'none'",
+  ].join("; ");
+  const violations: string[] = [];
+  const pageErrors: string[] = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+  await page.exposeFunction("recordCspViolation", (detail: string) => violations.push(detail));
+  await page.addInitScript(() => {
+    document.addEventListener("securitypolicyviolation", (event) => {
+      const record = (window as unknown as { recordCspViolation?: (detail: string) => void }).recordCspViolation;
+      record?.(`${event.effectiveDirective}: ${event.blockedURI || "inline"}`);
+    });
+  });
+  await page.route("**/*", async (route) => {
+    const request = route.request();
+    if (request.resourceType() !== "document") {
+      await route.continue();
+      return;
+    }
+    const headers = { ...request.headers(), "content-security-policy": policy };
+    const response = await route.fetch({ headers });
+    const responseHeaders = { ...response.headers(), "content-security-policy": policy };
+    await route.fulfill({ response, headers: responseHeaders });
+  });
+
+  await page.goto(home);
+  const scriptNonces = await page.evaluate(() =>
+    Array.from(document.querySelectorAll<HTMLScriptElement>("script[nonce]"), (el) => el.nonce),
+  );
+  expect(scriptNonces).toContain(nonce);
+
+  await page.getByRole("button", { name: /^Appearance/ }).click();
+  await expect(page.getByRole("menu", { name: "Appearance" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: "Vibe code" }).click();
+  await expect(page.getByRole("dialog", { name: "Vibe code" })).toBeVisible();
+  const styleNonces = await page.evaluate(() =>
+    Array.from(document.head.querySelectorAll<HTMLStyleElement>("style[nonce]"), (el) => el.nonce),
+  );
+  expect(styleNonces).toContain(nonce);
+  expect(violations).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});
