@@ -343,7 +343,7 @@ test("overview: the trend exposes daily values and purchase measures follow filt
   await expect(daily).toBeVisible();
   await expect(daily.getByRole("row")).toHaveCount(9);
   await expect(daily.getByRole("cell", { name: "Sep 1, 2026", exact: true })).toBeVisible();
-  await expect(daily.getByRole("columnheader", { name: "Revenue / order", exact: true })).toBeVisible();
+  await expect(daily.getByRole("columnheader", { name: "AOV", exact: true })).toBeVisible();
   await page.getByText("More metrics", { exact: true }).click();
   const purchases = page.getByRole("table", { name: "New vs repeat purchases", exact: true });
   await expect(purchases.getByRole("columnheader", { name: "Revenue change", exact: true })).toBeVisible();

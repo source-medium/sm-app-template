@@ -110,6 +110,6 @@ const RATIO_INPUTS: Record<string, readonly OverviewField[]> = {
 };
 export function ratioInputs(key: string, standard: readonly OverviewField[] = []): readonly OverviewField[] {
   const inputs = RATIO_INPUTS[key] ?? [];
-  if ((key === "mer" && standard.includes("mer")) || inputs.some((field) => standard.includes(field))) return [];
+  if ([key, ...inputs].some((field) => (standard as readonly string[]).includes(field))) return [];
   return inputs;
 }
