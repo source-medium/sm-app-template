@@ -23,7 +23,7 @@ it("keeps sample sales, spend, MER and running totals consistent per store", () 
   expect(today.get("order_discounts_summary")?.value).toBe("-400");
   expect(today.get("total_ad_spend_summary")?.value).toBe("600");
   expect(today.get("marketing_efficiency_ratio_gross_after_discounts_summary")?.value).toBe("7");
-  expect(today.get("online_dtc_orders_per_website_session_summary")?.value).toBe("0.013333333");
+  expect(today.get("online_dtc_orders_per_website_session_summary")?.value).toBe("0.0175");
   const hours = sampleLiveHours(stores, now);
   const sales = hours.filter((row) => row.metric_name === "order_gross_revenue_after_discounts_summary");
   expect(sales.at(-1)).toMatchObject({ cumulative_value: "4200", prior_week_cumulative_value: "3480" });
@@ -67,8 +67,7 @@ it("filters sample sales, ads, sessions and comparison curves by channel", () =>
   const stores = [SAMPLE_STORES[0]];
   const now = new Date("2026-12-11T19:00:00Z");
   for (const [channel, gross, spend, sessions] of [
-    ["online_dtc", 3150, 600, 2400],
-    ["amazon", 1050, 0, 0],
+    ["online_dtc", 4200, 600, 2400],
     ["retail", 0, 0, 0],
   ] as const) {
     const today = new Map(sampleLiveToday(stores, now, [channel]).map((row) => [row.metric_name, row]));
@@ -79,11 +78,9 @@ it("filters sample sales, ads, sessions and comparison curves by channel", () =>
     expect(today.get("website_sessions_summary")?.value).toBe(String(sessions));
     // A ratio divides the channel's own figures, so a channel with no spend or sessions has none.
     expect(today.get("marketing_efficiency_ratio_gross_after_discounts_summary")?.value ?? null).toBe(
-      spend ? "5.25" : null,
+      spend ? "7" : null,
     );
-    expect(today.get("online_dtc_orders_per_website_session_summary")?.value ?? null).toBe(
-      sessions ? "0.013333333" : null,
-    );
+    expect(today.get("online_dtc_orders_per_website_session_summary")?.value ?? null).toBe(sessions ? "0.0175" : null);
     expect(
       sampleLiveHours(stores, now, [channel])
         .filter((row) => row.metric_name === metric)
@@ -94,4 +91,19 @@ it("filters sample sales, ads, sessions and comparison curves by channel", () =>
       prior_week_cumulative_value: sales?.prior_week_value,
     });
   }
+});
+
+it("has no sample numbers for a channel Live has no source for, as a real store has none", () => {
+  const stores = [SAMPLE_STORES[0]];
+  const now = new Date("2026-12-11T19:00:00Z");
+  const read = (channel: string) =>
+    new Map(sampleLiveToday(stores, now, [channel]).map((row) => [row.metric_name, row]));
+  const none = { value: null, state: "unavailable", reason: "channel_outside_live", prior_day_value: null };
+  for (const row of read("amazon").values()) expect(row, row.metric_name).toMatchObject(none);
+  expect(sampleLiveHours(stores, now, ["amazon"])).toEqual([]);
+  // TikTok Ads feeds Live, so only the shop's own orders are missing, with what divides them.
+  const tiktok = read("tiktok_shop");
+  expect(tiktok.get("order_count_summary")).toMatchObject(none);
+  expect(tiktok.get("marketing_efficiency_ratio_gross_after_discounts_summary")).toMatchObject(none);
+  expect(tiktok.get("total_ad_spend_summary")).toMatchObject({ value: "0", state: "ready" });
 });
