@@ -3,7 +3,7 @@ import { liveNeedsSource, livePacingEmptyMessage, liveStatusLine } from "./statu
 
 it("says what to connect when a Live family has no source", () => {
   expect(liveStatusLine("sessions", { state: "unavailable", reason: "no_source" })).toBe(
-    "Unavailable · Needs GA4 BigQuery Export or Audiense connected in SourceMedium.",
+    "Unavailable · Needs GA4 (BigQuery Export or Data API) or Audiense connected in SourceMedium.",
   );
   expect(liveStatusLine("ads", { state: "unavailable", reason: "no_source" })).toBe(
     "Unavailable · Needs Meta Ads, Google Ads or TikTok Ads connected in SourceMedium.",

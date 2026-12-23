@@ -165,10 +165,10 @@ export async function cacheKey(scope: CacheScope, request: ManagedQuery): Promis
     scope.metadataDatasetId,
     scope.allowedDatasets ? [...scope.allowedDatasets].sort() : null,
     request.name,
-    // Revision, metric, store scope, grain and window uniquely identify
-    // a published metric read. An object cannot collide with SQL text.
+    // Separate old entries that pinned the effective name alone from
+    // reads that pin the publisher of an inherited definition.
     ...("workspace_metric" in request
-      ? [request.workspace_metric]
+      ? [{ publication: request.workspace_metric }]
       : [
           request.sql,
           // Only the parameters the SQL reads: a store-free read that carries the store for the fixed-store
