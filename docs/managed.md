@@ -161,6 +161,42 @@ The data API only reads. A query runs for at most 30 seconds, scans at most
 (`maxRows`); more rows than that fail unless the query passes
 `partial: true`. Values are bound as named parameters, never pasted into SQL.
 
+### Workspace metrics
+
+A workspace can replace the definition of a SourceMedium catalog metric in
+**Data Catalog → Metrics**. Overview, Performance and All stores read each
+number they show that has a published replacement from SourceMedium: for every
+day, period, the whole selection and each store, with the selected sales
+channels. Ratios the dashboard computes, such as MER and revenue per order,
+divide the numbers shown; a replaced ratio is read whole. Conversion rate
+(`session_conversion_rate_summary`) appears when the workspace replaces it.
+Downloads carry the same values and name the definitions and revisions they
+used, and any they skipped with the reason. A CSV download returns an error
+when a definition could not be read. Reload after publishing or restoring.
+
+Each page names the definitions and revisions it used. When a definition
+cannot answer a view, for example because the dates reach past the store's
+last confirmed day, the number keeps its standard value and the page says why.
+A number uses one definition in every period the page compares, so a
+comparison never sets a workspace value against a standard one. A failed read
+leaves the number, and any ratio it feeds, blank rather than standard. If
+someone publishes a new revision while the page loads, the page asks you to
+reload. A workspace value need not add up across dates, so trend lines that
+read one stay daily when the others accumulate.
+
+Every other page says in its footer that it shows standard calculations when
+the workspace has definitions. That is the default for a new page too; a page
+that reads and names the definitions sets `appliesDefinitions` on `ReportPage`.
+
+New and repeat purchases, revenue deductions, channel contributions and
+advertising platform rows split standard numbers, so they keep standard
+definitions and name the workspace ones they leave out. Performance's Repeat /
+net revenue is such a split, so it divides standard amounts. A sales channel
+selection the data API cannot send yet, such as `(none)` or more than 20
+channels, keeps standard definitions. Sample data,
+self-hosted BigQuery and Live are always standard. A customer-maintained copy
+needs this template update.
+
 ## Local development
 
 An admin or editor of the workspace runs, in the app's folder:

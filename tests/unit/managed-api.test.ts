@@ -19,7 +19,9 @@ import { emit, setLogEmitter } from "@/lib/data/log";
 import { connectionReportText } from "@/lib/data/connection-report";
 import { refusedWarehouse } from "@/lib/data/warehouse.server";
 import { WarehouseError, type WarehouseErrorKind } from "@/lib/data/warehouse-error";
+import { WORKSPACE_CHANNEL } from "@/lib/data/workspace-metrics";
 import { contractExample, examples } from "../helpers/managed";
+import requestSchema from "../../contracts/managed-app-v1/query-request.schema.json";
 
 const TOKEN = `smapp_${"a".repeat(43)}`;
 const API = "https://urchin.test/api/app-data/v1";
@@ -71,6 +73,21 @@ describe("the request the adapter sends", () => {
       partial: true,
     };
     expect(queryBody(request)).toEqual(contractExample("query_request", "every_parameter_type").value);
+  });
+
+  it("sends only sm_channel values the vendored contract's pattern accepts", () => {
+    const patterns: unknown[] = [];
+    const walk = (node: unknown): void => {
+      if (Array.isArray(node)) node.forEach(walk);
+      else if (node && typeof node === "object")
+        for (const [key, value] of Object.entries(node)) {
+          if (key === "channels") patterns.push((value as { items?: { pattern?: unknown } }).items?.pattern);
+          walk(value);
+        }
+    };
+    walk(requestSchema);
+    expect(patterns.length).toBeGreaterThan(0);
+    for (const pattern of patterns) expect(WORKSPACE_CHANNEL.source).toBe(pattern);
   });
 
   it("refuses an INT64 number past exact precision before anything is sent", async () => {
@@ -149,14 +166,41 @@ describe("errors", () => {
     query_timeout: "deadline_exceeded",
     internal_error: "transient",
   };
+  /** Workspace definition refusals, whatever the contract names their examples. */
+  const workspaceKinds: Record<string, WarehouseErrorKind> = {
+    WORKSPACE_DEFINITION_CHANGED: "workspace_definition_changed",
+    WORKSPACE_DEFINITION_UNAVAILABLE: "workspace_definition_unavailable",
+  };
 
   it.each(examples.error.valid)("maps $case to its WarehouseError", async ({ case: name, value, status }) => {
     const error = await runManagedQuery(client(reply(value, status)), { name: "orders", sql: "SELECT 1" }).catch(
       (caught: unknown) => caught,
     );
     expect(error).toBeInstanceOf(WarehouseError);
-    expect((error as WarehouseError).kind).toBe(kinds[name]);
+    expect((error as WarehouseError).kind).toBe(kinds[name] ?? workspaceKinds[value.error.code]);
     expectManagedCopy(error);
+  });
+
+  it("reads workspace definition refusals: a newer revision, and one that cannot answer with its reason", async () => {
+    const refusal = (status: number, code: string, reason?: string) =>
+      runManagedQuery(
+        client(
+          reply(
+            { error: { code, message: "Refused.", retryable: false, request_id: "r", ...(reason ? { reason } : {}) } },
+            status,
+          ),
+        ),
+        { name: "orders", sql: "SELECT 1" },
+      ).catch((caught: unknown) => caught as WarehouseError);
+    const changed = await refusal(409, "WORKSPACE_DEFINITION_CHANGED");
+    expect(changed).toMatchObject({ kind: "workspace_definition_changed", status: 409 });
+    const unavailable = await refusal(422, "WORKSPACE_DEFINITION_UNAVAILABLE", "beyond_confirmed_history");
+    expect(unavailable).toMatchObject({
+      kind: "workspace_definition_unavailable",
+      status: 422,
+      reason: "beyond_confirmed_history",
+    });
+    for (const error of [changed, unavailable]) expectManagedCopy(error);
   });
 
   it("titles an unreachable warehouse as one, not as a refusal", async () => {
@@ -273,6 +317,8 @@ describe("errors", () => {
 
 describe("context", () => {
   const context = contractExample("context", "developer_token").value as {
+    workspace_definitions?: Record<string, number>;
+    workspace_inputs?: unknown;
     app: { id: string };
     warehouse: {
       project_id: string;
@@ -286,12 +332,50 @@ describe("context", () => {
     const fetch = reply(context);
     await expect(loadManagedContext(client(fetch))).resolves.toEqual({
       appId: context.app.id,
+      workspaceInputs: context.workspace_inputs,
+      ...(context.workspace_definitions && Object.keys(context.workspace_definitions).length
+        ? { workspaceDefinitions: context.workspace_definitions }
+        : {}),
       projectId: context.warehouse.project_id,
       transformedDatasetId: context.warehouse.transformed_dataset,
       metadataDatasetId: context.warehouse.metadata_dataset,
       allowedDatasets: context.warehouse.allowed_datasets,
     });
     expect((fetch.mock.calls[0] as unknown as [string])[0]).toBe(`${API}/context`);
+  });
+
+  it("keeps every readable workspace definition and drops one this release cannot read instead of failing", async () => {
+    const definitions = {
+      order_net_revenue_summary: 3,
+      session_conversion_rate_summary: 1,
+      "Bad Name": 2,
+      order_count_summary: 0,
+      total_ad_spend_summary: "4",
+    };
+    await expect(
+      loadManagedContext(client(reply({ ...context, workspace_definitions: definitions }))),
+    ).resolves.toMatchObject({
+      workspaceDefinitions: { order_net_revenue_summary: 3, session_conversion_rate_summary: 1 },
+    });
+    // One replacement's inputs never decide another's.
+    const read = { keys: ["order_net_revenue_summary"], zero_when_absent: true };
+    await expect(
+      loadManagedContext(
+        client(
+          reply({
+            ...context,
+            workspace_inputs: {
+              order_net_revenue_summary: read,
+              order_count_summary: { keys: [], zero_when_absent: true },
+              total_ad_spend_summary: { keys: ["total_ad_spend_summary"], zero_when_absent: "yes" },
+            },
+          }),
+        ),
+      ),
+    ).resolves.toMatchObject({ workspaceInputs: { order_net_revenue_summary: read } });
+    // None readable is the same as none active.
+    const none = await loadManagedContext(client(reply({ ...context, workspace_definitions: { "Bad Name": 2 } })));
+    expect(none).not.toHaveProperty("workspaceDefinitions");
   });
 
   it("retries one transient failure, being idempotent", async () => {

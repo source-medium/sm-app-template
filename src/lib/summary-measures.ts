@@ -21,6 +21,35 @@ export const SUMMARY_MEASURE_SCOPES = {
 
 export type SummaryMeasure = keyof typeof SUMMARY_MEASURE_SCOPES;
 
+/**
+ * The catalog metric (dim_semantic_metric_catalog, dashboard-metrics-v1) each summary measure is, summed in its
+ * scope. A workspace can replace one in Data Catalog → Metrics, and hosted dashboards then read it from SourceMedium.
+ * A measure the catalog does not define, such as new-customer revenue, cannot be replaced.
+ */
+export const SUMMARY_CATALOG_METRICS = {
+  order_gross_revenue: "order_gross_revenue_summary",
+  order_discounts: "order_discounts_summary",
+  order_gross_revenue_after_discounts: "order_gross_revenue_after_discounts_summary",
+  order_refunds: "order_refunds_summary",
+  order_net_revenue: "order_net_revenue_summary",
+  order_count: "order_count_summary",
+  new_customer_order_count: "new_customer_order_count_summary",
+  repeat_customer_order_count: "repeat_customer_order_count_summary",
+  ad_spend: "total_ad_spend_summary",
+  website_sessions: "website_sessions_summary",
+} as const satisfies Partial<Record<SummaryMeasure, string>>;
+
+/** Catalog ratios a workspace can replace on the dashboards. */
+export const SUMMARY_CATALOG_RATIOS = {
+  /** Net revenue / ad spend. The dashboards compute it, so replacing an input also changes it. */
+  mer: "marketing_efficiency_ratio_summary",
+  /**
+   * Orders shoppers placed / website sessions. Subscription renewals are not counted, so it is not `order_count` /
+   * `website_sessions`, and the dashboards show it only from a workspace's own definition. Not ad conversions per click.
+   */
+  conversion_rate: "session_conversion_rate_summary",
+} as const;
+
 /** Sample rows also contain dimensions, which are not measures. */
 export function isSummaryOrderMeasure(column: string): boolean {
   return Object.hasOwn(SUMMARY_MEASURE_SCOPES, column) && SUMMARY_MEASURE_SCOPES[column as SummaryMeasure] === "sales";

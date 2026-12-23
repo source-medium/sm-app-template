@@ -6,7 +6,7 @@
 import { z } from "zod";
 import { bq } from "@/lib/data/decode";
 import { VALID_SALES_CHANNELS } from "@/lib/sales-channels";
-import type { OverviewData } from "./queries";
+import type { OverviewData, OverviewField } from "./queries";
 
 export const OVERVIEW_RELATION = "rpt_executive_summary_daily";
 export const OverviewChannelRow = z.object({ channel: bq.string() });
@@ -66,6 +66,7 @@ export function toOverviewData(rows: OverviewRowData[]): OverviewData {
       ? {
           first: { netRevenue: first.total_first_revenue, orders: first.total_first_orders },
           repeat: { netRevenue: first.total_repeat_revenue, orders: first.total_repeat_orders },
+          total: { netRevenue: first.total_net_revenue, orders: first.total_order_count },
         }
       : null,
     days: rows.map((row) => ({
@@ -99,4 +100,16 @@ export function toOverviewData(rows: OverviewRowData[]): OverviewData {
       : null,
     latestDate: first?.latest_date ?? null,
   };
+}
+
+/** A refused ratio or operand makes the entire ratio standard. Use this
+ * decision for values, coverage and the displayed calculation. */
+const RATIO_INPUTS: Record<string, readonly OverviewField[]> = {
+  mer: ["netRevenue", "adSpend"],
+  average: ["netRevenue", "orders"],
+};
+export function ratioInputs(key: string, standard: readonly OverviewField[] = []): readonly OverviewField[] {
+  const inputs = RATIO_INPUTS[key] ?? [];
+  if ((key === "mer" && standard.includes("mer")) || inputs.some((field) => standard.includes(field))) return [];
+  return inputs;
 }

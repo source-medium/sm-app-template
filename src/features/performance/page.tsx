@@ -1,3 +1,10 @@
+import { requireViewer } from "@/lib/auth/require-viewer";
+import {
+  standardSectionNote,
+  workspaceChannels,
+  workspaceFilters,
+  workspaceProblem,
+} from "@/lib/data/workspace-metrics";
 import { appConfig } from "@/app.config";
 import type { Metadata } from "next";
 import { Suspense } from "react";
@@ -12,7 +19,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { parseChoice, withParams, type SearchParams } from "@/lib/filters";
 import { TIME_GRAINS } from "@/lib/time-grain";
 import { getBusiness, getPlatforms, getPerformanceChannels, type PerformanceFilters } from "./queries";
-import { BUSINESS_RELATION, PLATFORM_RELATION } from "./rows";
+import { BUSINESS_RELATION, BUSINESS_WORKSPACE, PLATFORM_RELATION, PLATFORM_STANDARD } from "./rows";
 import { performanceOptions } from "./filters";
 import { BusinessTable, PlatformFilter, PlatformTables, METRIC_GROUPS } from "./tables";
 import { adPlatformLabel } from "@/lib/ad-platforms";
@@ -21,6 +28,12 @@ export const metadata: Metadata = { title: "Performance tables" };
 export default async function PerformancePage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
   const { view, grain, platform, channel } = performanceOptions(params);
+  // Only the business view's source copy and agent filters need the workspace before the page frame renders.
+  const access = view === "business" ? await requireViewer() : undefined;
+  const definitions = access?.mode === "live" ? access.warehouse.workspace?.definitions : undefined;
+  const businessMetrics = Object.values(BUSINESS_WORKSPACE).map((item) => item.metric);
+  // A channel selection the contract cannot express keeps standard definitions.
+  const replacing = workspaceChannels(channel) !== null && businessMetrics.some((metric) => definitions?.[metric]);
   const group = parseChoice(
     params,
     "metric_group",
@@ -29,6 +42,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
   );
   return (
     <ReportPage
+      appliesDefinitions
       dataStatusAfterControls
       maxDays={appConfig.summaryMaxDays}
       title="Performance tables"
@@ -36,6 +50,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
       pathname="/performance"
       params={{ ...params, sales_channel: channel ?? "" }}
       agentFilters={{
+        ...(replacing ? workspaceFilters(definitions, businessMetrics) : {}),
         view,
         grain,
         platform: view === "platforms" ? platform : null,
@@ -45,8 +60,9 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
       sources={[
         {
           relation: view === "business" ? BUSINESS_RELATION : PLATFORM_RELATION,
-          scope:
-            view === "business"
+          scope: replacing
+            ? "Measures with a workspace definition use their published sources. Other measures are the selected store, dates and sales channels, aggregated into calendar periods."
+            : view === "business"
               ? "Selected store, dates and sales channels, aggregated into calendar periods. Orders are published order measures; revenue and orders count valid sales channels."
               : "Selected store, dates and sales channels, aggregated by advertising source_system and calendar period. Platform attribution is not deduplicated.",
         },
@@ -169,7 +185,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                   timestamp={timeZone}
                   load={() => getBusiness(selected)}
                   missing={missing}
-                  isEmpty={(rows) => !rows.some((row) => !row.is_total)}
+                  isEmpty={(rows) => !rows.some((row) => !row.is_total) && !workspaceProblem(rows[0]?.workspace)}
                   emptyMessage="No business rows match this store, sales channel, and date range."
                   emptyAction={
                     channel
@@ -213,13 +229,16 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                     }
                   >
                     {(records) => (
-                      <PlatformTables
-                        records={records}
-                        filters={selected}
-                        currency={currency}
-                        platform={platform}
-                        actions={download}
-                      />
+                      <>
+                        <PlatformStandardNote />
+                        <PlatformTables
+                          records={records}
+                          filters={selected}
+                          currency={currency}
+                          platform={platform}
+                          actions={download}
+                        />
+                      </>
                     )}
                   </DataRegion>
                 </Suspense>
@@ -230,4 +249,12 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
       }}
     </ReportPage>
   );
+}
+
+/** Platform rows keep standard definitions; name the workspace ones they leave out. Loads inside the region, never holding the page. */
+async function PlatformStandardNote() {
+  const access = await requireViewer();
+  const definitions = access.mode === "live" ? access.warehouse.workspace?.definitions : undefined;
+  const note = standardSectionNote(definitions, "Platform performance", PLATFORM_STANDARD);
+  return note ? <p className="text-sm text-muted-foreground">{note}</p> : null;
 }
