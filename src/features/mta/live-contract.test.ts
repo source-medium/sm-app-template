@@ -148,7 +148,8 @@ it("reads the chosen dimension's struct fields, never one named by the browser",
   // A campaign labels the channel split, and what names none keeps its credit under its own label.
   expect(campaign).toContain("linear_revenue_impact.marketing_channel AS linear_revenue");
   expect(campaign).toContain("COALESCE(touches.touch_value, 'No matched campaign') AS dimension_value");
-  expect(campaign).toContain("sm_is_purchase_attributable_by.campaigns AS attributable");
+  // The channel split decides which purchases count, so campaigns and channels cover the same ones.
+  expect(campaign).toContain("sm_is_purchase_attributable_by.marketing_channels AS attributable");
 });
 
 it("marks the ad list partial past MAX_ADS and keeps what matched no ad apart from it", async () => {

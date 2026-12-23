@@ -78,7 +78,7 @@ export default async function MultiTouchAttributionPage({ searchParams }: { sear
         {
           relation: JOURNEYS_SOURCE,
           scope:
-            "Tracked purchases and their touches by purchase date. Model sections keep journeys the selected dimension can attribute.",
+            "Tracked purchases and their touches by purchase date. Model sections keep journeys the models can credit. Campaign, ad group and ad cover the same ones as marketing channel.",
         },
       ]}
       title="Multi-touch attribution"
@@ -223,7 +223,7 @@ export default async function MultiTouchAttributionPage({ searchParams }: { sear
                           value={String(options.minValues)}
                           options={MIN_VALUE_CHOICES.map((value) => ({
                             value,
-                            label: value === "1" ? "Any (1 or more)" : `${value} or more`,
+                            label: value === "1" ? "Any" : `${value} or more`,
                           }))}
                         />
                       }

@@ -92,11 +92,7 @@ function namedBy(channels: readonly string[], seed: string) {
       ad: names.ad ? (pick(names.ad) ?? null) : null,
     };
   });
-  const level = (key: keyof typeof UNNAMED) => {
-    const values = named.map((touch) => touch[key]);
-    // No touch names one: the breakdown cannot credit this purchase.
-    return values.some((value) => value !== null) ? values : [];
-  };
+  const level = (key: keyof typeof UNNAMED) => named.map((touch) => touch[key]);
   return { campaign: level("campaign"), ad_group: level("ad_group"), ad: level("ad") };
 }
 
@@ -186,7 +182,7 @@ function modeled(filters: ModelFilters): Journey[] {
       (filters.renewals === "include" || !order.renewal) &&
       matches(filters, order) &&
       journey.touches[filters.dimension].length > 0 &&
-      distinctValues(journey.touches[filters.dimension]) >= filters.minValues
+      (filters.minValues <= 1 || distinctValues(journey.touches[filters.dimension]) >= filters.minValues)
     );
   });
 }

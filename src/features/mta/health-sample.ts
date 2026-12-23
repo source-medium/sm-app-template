@@ -147,7 +147,7 @@ function selectedMeasures(orders: readonly Order[]) {
   );
   const dimensions = Object.fromEntries(
     MTA_DIMENSIONS.flatMap(({ value }) => {
-      const mine = orders.filter((order) => (order.journey?.touches[value].length ?? 0) > 0);
+      const mine = orders.filter((order) => order.journey?.touches[value].some((touch) => touch !== null));
       return [
         [`${value}_orders`, BigInt(mine.length)],
         [`${value}_revenue`, revenueOf(mine)],

@@ -437,8 +437,9 @@ source and medium. Open a live order to read **Why attributed here?**.
 
 **Break down by** and the minimum below it (**Channels involved**, **Campaigns
 involved** and so on, named for the breakdown), on Credit by model, choose the
-creditable purchases: those the dimension can credit, with a single purchase
-event, that touched at least that many distinct values. **Credit by model**, its
+creditable purchases: those the models can credit, with a single purchase
+event, that touched at least that many distinct values. **Any** sets no
+minimum, so channel, campaign, ad group and ad all cover the same purchases. **Credit by model**, its
 depth table and **Days to conversion** all count that one population, so their
 purchases agree. A purchase that involved one value (one channel, say) usually
 gives it the same credit in every model. **Models can differ** counts the
@@ -451,8 +452,8 @@ purchase once, to visits, and channel, campaign, ad group and ad describe the
 visit that earned it. A campaign's credit is therefore part of its channel's.
 Campaign, ad group and ad name a visit only when it matches an ID the ad
 platforms report; the rest of the credit, such as organic search's, is under
-**No matched campaign**, **No matched ad group** or **No matched ad**, so every
-table adds up to the same revenue. Brand search gets credit only when no other
+**No matched campaign**, **No matched ad group** or **No matched ad**, so with
+no minimum those four tables add up to the same revenue. Brand search gets credit only when no other
 marketing can. Each model divides the same revenue, so do not add the columns. Purchases that only such a last touch reaches are left out here, so
 last-touch totals can be lower than **Ad creatives**, which keeps them. Linear
 credit and platform revenue are FLOAT64. Lists show up to 100 values; above

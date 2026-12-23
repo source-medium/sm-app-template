@@ -146,12 +146,12 @@ class MtaSql(SqlCase):
 
     def test_models_can_differ_on_one_ad_when_only_last_touch_credits_the_other(self):
         when = "2026-11-04 07:00:00"
-        def journey(key, touches, distinct, days, attributable=True):
+        def journey(key, touches, distinct, days, by_ad=True, by_channel=True):
             self.insert("obt_orders", [dict(sm_order_key=key, order_processed_at_local_datetime=when,
                 is_order_sm_valid=True, sm_channel="online_dtc", order_net_revenue=100)])
             row = dict(purchase_sm_order_key=key, purchase_local_datetime=when, purchase_order_revenue=100)
             self.insert("obt_purchase_journeys_with_mta_models", [
-                {**row, "sm_event_name": "purchase", "sm_is_purchase_attributable_by": {"ads": attributable},
+                {**row, "sm_event_name": "purchase", "sm_is_purchase_attributable_by": {"ads": by_ad, "marketing_channels": by_channel},
                  "unique_dimension_value_count": {"ads": distinct}, "days_to_conversion": {"marketing_channel": days}},
                 *[{**row, "sm_event_name": "visit", "dimension_value": {"ad": ad},
                    **{f"{model}_{measure}_impact": {"marketing_channel": value, "ad": value if ad else 0}
@@ -159,24 +159,26 @@ class MtaSql(SqlCase):
                       for measure, value in (("conversion", credit), ("revenue", 100 * credit))}}
                   for ad, first, linear, last in touches]])
         # One ad and nothing else; two ads; one ad, then an email visit's ad that only last touch credits, so the
-        # ad count stays 1; and a journey with only that email visit, which cannot be credited by ad.
+        # ad count stays 1; and a journey with only that email visit, which no channel can be credited for.
         journey("one", [("Tote", 1, 1, 1)], 1, 2)
         journey("two", [("Tote", 1, 0.5, 0), ("Bag", 0, 0.5, 1)], 2, 4)
         journey("emailed", [("Tote", 1, 1, 0), ("Emailed", 0, 0, 1)], 1, 6)
-        journey("only-email", [("Emailed", 0, 0, 1)], 0, None, attributable=False)
-        # An ad, then an organic visit that takes last touch: one ad, and credit the ad did not earn.
+        journey("only-email", [("Emailed", 0, 0, 1)], 0, None, by_ad=False, by_channel=False)
+        # An ad, then an organic visit that takes last touch: one ad, and credit the ad did not earn. Then only an
+        # organic visit: no ad at all, and still a purchase the ads view covers, as the channel view does.
         journey("organic", [("Tote", 1, 0.5, 0), (None, 0, 0.5, 1)], 1, 8)
+        journey("only-organic", [(None, 1, 1, 1)], 0, 10, by_ad=False)
         self.assertEqual([(r["distinct_values"], r["purchases"], r["can_differ"], r["revenue"]) for r in self.query("mta_depth_by_ad")],
-                         [(1, 3, 2, 300), (2, 1, 1, 100)])
+                         [(0, 1, 0, 100), (1, 3, 2, 300), (2, 1, 1, 100)])
         self.assertEqual([(r["distinct_values"], r["can_differ"]) for r in self.query("mta_depth_by_ad", min_values=2)], [(2, 1)])
-        # Each model divides the same four purchases, the organic visit's share on its own row. The
+        # Each model divides the same five purchases, the organic visits' share on its own row. The
         # one with only an email visit is in none of them.
         self.assertEqual([(r["dimension_value"], r["first_revenue"], r["linear_revenue"], r["last_revenue"], r["last_conversions"])
                           for r in self.query("mta_credit_by_ad")],
-                         [("Tote", 400, 300, 100, 1), ("Bag", 0, 50, 100, 1), ("No matched ad", 0, 50, 100, 1),
+                         [("Tote", 400, 300, 100, 1), ("No matched ad", 100, 150, 200, 2), ("Bag", 0, 50, 100, 1),
                           ("Emailed", 0, 0, 100, 1)])
-        days, = self.query("mta_days_by_ad")
-        self.assertEqual((days["first_value"], days["purchases"], days["total_days"], days["revenue"]), ("Tote", 4, 20, 400))
+        self.assertEqual([(r["first_value"], r["purchases"], r["total_days"], r["revenue"]) for r in self.query("mta_days_by_ad")],
+                         [("Tote", 4, 20, 400), ("No matched ad", 1, 10, 100)])
 
     def test_health_keeps_order_revenue_comparable_when_tracking_stops(self):
         for day, tracked in [("2026-11-04", True), ("2026-11-20", False)]:

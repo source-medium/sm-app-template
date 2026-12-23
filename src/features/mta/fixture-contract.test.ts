@@ -73,17 +73,24 @@ it.each([excluded, included, { ...excluded, purchase: "repeat" as const, none: "
     const examples = sampleExamples(scope, "not_tracked");
     expect(examples).toHaveLength(Math.min(Number(total.not_tracked), EXAMPLES));
     expect(examples.every((row) => row.source_system === null)).toBe(true);
-    for (const { value } of MTA_DIMENSIONS) {
+    for (const { value, credit: split } of MTA_DIMENSIONS) {
       const filters: ModelFilters = { ...scope, dimension: value, minValues: 1 };
-      const attributable = health.reduce((total, row) => total + row[`${value}_orders`], 0n);
+      const orders = (of: typeof value) => health.reduce((total, row) => total + row[`${of}_orders`], 0n);
       const depth = sampleDepth(filters);
       const credit = sampleCredit(filters);
       const days = sampleDays(filters);
       const modeled = depth.reduce((total, row) => total + row.purchases, 0n);
-      expect(modeled, value).toBe(attributable);
+      // Channel, campaign, ad group and ad cover every purchase their one split credits; Health counts those that
+      // name one of them.
+      expect(modeled, value).toBe(orders(split));
       expect(sumDecimals(depth.map((row) => row.revenue))).toBe(
-        sumDecimals(health.map((row) => row[`${value}_revenue`])),
+        sumDecimals(health.map((row) => row[`${split}_revenue`])),
       );
+      const naming = depth.filter((row) => row.distinct_values > 0n);
+      expect(
+        naming.reduce((total, row) => total + row.purchases, 0n),
+        value,
+      ).toBe(orders(value));
       // One first-touch and one last-touch credit per modeled purchase; linear splits one across its touches.
       expect(credit.reduce((total, row) => total + (row.first_conversions ?? 0n), 0n)).toBe(modeled);
       expect(credit.reduce((total, row) => total + (row.last_conversions ?? 0n), 0n)).toBe(modeled);

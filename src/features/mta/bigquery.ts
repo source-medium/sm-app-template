@@ -83,9 +83,9 @@ function selectedPurchases(warehouse: Warehouse) {
 }
 
 /**
- * The modeled journeys: one row per purchase with a single purchase row that the dimension can
- * attribute and that touched at least @min_values distinct values. At 1 every attributable journey
- * counts, including one whose distinct count is 0, as the health section counts it. First- and last-touch values
+ * The modeled journeys: one row per purchase with a single purchase row that the dimension's split can
+ * credit and that touched at least @min_values distinct values. At 1 every such journey counts, including
+ * one that names none, so channels, campaigns, ad groups and ads cover the same purchases. First- and last-touch values
  * come from the touches that carry the credit, so they agree with the credit sums. A campaign, ad group or ad
  * reads the channel split, and a credited touch that names none has no value, so every model still divides the
  * whole purchase.
@@ -105,7 +105,7 @@ SELECT purchase_sm_order_key AS order_key, sm_event_name = 'purchase' AS is_purc
  last_touch_revenue_impact.${credit} AS last_revenue,
  first_touch_conversion_impact.${credit} AS first_conversions, linear_conversion_impact.${credit} AS linear_conversions,
  last_touch_conversion_impact.${credit} AS last_conversions,
- sm_is_purchase_attributable_by.${plural} AS attributable, unique_dimension_value_count.${plural} AS distinct_values,
+ sm_is_purchase_attributable_by.${dimensionOf(credit).plural} AS attributable, unique_dimension_value_count.${plural} AS distinct_values,
  days_to_conversion.${credit} AS days, purchase_order_revenue
 FROM ${journeys} WHERE sm_store_id = @store_id AND ${selectedPurchases(warehouse)}
 ), journeys AS (
