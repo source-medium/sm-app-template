@@ -6,13 +6,16 @@ import { cn } from "@/lib/utils";
 import { XIcon } from "lucide-react";
 import { Dialog as SheetPrimitive } from "radix-ui";
 
-function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) {
-  // Radix adds a scroll-lock stylesheet when a dialog opens. In a personal
-  // preview it must carry the nonce the gateway gave this document.
+/** Propagate the gateway's CSP nonce to Radix scroll-lock stylesheets. */
+function useDocumentNonce() {
   React.useInsertionEffect(() => {
     const nonce = document.querySelector<HTMLScriptElement>("script[nonce]")?.nonce;
     if (nonce) setNonce(nonce);
   }, []);
+}
+
+function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) {
+  useDocumentNonce();
   return <SheetPrimitive.Root data-slot="sheet" {...props} />;
 }
 
@@ -102,4 +105,4 @@ function SheetDescription({ className, ...props }: React.ComponentProps<typeof S
   );
 }
 
-export { Sheet, SheetTrigger, SheetContent, SheetHeader, SheetTitle, SheetDescription };
+export { Sheet, SheetTrigger, SheetContent, SheetHeader, SheetTitle, SheetDescription, useDocumentNonce };

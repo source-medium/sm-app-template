@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { getNonce, setNonce } from "get-nonce";
 import { expect, it, vi } from "vitest";
 import { AgentPrompt } from "@/components/shell/agent-prompt";
+import { SidebarProvider } from "@/components/ui/sidebar";
 import { HOSTED_CODE_GUIDE } from "@/lib/agent-prompt";
 
 function open(props: Partial<Parameters<typeof AgentPrompt>[0]>) {
@@ -70,6 +72,30 @@ it("uses the document nonce for the dialog's scroll-lock stylesheet", async () =
       expect(sheet?.nonce).toBe(script.nonce);
     });
   } finally {
+    script.remove();
+  }
+});
+
+it("propagates the document nonce from SidebarProvider even without Sheet mounted", () => {
+  const script = document.createElement("script");
+  script.nonce = "sidebar-preview-nonce";
+  document.head.append(script);
+  setNonce("");
+  const matchMedia = vi.fn(() => ({
+    matches: false,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  vi.stubGlobal("matchMedia", matchMedia);
+  try {
+    render(
+      <SidebarProvider>
+        <div>Report</div>
+      </SidebarProvider>,
+    );
+    expect(getNonce()).toBe("sidebar-preview-nonce");
+  } finally {
+    vi.unstubAllGlobals();
     script.remove();
   }
 });
