@@ -66,11 +66,13 @@ class MtaSql(SqlCase):
                                            ({"direct": "exclude", "unset": "exclude"}, 7, 5)]:
             total = next(r for r in self.query("mta_health", **filters) if r["kind"] == "total")
             self.assertEqual((total["orders"], total["creditable"]), (orders, credited))
-            self.assertEqual(self.query("mta_depth", **filters)[0]["purchases"], credited)
+            self.assertEqual([r for r in self.query("mta_model", **filters) if r["kind"] == "depth"][0]["purchases"], credited)
             groups = {r["bucket"]: r["orders"] for r in self.query("mta_compare", **filters)}
             self.assertEqual(sum(groups.values()), orders)
             self.assertEqual(groups["uncredited"], orders - credited)
-        self.assertEqual(self.query("mta_depth", purchase="repeat", subscription="first")[0]["purchases"], 1)
+        self.assertEqual(
+            [r for r in self.query("mta_model", purchase="repeat", subscription="first") if r["kind"] == "depth"][0]["purchases"], 1
+        )
         self.assertEqual(self.query("mta_examples", reason="untagged")[0]["order_key"], "untagged")
         self.assertEqual(self.query("mta_examples", reason="not_tracked")[0]["order_key"], "no-journey")
         self.db.execute("""
@@ -191,16 +193,18 @@ class MtaSql(SqlCase):
         # organic visit: no ad at all, and still a purchase the ads view covers, as the channel view does.
         journey("organic", [("Tote", 1, 0.5, 0), (None, 0, 0.5, 1)], 1, 8)
         journey("only-organic", [(None, 1, 1, 1)], 0, 10, by_ad=False)
-        self.assertEqual([(r["distinct_values"], r["purchases"], r["can_differ"], r["revenue"]) for r in self.query("mta_depth_by_ad")],
+        by_ad = self.query("mta_model_by_ad")
+        self.assertEqual([r for r in by_ad if r["kind"] == "not_credited"], [])
+        self.assertEqual([(r["distinct_values"], r["purchases"], r["can_differ"], r["revenue"]) for r in by_ad if r["kind"] == "depth"],
                          [(0, 1, 0, 100), (1, 3, 2, 300), (2, 1, 1, 100)])
-        self.assertEqual([(r["distinct_values"], r["can_differ"]) for r in self.query("mta_depth_by_ad", min_values=2)], [(2, 1)])
+        self.assertEqual([(r["distinct_values"], r["can_differ"]) for r in self.query("mta_model_by_ad", min_values=2) if r["kind"] == "depth"], [(2, 1)])
         # Each model divides the same five purchases, the organic visits' share on its own row. The
         # one with only an email visit is in none of them.
-        self.assertEqual([(r["dimension_value"], r["first_revenue"], r["linear_revenue"], r["last_revenue"], r["last_conversions"])
-                          for r in self.query("mta_credit_by_ad")],
+        self.assertEqual([(r["label"], r["first_revenue"], r["linear_revenue"], r["last_revenue"], r["last_conversions"])
+                          for r in by_ad if r["kind"] == "credit"],
                          [("Tote", 400, 300, 100, 1), ("No matched ad", 100, 150, 200, 2), ("Bag", 0, 50, 100, 1),
                           ("Emailed", 0, 0, 100, 1)])
-        self.assertEqual([(r["first_value"], r["purchases"], r["total_days"], r["revenue"]) for r in self.query("mta_days_by_ad")],
+        self.assertEqual([(r["label"], r["purchases"], r["total_days"], r["revenue"]) for r in by_ad if r["kind"] == "days"],
                          [("Tote", 4, 20, 400), ("No matched ad", 1, 10, 100)])
 
     def test_health_keeps_order_revenue_comparable_when_tracking_stops(self):
@@ -250,7 +254,7 @@ class MtaSql(SqlCase):
         # Orders the report's own filters leave out are not in this note either.
         journey("renewal", ("email", True), sm_valid_order_index=2, is_recurring_subscription_order=True)
         journey("retail", ("email", True), sm_channel="retail")
-        rows = {r["reason"]: (r["purchases"], r["revenue"]) for r in self.query("mta_not_credited")}
+        rows = {r["label"]: (r["purchases"], r["revenue"]) for r in self.query("mta_model") if r["kind"] == "not_credited"}
         # An order with both reasons counts once, under email and SMS, as Attribution health counts it.
         self.assertEqual(rows, {"email_sms_only": (2, 20)})
 

@@ -249,7 +249,10 @@ function applyOverviewWorkspace(data: OverviewData, overlay: Overlay<OverviewFie
     workspace: { status, replaced, latest, standard },
     days: join(data.days, overlay.days),
     summaries: join(data.summaries, overlay.periods),
-    totals: merge(data.totals, overlayTotal(overlay, !!data.totals)),
+    totals:
+      data.totals || Object.keys(overlay.total).length
+        ? merge(data.totals, overlayTotal(overlay, !!data.totals))
+        : null,
     // The channel split reconciles standard net revenue; the workspace's has no channel breakdown.
     ...(replaced.includes("netRevenue") ? { contributions: null } : {}),
   };

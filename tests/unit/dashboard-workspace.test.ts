@@ -954,3 +954,50 @@ it("labels a standard ratio's trend point with its value when the workspace has 
     expect(gap).toMatchObject({ mer: null, mer__display: "No data" });
   }
 });
+
+it("emits no synthetic total row for empty Overview and Performance ranges with active workspace definitions", async () => {
+  const api = setup();
+  api.open(definitions);
+  api.emptySummary(filters.range.from);
+  api.emptyPeriod();
+
+  const overview = await getOverview(filters);
+  expect(overview.days).toEqual([]);
+  expect(overview.summaries).toEqual([]);
+  expect(overview.totals).toBeNull();
+  expect(overviewSummaryRows(overview, filters)).toEqual([]);
+
+  const base = "http://127.0.0.1:3000";
+  const overviewResponse = await overviewCsv(
+    new Request(`${base}/overview/export?store=acme-store&from=2026-09-01&to=2026-09-07&grain=week`),
+  );
+  expect(overviewResponse.status).toBe(200);
+  expect(parseCsv(await overviewResponse.text())).toEqual([]);
+
+  const businessResponse = await businessCsv(
+    new Request(`${base}/performance/export?store=acme-store&from=2026-09-01&to=2026-09-07&view=business&grain=week`),
+  );
+  expect(businessResponse.status).toBe(200);
+  expect(parseCsv(await businessResponse.text())).toEqual([]);
+
+  // A workspace failure on an otherwise empty range still surfaces as a 503 export error.
+  api.open(definitions);
+  api.emptySummary(filters.range.from);
+  api.refuse(REVENUE, { status: 500, code: "INTERNAL_ERROR" });
+  expect(
+    (
+      await overviewCsv(
+        new Request(`${base}/overview/export?store=acme-store&from=2026-09-01&to=2026-09-07&grain=week`),
+      )
+    ).status,
+  ).toBe(503);
+  expect(
+    (
+      await businessCsv(
+        new Request(
+          `${base}/performance/export?store=acme-store&from=2026-09-01&to=2026-09-07&view=business&grain=week`,
+        ),
+      )
+    ).status,
+  ).toBe(503);
+});

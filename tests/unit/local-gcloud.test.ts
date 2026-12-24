@@ -166,8 +166,16 @@ describe("gcloud token provider", () => {
 describe("local preview commands", () => {
   it.each([
     [["dev", "--hostname", "127.0.0.1", "--port", "3000"], null],
+    [["dev", "-H127.0.0.1"], null],
     [["dev"], "refused"],
+    [["dev", "-H"], "refused"],
+    [["dev", "-H=127.0.0.1"], "refused"],
+    [["dev", "-H0.0.0.0"], "refused"],
     [["dev", "--hostname", "0.0.0.0"], "refused"],
+    [["dev", "--hostname", "127.0.0.1", "-H", "0.0.0.0"], "refused"],
+    [["dev", "--hostname", "127.0.0.1", "--hostname=0.0.0.0"], "refused"],
+    [["dev", "--hostname", "127.0.0.1", "-H0.0.0.0"], "refused"],
+    [["dev", "--hostname", "127.0.0.1", "-H=0.0.0.0"], "refused"],
   ])("binds next %j to this computer only", (args, expected) => {
     const refusal = managedServerBindingRefusal("next", args, "local-gcloud");
     expect(refusal === null ? null : "refused").toBe(expected);

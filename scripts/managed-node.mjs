@@ -58,10 +58,19 @@ export function managedNodeEnvironment(env, hosting, command) {
  */
 export function managedServerBindingRefusal(command, args, hosting) {
   if (!LOOPBACK_ONLY.has(hosting) || command !== "next" || !SERVER_COMMANDS.has(args[0])) return null;
-  const inline = args.find((arg) => arg.startsWith("--hostname="));
-  const flag = args.findIndex((arg) => arg === "--hostname" || arg === "-H");
-  const host = inline ? inline.slice("--hostname=".length) : flag >= 0 ? args[flag + 1] : undefined;
-  if (host && LOOPBACK.includes(host)) return null;
+  const hosts = [];
+  for (let i = 1; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === "--") break;
+    if (arg === "--hostname" || arg === "-H") {
+      hosts.push(args[++i]);
+    } else if (arg.startsWith("--hostname=")) {
+      hosts.push(arg.slice("--hostname=".length));
+    } else if (arg.startsWith("-H")) {
+      hosts.push(arg.slice(2));
+    }
+  }
+  if (hosts.length > 0 && hosts.every((host) => host && LOOPBACK.includes(host))) return null;
   return hosting === LOCAL_GCLOUD
     ? "A local preview serves only this computer: start Next with --hostname 127.0.0.1 (`pnpm dev` does). It reads the warehouse as your own gcloud login, which must not be reachable from another machine."
     : "Managed development serves only this computer: start Next with --hostname 127.0.0.1 (`pnpm dev` does). The developer token must not be reachable from another machine.";
