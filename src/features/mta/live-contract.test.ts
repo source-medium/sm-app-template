@@ -29,8 +29,8 @@ async function load() {
       ]),
     "mta-compare": () => queries.getComparison(health),
     "health-spend": () => queries.getSpend(filters),
-    "mta-model": () => Promise.all([queries.getDepth(model), queries.getCredit(model), queries.getNotCredited(model)]),
-    "mta-days": () => queries.getDays(model),
+    "mta-model": () => queries.getModel({ ...model, dimension: "marketing_channel" }),
+    "mta-days": () => queries.getModel({ ...model, dimension: "marketing_channel" }),
     "mta-ads": () => queries.getAds(filters),
   } as const;
 }
@@ -70,9 +70,8 @@ it("reads each section's declared fields from the documented experimental datase
       expect(new Set(query.queryParameters.map((param) => param.name)), key).toEqual(
         new Set([...query.query.matchAll(/@(\w+)/g)].map((match) => match[1])),
       );
-      // The minimum narrows what the models credit, not what they leave out.
       const modeled = key === "mta-model" || key === "mta-days";
-      if (modeled && query.labels.sm_query !== "mta_not_credited") {
+      if (modeled) {
         expect(query.queryParameters).toContainEqual({
           name: "min_values",
           parameterType: { type: "INT64" },
@@ -128,24 +127,41 @@ it("names each source by the dataset its section reads, so the data dictionary f
   }
 });
 
+it("reads depth, credit, days and channel not-credited in one query per breakdown", async () => {
+  const fake = await goLive({
+    submit: (call) => (isExperimentalLookup(call) ? documentedIn(EXPERIMENTAL) : rowsResponse([], [])),
+  });
+  const { getModel } = await import("./queries");
+  const byChannel = await getModel({ ...health, dimension: "marketing_channel", minValues: 1 });
+  expect(byChannel.notCredited).toEqual([]);
+  const channelCalls = fake.submitted().filter((call) => call.labels.sm_query === "mta_model");
+  expect(channelCalls).toHaveLength(1);
+  expect(channelCalls[0]?.query).toContain("'not_credited' AS kind");
+  const byAd = await getModel({ ...health, dimension: "ad", minValues: 2 });
+  expect(byAd.notCredited).toBeNull();
+  const adCalls = fake.submitted().filter((call) => call.labels.sm_query === "mta_model");
+  expect(adCalls).toHaveLength(2);
+  expect(adCalls[1]?.query).not.toContain("'not_credited' AS kind");
+});
+
 it("reads the chosen dimension's struct fields, never one named by the browser", async () => {
   const fake = await goLive({
     submit: (call) => (isExperimentalLookup(call) ? documentedIn(EXPERIMENTAL) : rowsResponse([], [])),
   });
-  const { getCredit } = await import("./queries");
-  await getCredit({ ...health, dimension: "landing_page", minValues: 1 });
-  const query = fake.submitted().find((call) => call.labels.sm_query === "mta_credit")?.query ?? "";
+  const { getModel } = await import("./queries");
+  await getModel({ ...health, dimension: "landing_page", minValues: 1 });
+  const query = fake.submitted().find((call) => call.labels.sm_query === "mta_model")?.query ?? "";
   expect(query).toContain("dimension_value.landing_page AS touch_value");
   expect(query).toContain("sm_is_purchase_attributable_by.landing_pages AS attributable");
   // At a minimum of 1, an attributable journey whose distinct count is 0 still counts, as in health.
   expect(query).toContain("(distinct_values >= @min_values OR @min_values <= 1)");
   expect(query).toContain("unique_dimension_value_count.landing_pages AS distinct_values");
   expect(query).not.toContain("marketing_channel");
-  await getCredit({ ...health, dimension: "campaign", minValues: 1 });
+  await getModel({ ...health, dimension: "campaign", minValues: 1 });
   const campaign =
     fake
       .submitted()
-      .filter((call) => call.labels.sm_query === "mta_credit")
+      .filter((call) => call.labels.sm_query === "mta_model")
       .at(-1)?.query ?? "";
   // A campaign labels the channel split, and what names none keeps its credit under its own label.
   expect(campaign).toContain("linear_revenue_impact.marketing_channel AS linear_revenue");
@@ -172,24 +188,65 @@ it("marks the ad list partial past MAX_ADS and keeps what matched no ad apart fr
   expect(ads.truncated).toBe(true);
 });
 
-it("returns every depth bucket, from 0 to the cap", async () => {
+it("returns every depth bucket, from 0 to the cap, alongside credit, days and not-credited rows", async () => {
   const fields = [
+    { name: "kind", type: "STRING" },
+    { name: "label", type: "STRING" },
     { name: "distinct_values", type: "INTEGER" },
     { name: "purchases", type: "INTEGER" },
     { name: "can_differ", type: "INTEGER" },
+    { name: "total_days", type: "INTEGER" },
     { name: "revenue", type: "NUMERIC" },
+    { name: "first_revenue", type: "NUMERIC" },
+    { name: "linear_revenue", type: "FLOAT" },
+    { name: "last_revenue", type: "NUMERIC" },
+    { name: "first_conversions", type: "INTEGER" },
+    { name: "linear_conversions", type: "FLOAT" },
+    { name: "last_conversions", type: "INTEGER" },
+    { name: "value_count", type: "INTEGER" },
   ];
-  const rows = Array.from({ length: DEPTH_BUCKETS }, (_, index) => ({
-    distinct_values: String(index),
-    purchases: "1",
-    can_differ: "0",
-    revenue: "1",
-  }));
+  const rows: Record<string, string | null>[] = [
+    ...Array.from({ length: DEPTH_BUCKETS }, (_, index) => ({
+      kind: "depth",
+      distinct_values: String(index),
+      purchases: "1",
+      can_differ: "0",
+      revenue: "1",
+    })),
+    {
+      kind: "credit",
+      label: "meta",
+      first_revenue: "10",
+      linear_revenue: "10",
+      last_revenue: "10",
+      first_conversions: "1",
+      linear_conversions: "1",
+      last_conversions: "1",
+      value_count: "1",
+    },
+    { kind: "days", label: "meta", purchases: "1", total_days: "3", revenue: "10", value_count: "1" },
+    { kind: "not_credited", label: "email_sms_only", purchases: "2", revenue: "20" },
+  ];
   await goLive({
     submit: (call) => (isExperimentalLookup(call) ? documentedIn(EXPERIMENTAL) : rowsResponse(fields, rows)),
   });
-  const { getDepth } = await import("./queries");
-  await expect(getDepth({ ...model, minValues: 1 })).resolves.toHaveLength(DEPTH_BUCKETS);
+  const { getModel } = await import("./queries");
+  const result = await getModel({ ...health, dimension: "marketing_channel", minValues: 1 });
+  expect(result.depth).toHaveLength(DEPTH_BUCKETS);
+  expect(result.credit).toEqual([
+    {
+      dimension_value: "meta",
+      first_revenue: "10",
+      linear_revenue: 10,
+      last_revenue: "10",
+      first_conversions: 1n,
+      linear_conversions: 1,
+      last_conversions: 1n,
+      value_count: 1n,
+    },
+  ]);
+  expect(result.days).toEqual([{ first_value: "meta", purchases: 1n, total_days: 3n, revenue: "10", value_count: 1n }]);
+  expect(result.notCredited).toEqual([{ reason: "email_sms_only", purchases: 2n, revenue: "20" }]);
 });
 
 it("reports a model the data dictionary does not document in one dataset as not published", async () => {

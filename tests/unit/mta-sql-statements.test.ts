@@ -4,13 +4,10 @@ import { documentedIn, goLive, isExperimentalLookup, rowsResponse } from "../hel
 import {
   getAds,
   getComparison,
-  getCredit,
-  getDays,
-  getDepth,
   getExamples,
   getHealth,
   getHealthTags,
-  getNotCredited,
+  getModel,
   getSpend,
 } from "@/features/mta/queries";
 
@@ -22,11 +19,8 @@ it("emits the statements for the offline warehouse check", async () => {
   const orders = { storeId: "a", range: { from: "2026-11-01", to: "2026-11-30" }, renewals: "exclude" as const };
   const byAd = { ...orders, dimension: "ad" as const, minValues: 1 };
   const loads = {
-    mta_depth: () => getDepth({ ...orders, dimension: "marketing_channel", minValues: 1 }),
-    mta_depth_by_ad: () => getDepth(byAd),
-    mta_not_credited: () => getNotCredited({ ...orders, dimension: "marketing_channel", minValues: 1 }),
-    mta_credit_by_ad: () => getCredit(byAd),
-    mta_days_by_ad: () => getDays(byAd),
+    mta_model: () => getModel({ ...orders, dimension: "marketing_channel", minValues: 1 }),
+    mta_model_by_ad: () => getModel(byAd),
     mta_compare: () => getComparison(orders),
     mta_health: () => getHealth(orders, [null, null]),
     mta_health_tags: () => getHealthTags(orders),

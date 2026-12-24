@@ -23,6 +23,9 @@ import {
   MAX_NAMED_VALUES,
   MTA_DIMENSIONS,
   splitAds,
+  type Credit,
+  type Days,
+  type Depth,
   type MtaDimension,
 } from "./rows";
 import {
@@ -36,10 +39,13 @@ import {
   SpendRow,
   TagRow,
   type Health,
+  type NotCredited,
   type UncreditedReason,
 } from "./health-rows";
+import { z } from "zod";
+import { bq } from "@/lib/data/decode";
 import { CompareRow, EvidenceRow, EXAMPLES, GROUP_KEYS } from "./evidence";
-import { examplesSql, healthSql, notCreditedSql, spendSql, tagsSql } from "./health-sql";
+import { examplesSql, healthSql, spendSql, tagsSql } from "./health-sql";
 
 type Warehouse = Parameters<typeof experimentalDataset>[0];
 
@@ -90,7 +96,7 @@ function selectedPurchases(warehouse: Warehouse) {
  * reads the channel split, and a credited touch that names none has no value, so every model still divides the
  * whole purchase.
  */
-function modeledJourneys(warehouse: Warehouse, dataset: string, value: MtaDimension) {
+function modeledJourneys(warehouse: Warehouse, dataset: string, value: MtaDimension, includeNotCredited: boolean) {
   const { field, plural, credit } = dimensionOf(value);
   const journeys = warehouse.table(JOURNEYS_RELATION, dataset);
   const touchValue =
@@ -99,73 +105,150 @@ function modeledJourneys(warehouse: Warehouse, dataset: string, value: MtaDimens
       : `IF(first_touch_conversion_impact.${field} > 0 OR linear_conversion_impact.${field} > 0
   OR last_touch_conversion_impact.${field} > 0, dimension_value.${field}, NULL)`;
   return `touches AS (
-SELECT purchase_sm_order_key AS order_key, sm_event_name = 'purchase' AS is_purchase,
+SELECT purchase_sm_order_key AS order_key, IFNULL(sm_event_name = 'purchase', FALSE) AS is_purchase,
  ${touchValue} AS touch_value,
  first_touch_revenue_impact.${credit} AS first_revenue, linear_revenue_impact.${credit} AS linear_revenue,
  last_touch_revenue_impact.${credit} AS last_revenue,
  first_touch_conversion_impact.${credit} AS first_conversions, linear_conversion_impact.${credit} AS linear_conversions,
  last_touch_conversion_impact.${credit} AS last_conversions,
  sm_is_purchase_attributable_by.${dimensionOf(credit).plural} AS attributable, unique_dimension_value_count.${plural} AS distinct_values,
- days_to_conversion.${credit} AS days, purchase_order_revenue
+ days_to_conversion.${credit} AS days, purchase_order_revenue${includeNotCredited ? ",\n IFNULL(is_valid_touch.marketing_channel_all, FALSE) AS channel_touch" : ""}
 FROM ${journeys} WHERE sm_store_id = @store_id AND ${selectedPurchases(warehouse)}
 ), journeys AS (
 SELECT order_key, COUNTIF(is_purchase) AS purchase_rows,
- LOGICAL_OR(is_purchase AND attributable) AS attributable,
+ IFNULL(LOGICAL_OR(is_purchase AND attributable), FALSE) AS attributable,
  MAX(IF(is_purchase, distinct_values, NULL)) AS distinct_values,
  MAX(IF(is_purchase, days, NULL)) AS days,
  MAX(IF(is_purchase, purchase_order_revenue, NULL)) AS revenue,
  MAX(IF(NOT is_purchase AND first_conversions = 1, touch_value, NULL)) AS first_value,
  COUNT(DISTINCT IF(NOT is_purchase AND (first_conversions > 0 OR linear_conversions > 0 OR last_conversions > 0),
-  COALESCE(touch_value, ''), NULL)) AS credited_values
-FROM touches GROUP BY order_key
+  COALESCE(touch_value, ''), NULL)) AS credited_values${includeNotCredited ? ",\n COUNTIF(NOT is_purchase) > 0 AS visited,\n IFNULL(LOGICAL_OR(NOT is_purchase AND channel_touch), FALSE) AS has_channel_touch" : ""}
+FROM touches WHERE order_key IS NOT NULL GROUP BY order_key
 ), modeled AS (
 SELECT * FROM journeys WHERE purchase_rows = 1 AND attributable AND (distinct_values >= @min_values OR @min_values <= 1)
 )`;
 }
 
-/** Modeled journeys by distinct values touched, capped at DEPTH_CAP. Their sum is every modeled journey. */
-function depthSql(warehouse: Warehouse, dataset: string, value: MtaDimension) {
-  return `WITH ${modeledJourneys(warehouse, dataset, value)}
-SELECT LEAST(distinct_values, ${DEPTH_CAP}) AS distinct_values, COUNT(*) AS purchases,
- COUNTIF(credited_values > 1) AS can_differ, SUM(revenue) AS revenue
-FROM modeled GROUP BY 1 ORDER BY 1`;
+/**
+ * Past MAX_NAMED_VALUES + 1 values, keep the top MAX_NAMED_VALUES ranked by `orderBy` and roll the rest into
+ * one row with a null label, keeping `sort_key` for deterministic ordering across UNION ALL.
+ */
+function topValuesRollup(source: string, label: string, orderBy: string, aggregates: string) {
+  return `SELECT IF(value_total > ${MAX_NAMED_VALUES + 1} AND value_rank > ${MAX_NAMED_VALUES}, NULL, ${label}) AS label,
+ MIN(value_rank) AS sort_key, COUNT(*) AS value_count, ${aggregates}
+FROM (
+ SELECT *, ROW_NUMBER() OVER (ORDER BY ${orderBy}, ${label}) AS value_rank, COUNT(*) OVER () AS value_total
+ FROM ${source}
+)
+GROUP BY 1`;
 }
 
 /**
- * Credit by dimension value within modeled journeys, ranked by linear revenue. Past
- * MAX_NAMED_VALUES + 1 values, the rest are summed into one row with a null value.
+ * Depth, credit, days and (for marketing_channel) tracked purchases left out of the channel models, all in
+ * one scan of journeys and orders.
  */
-function creditSql(warehouse: Warehouse, dataset: string, value: MtaDimension) {
-  return `WITH ${modeledJourneys(warehouse, dataset, value)}, credited AS (
-SELECT COALESCE(touches.touch_value, '${dimensionOf(value).unmatched}') AS dimension_value,
+function modelSql(warehouse: Warehouse, dataset: string, value: MtaDimension) {
+  const { unmatched } = dimensionOf(value);
+  const includeNotCredited = value === "marketing_channel";
+  const notCreditedBranch = includeNotCredited
+    ? `
+UNION ALL
+SELECT 'not_credited' AS kind, 0 AS sort_key, '${NOT_CREDITED[0].value}' AS label,
+ CAST(NULL AS INT64) AS distinct_values, COUNT(*) AS purchases, CAST(NULL AS INT64) AS can_differ,
+ CAST(NULL AS INT64) AS total_days, SUM(revenue) AS revenue,
+ CAST(NULL AS NUMERIC) AS first_revenue, CAST(NULL AS FLOAT64) AS linear_revenue, CAST(NULL AS NUMERIC) AS last_revenue,
+ CAST(NULL AS INT64) AS first_conversions, CAST(NULL AS FLOAT64) AS linear_conversions, CAST(NULL AS INT64) AS last_conversions,
+ CAST(NULL AS INT64) AS value_count
+FROM journeys
+WHERE purchase_rows > 0 AND NOT attributable AND visited AND has_channel_touch
+HAVING COUNT(*) > 0`
+    : "";
+  return `WITH ${modeledJourneys(warehouse, dataset, value, includeNotCredited)}, credited AS (
+SELECT COALESCE(touches.touch_value, '${unmatched}') AS dimension_value,
  SUM(touches.first_revenue) AS first_revenue, SUM(touches.linear_revenue) AS linear_revenue,
  SUM(touches.last_revenue) AS last_revenue, SUM(touches.first_conversions) AS first_conversions,
  SUM(touches.linear_conversions) AS linear_conversions, SUM(touches.last_conversions) AS last_conversions
 FROM touches JOIN modeled USING (order_key) WHERE NOT touches.is_purchase
 GROUP BY dimension_value
 HAVING first_conversions > 0 OR linear_conversions > 0 OR last_conversions > 0
-), ranked AS (
-SELECT *, ROW_NUMBER() OVER (ORDER BY linear_revenue DESC, dimension_value) AS value_rank, COUNT(*) OVER () AS value_total
-FROM credited
+), credit_rolled AS (
+${topValuesRollup(
+  "credited",
+  "dimension_value",
+  "linear_revenue DESC",
+  `SUM(first_revenue) AS first_revenue, SUM(linear_revenue) AS linear_revenue, SUM(last_revenue) AS last_revenue,
+ SUM(first_conversions) AS first_conversions, SUM(linear_conversions) AS linear_conversions, SUM(last_conversions) AS last_conversions`,
+)}
+), grouped_days AS (
+SELECT COALESCE(first_value, '${unmatched}') AS first_value, COUNT(*) AS purchases, SUM(days) AS total_days, SUM(revenue) AS revenue
+FROM modeled GROUP BY 1
+), days_rolled AS (
+${topValuesRollup(
+  "grouped_days",
+  "first_value",
+  "purchases DESC",
+  "SUM(purchases) AS purchases, SUM(total_days) AS total_days, SUM(revenue) AS revenue",
+)}
 )
-SELECT IF(value_total > ${MAX_NAMED_VALUES + 1} AND value_rank > ${MAX_NAMED_VALUES}, NULL, dimension_value) AS dimension_value,
- SUM(first_revenue) AS first_revenue, SUM(linear_revenue) AS linear_revenue, SUM(last_revenue) AS last_revenue,
- SUM(first_conversions) AS first_conversions, SUM(linear_conversions) AS linear_conversions,
- SUM(last_conversions) AS last_conversions, COUNT(*) AS value_count
-FROM ranked GROUP BY 1 ORDER BY MIN(value_rank)`;
+SELECT 'depth' AS kind, LEAST(distinct_values, ${DEPTH_CAP}) AS sort_key, CAST(NULL AS STRING) AS label,
+ LEAST(distinct_values, ${DEPTH_CAP}) AS distinct_values, COUNT(*) AS purchases,
+ COUNTIF(credited_values > 1) AS can_differ, CAST(NULL AS INT64) AS total_days, SUM(revenue) AS revenue,
+ CAST(NULL AS NUMERIC) AS first_revenue, CAST(NULL AS FLOAT64) AS linear_revenue, CAST(NULL AS NUMERIC) AS last_revenue,
+ CAST(NULL AS INT64) AS first_conversions, CAST(NULL AS FLOAT64) AS linear_conversions, CAST(NULL AS INT64) AS last_conversions,
+ CAST(NULL AS INT64) AS value_count
+FROM modeled GROUP BY 2, 4
+UNION ALL
+SELECT 'credit' AS kind, sort_key, label,
+ CAST(NULL AS INT64) AS distinct_values, CAST(NULL AS INT64) AS purchases, CAST(NULL AS INT64) AS can_differ,
+ CAST(NULL AS INT64) AS total_days, CAST(NULL AS NUMERIC) AS revenue,
+ first_revenue, linear_revenue, last_revenue, first_conversions, linear_conversions, last_conversions, value_count
+FROM credit_rolled
+UNION ALL
+SELECT 'days' AS kind, sort_key, label,
+ CAST(NULL AS INT64) AS distinct_values, purchases, CAST(NULL AS INT64) AS can_differ,
+ total_days, revenue,
+ CAST(NULL AS NUMERIC) AS first_revenue, CAST(NULL AS FLOAT64) AS linear_revenue, CAST(NULL AS NUMERIC) AS last_revenue,
+ CAST(NULL AS INT64) AS first_conversions, CAST(NULL AS FLOAT64) AS linear_conversions, CAST(NULL AS INT64) AS last_conversions,
+ value_count
+FROM days_rolled${notCreditedBranch}
+ORDER BY kind, sort_key, label`;
 }
 
-/** Modeled journeys by first-touch value, with summed days so a rollup keeps an exact average. */
-function daysSql(warehouse: Warehouse, dataset: string, value: MtaDimension) {
-  return `WITH ${modeledJourneys(warehouse, dataset, value)}, grouped AS (
-SELECT COALESCE(first_value, '${dimensionOf(value).unmatched}') AS first_value, COUNT(*) AS purchases, SUM(days) AS total_days, SUM(revenue) AS revenue
-FROM modeled GROUP BY 1
-), ranked AS (
-SELECT *, ROW_NUMBER() OVER (ORDER BY purchases DESC, first_value) AS value_rank, COUNT(*) OVER () AS value_total FROM grouped
-)
-SELECT IF(value_total > ${MAX_NAMED_VALUES + 1} AND value_rank > ${MAX_NAMED_VALUES}, NULL, first_value) AS first_value,
- SUM(purchases) AS purchases, SUM(total_days) AS total_days, SUM(revenue) AS revenue, COUNT(*) AS value_count
-FROM ranked GROUP BY 1 ORDER BY MIN(value_rank)`;
+const ModelRow = z.discriminatedUnion("kind", [
+  DepthRow.extend({ kind: z.literal("depth") }),
+  CreditRow.omit({ dimension_value: true }).extend({ kind: z.literal("credit"), label: bq.string().nullable() }),
+  DaysRow.omit({ first_value: true }).extend({ kind: z.literal("days"), label: bq.string().nullable() }),
+  NotCreditedRow.omit({ reason: true }).extend({ kind: z.literal("not_credited"), label: NotCreditedRow.shape.reason }),
+]);
+
+export type ModelData = {
+  depth: Depth[];
+  credit: Credit[];
+  days: Days[];
+  notCredited: NotCredited[] | null;
+};
+
+function splitModel(rows: readonly z.output<typeof ModelRow>[], includeNotCredited: boolean): ModelData {
+  const depth: Depth[] = [];
+  const credit: Credit[] = [];
+  const days: Days[] = [];
+  const notCredited: NotCredited[] = [];
+  for (const row of rows) {
+    if (row.kind === "depth") {
+      const { kind: _kind, ...rest } = row;
+      depth.push(rest);
+    } else if (row.kind === "credit") {
+      const { kind: _kind, label, ...rest } = row;
+      credit.push({ dimension_value: label, ...rest });
+    } else if (row.kind === "days") {
+      const { kind: _kind, label, ...rest } = row;
+      days.push({ first_value: label, ...rest });
+    } else {
+      const { kind: _kind, label, ...rest } = row;
+      notCredited.push({ reason: label, ...rest });
+    }
+  }
+  return { depth, credit, days, notCredited: includeNotCredited ? notCredited : null };
 }
 
 /**
@@ -265,57 +348,19 @@ export async function querySpend(filters: ReportFilters) {
   return decodeRows(SpendRow, result.rows, AD_ATTRIBUTION_RELATION);
 }
 
-export async function queryDepth(filters: ModelFilters) {
+/** Depth, credit, days and (for channels) not-credited purchases in a single warehouse query. */
+export async function queryModel(filters: ModelFilters): Promise<ModelData> {
   const { warehouse } = await requireViewer({ live: true, storeId: filters.storeId });
   const dataset = await documentedDataset(warehouse, filters.storeId, JOURNEYS_RELATION);
+  const includeNotCredited = filters.dimension === "marketing_channel";
   const result = await warehouse.query({
-    name: "mta_depth",
+    name: "mta_model",
     cache: CACHE_POLICY.aggregate,
-    maxRows: DEPTH_BUCKETS,
-    sql: depthSql(warehouse, dataset, filters.dimension),
+    maxRows: DEPTH_BUCKETS + 2 * (MAX_NAMED_VALUES + 1) + (includeNotCredited ? NOT_CREDITED.length : 0),
+    sql: modelSql(warehouse, dataset, filters.dimension),
     params: modelParams(filters),
   });
-  return decodeRows(DepthRow, result.rows, JOURNEYS_RELATION);
-}
-
-/** The selected purchases whose only visits the channel models leave out. */
-export async function queryNotCredited(filters: ModelFilters) {
-  const { warehouse } = await requireViewer({ live: true, storeId: filters.storeId });
-  const dataset = await documentedDataset(warehouse, filters.storeId, JOURNEYS_RELATION);
-  const result = await warehouse.query({
-    name: "mta_not_credited",
-    cache: CACHE_POLICY.aggregate,
-    maxRows: NOT_CREDITED.length,
-    sql: notCreditedSql(warehouse.table(JOURNEYS_RELATION, dataset), selectedPurchases(warehouse)),
-    params: [...rangeParams(filters), ...segmentParams(filters)],
-  });
-  return decodeRows(NotCreditedRow, result.rows, JOURNEYS_RELATION);
-}
-
-export async function queryCredit(filters: ModelFilters) {
-  const { warehouse } = await requireViewer({ live: true, storeId: filters.storeId });
-  const dataset = await documentedDataset(warehouse, filters.storeId, JOURNEYS_RELATION);
-  const result = await warehouse.query({
-    name: "mta_credit",
-    cache: CACHE_POLICY.aggregate,
-    maxRows: MAX_NAMED_VALUES + 1,
-    sql: creditSql(warehouse, dataset, filters.dimension),
-    params: modelParams(filters),
-  });
-  return decodeRows(CreditRow, result.rows, JOURNEYS_RELATION);
-}
-
-export async function queryDays(filters: ModelFilters) {
-  const { warehouse } = await requireViewer({ live: true, storeId: filters.storeId });
-  const dataset = await documentedDataset(warehouse, filters.storeId, JOURNEYS_RELATION);
-  const result = await warehouse.query({
-    name: "mta_days",
-    cache: CACHE_POLICY.aggregate,
-    maxRows: MAX_NAMED_VALUES + 1,
-    sql: daysSql(warehouse, dataset, filters.dimension),
-    params: modelParams(filters),
-  });
-  return decodeRows(DaysRow, result.rows, JOURNEYS_RELATION);
+  return splitModel(decodeRows(ModelRow, result.rows, JOURNEYS_RELATION), includeNotCredited);
 }
 
 /** The ads with the most spend, and what matched no ad. */

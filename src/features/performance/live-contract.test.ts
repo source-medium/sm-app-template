@@ -171,28 +171,27 @@ it.each([
   { view: "platforms", ratios: { cpc: "2", cpm: "20", platform_cvr_fraction: "0.4", platform_cpo: "4" } },
 ])("exports the $view ratios the page shows beside their measures", async ({ view, ratios }) => {
   await goLive({
-    submit: withStores(
-      () =>
-        rowsResponse(view === "business" ? businessFields : platformFields, [
-          {
-            period_date: null,
-            is_total: "true",
-            combined: "true",
-            revenue: "120",
-            spend: "24",
-            orders: "2.4",
-            delivered_spend: "20",
-            impressions: "1000",
-            clicks: "10",
-            conversions: "6",
-            delivered_conversions: "4",
-          },
-        ]),
-      ["store-1"],
-    ),
+    submit: withStores(() => {
+      const metrics = {
+        combined: "true",
+        revenue: "120",
+        spend: "24",
+        orders: "2.4",
+        delivered_spend: "20",
+        impressions: "1000",
+        clicks: "10",
+        conversions: "6",
+        delivered_conversions: "4",
+      };
+      return rowsResponse(view === "business" ? businessFields : platformFields, [
+        { ...metrics, period_date: "2026-09-01", is_total: "false" },
+        { ...metrics, period_date: null, is_total: "true" },
+      ]);
+    }, ["store-1"]),
   });
   const { GET } = await import("./download");
   const query = `store=store-1&from=2026-09-01&to=2026-09-02&view=${view}&grain=day`;
-  const [row] = parseCsv(await (await GET(new Request(`https://example.test/performance/export?${query}`))).text());
+  const exported = parseCsv(await (await GET(new Request(`https://example.test/performance/export?${query}`))).text());
+  const row = exported.find((entry) => entry.row_type === "total");
   expect(row).toMatchObject({ row_type: "total", spend: "24", ...ratios });
 });

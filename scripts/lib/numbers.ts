@@ -1,6 +1,5 @@
 /** What the app's exports show, stated as SourceMedium's release check reads it. It judges nothing. */
 import { hasReportPage } from "./report-page";
-import { overviewBindings } from "../../src/features/overview/metrics";
 import { AD_PLATFORM_ALIASES } from "../../src/lib/ad-platforms";
 import type { MetricBinding } from "../../src/lib/metric-binding";
 import { datesInRange } from "../../src/lib/filters";
@@ -55,8 +54,29 @@ function bound(bindings: readonly MetricBinding[], id: string): string {
   return name;
 }
 
-// A copy can remove the Geography route and its feature together. A present
+// A copy can remove the Overview or Geography route and its feature together. A present
 // route must still load its own bindings, even when missing from the menu.
+async function overviewReports(): Promise<Report[]> {
+  if (!hasReportPage("/overview")) return [];
+  const metrics = "../../src/features/overview/metrics.ts";
+  const { overviewBindings } = await import(metrics);
+  return [
+    {
+      page: "/overview",
+      name: "overview",
+      path: "/overview/export",
+      query: { grain: "day" },
+      daily: true,
+      claims: {
+        net_revenue: bound(overviewBindings, "revenue"),
+        summary_orders: bound(overviewBindings, "orders"),
+        ad_spend: bound(overviewBindings, "spend"),
+        website_sessions: bound(overviewBindings, "sessions"),
+      },
+    },
+  ];
+}
+
 async function geographyReports(): Promise<Report[]> {
   if (!hasReportPage("/geography")) return [];
   const metrics = "../../src/features/geography/metrics.ts";
@@ -93,19 +113,7 @@ const platformKeys = [...new Set(AD_PLATFORM_ALIASES.values())].map((key) => [
   ...[...AD_PLATFORM_ALIASES].filter(([, first]) => first === key).map(([alias]) => alias),
 ]);
 export const REPORTS: readonly Report[] = [
-  {
-    page: "/overview",
-    name: "overview",
-    path: "/overview/export",
-    query: { grain: "day" },
-    daily: true,
-    claims: {
-      net_revenue: bound(overviewBindings, "revenue"),
-      summary_orders: bound(overviewBindings, "orders"),
-      ad_spend: bound(overviewBindings, "spend"),
-      website_sessions: bound(overviewBindings, "sessions"),
-    },
-  },
+  ...(await overviewReports()),
   {
     page: "/performance",
     name: "performance.business",
