@@ -6,7 +6,7 @@ import { EXAMPLES } from "./evidence";
 import { orderDetails, segmentSql, RENEWAL } from "./order-scope";
 import { AD_PLATFORM_SQL, NO_CHANNEL_SQL } from "@/lib/data/channel-sql";
 import { periodSql } from "@/lib/data/period-sql";
-import { MAX_TAGS_PER_REASON, NOT_CREDITED, UNCREDITED_REASONS } from "./health-rows";
+import { MAX_TAGS_PER_REASON, UNCREDITED_REASONS } from "./health-rows";
 import { MTA_DIMENSIONS } from "./rows";
 
 const orderPeriods = periodSql("order_date");
@@ -107,14 +107,6 @@ SELECT *, @include_renewals OR NOT renewal AS in_scope FROM scoped
 export function healthOrdersSql(journeys: string, orders: string) {
   const rows = orderPeriods.dateTimeRows("purchase_local_datetime");
   return `${touchesSql(journeys, rows)}, ${purchasesSql()}, ${ordersSql(orders)}`;
-}
-
-/** The NOT_CREDITED purchases among `rows`, given the reason Attribution health would give each. */
-export function notCreditedSql(journeys: string, rows: string) {
-  return `WITH ${touchesSql(journeys, rows)}, ${purchasesSql()}
-SELECT reason, COUNT(*) AS purchases, SUM(purchase_revenue) AS revenue FROM purchases
-WHERE reason IN (${NOT_CREDITED.map(({ value }) => `'${value}'`).join(", ")})
-GROUP BY reason`;
 }
 
 /**

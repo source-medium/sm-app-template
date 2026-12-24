@@ -7,13 +7,11 @@ import {
   queryExamples,
   queryComparison,
   queryAds,
-  queryCredit,
-  queryDays,
-  queryDepth,
   queryHealth,
   queryHealthTags,
-  queryNotCredited,
+  queryModel,
   querySpend,
+  type ModelData,
 } from "./bigquery";
 import { MIN_VALUE_CHOICES, MTA_DIMENSIONS, type MtaDimension } from "./rows";
 import { sampleAds, sampleCredit, sampleDays, sampleDepth } from "./sample";
@@ -63,24 +61,17 @@ export async function getSpend(filters: ReportFilters) {
   return access.mode === "live" ? querySpend(filters) : sampleSpend(filters);
 }
 
-export async function getDepth(filters: ModelFilters) {
-  const access = await requireViewer({ storeId: filters.storeId });
-  return access.mode === "live" ? queryDepth(filters) : sampleDepth(filters);
-}
+export type { ModelData };
 
-export async function getNotCredited(filters: ModelFilters) {
+export async function getModel(filters: ModelFilters): Promise<ModelData> {
   const access = await requireViewer({ storeId: filters.storeId });
-  return access.mode === "live" ? queryNotCredited(filters) : sampleNotCredited(filters);
-}
-
-export async function getCredit(filters: ModelFilters) {
-  const access = await requireViewer({ storeId: filters.storeId });
-  return access.mode === "live" ? queryCredit(filters) : sampleCredit(filters);
-}
-
-export async function getDays(filters: ModelFilters) {
-  const access = await requireViewer({ storeId: filters.storeId });
-  return access.mode === "live" ? queryDays(filters) : sampleDays(filters);
+  if (access.mode === "live") return queryModel(filters);
+  return {
+    depth: sampleDepth(filters),
+    credit: sampleCredit(filters),
+    days: sampleDays(filters),
+    notCredited: filters.dimension === "marketing_channel" ? sampleNotCredited(filters) : null,
+  };
 }
 
 export async function getAds(filters: ReportFilters) {

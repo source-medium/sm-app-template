@@ -468,7 +468,8 @@ credit and platform revenue are FLOAT64. Lists show up to 100 values; above
 that, they show the first 99 and sum the rest into one row.
 
 **Ad creatives** covers Online DTC ad spend and lists
-the 200 ads with the most spend, each with its most recent campaign name so ads
+the 200 ads with the most spend, each showing `"Multiple campaigns"` when it ran
+in more than one campaign, otherwise its most recent campaign name, so ads
 that share a name can be told apart. Its totals and ROAS cover every ad and
 **Not matched to a specific ad**, a row pinned under the list: credit for visits
 matched only to a campaign or ad group, and spend the platform reports above the

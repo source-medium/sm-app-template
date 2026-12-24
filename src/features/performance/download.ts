@@ -48,6 +48,7 @@ export async function GET(request: Request): Promise<Response> {
       const workspace = view === "business" ? (rows[0] as BusinessRecord | undefined)?.workspace : undefined;
       const problem = workspaceProblem(workspace);
       if (problem) return exportError(503, problem);
+      const exported = view === "business" && !rows.some((row) => !row.is_total) ? [] : rows;
       const [measures, ratios] =
         view === "business" ? [BUSINESS_FIELDS, BUSINESS_RATIOS] : [PLATFORM_FIELDS, PLATFORM_RATIOS];
       const fields = [...Object.keys(measures).map((field) => [field, field] as const), ...Object.entries(ratios)];
@@ -79,7 +80,7 @@ export async function GET(request: Request): Promise<Response> {
             },
           })),
         ],
-        rows,
+        exported,
       );
     },
     { maxDays: appConfig.summaryMaxDays },

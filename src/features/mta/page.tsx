@@ -16,7 +16,7 @@ import Link from "next/link";
 import { shareableScope, scopeParams } from "@/lib/attribution-scope";
 import { ScopeControls } from "./scope-controls";
 import { Comparison } from "./evidence-view";
-import { getComparison, getAds, getCredit, getDays, getDepth, getNotCredited, mtaOptions } from "./queries";
+import { getComparison, getAds, getModel, mtaOptions, type ModelData } from "./queries";
 import {
   AD_ATTRIBUTION_SOURCE,
   creditedBy,
@@ -95,6 +95,8 @@ export default async function MultiTouchAttributionPage({ searchParams }: { sear
       {({ filters, params: applied, timeZone, today, currency, dataStatus, missingSection }) => {
         const money = formatMoneyIn(currency);
         const model = { ...filters, ...options };
+        let modelLoad: Promise<ModelData> | undefined;
+        const loadModel = () => (modelLoad ??= getModel(model));
         const name = dimension.label.toLowerCase();
         // The way out of a section the minimum emptied.
         const anyValues =
@@ -172,18 +174,12 @@ export default async function MultiTouchAttributionPage({ searchParams }: { sear
                     timestamp={timeZone}
                     showSampleTimestamp={false}
                     missing={missingSection?.("mta-model", HEADINGS["mta-model"])}
-                    load={() =>
-                      Promise.all([
-                        getDepth(model),
-                        getCredit(model),
-                        model.dimension === "marketing_channel" ? getNotCredited(model) : null,
-                      ])
-                    }
-                    isEmpty={([depth]) => depth.length === 0}
+                    load={loadModel}
+                    isEmpty={({ depth }) => depth.length === 0}
                     emptyMessage={emptied}
                     emptyAction={wayOut}
                   >
-                    {([depth, credit, notCredited]) => (
+                    {({ depth, credit, notCredited }) => (
                       <ModelView
                         dimension={dimension}
                         depth={depth}
@@ -268,13 +264,13 @@ export default async function MultiTouchAttributionPage({ searchParams }: { sear
                     showSampleTimestamp={false}
                     heading={HEADINGS["mta-days"]}
                     missing={missingSection?.("mta-days", HEADINGS["mta-days"])}
-                    load={() => getDays(model)}
-                    isEmpty={(rows) => rows.length === 0}
+                    load={loadModel}
+                    isEmpty={({ days }) => days.length === 0}
                     emptyMessage={emptied}
                     emptyAction={wayOut}
                   >
-                    {(rows) => (
-                      <DaysView heading={HEADINGS["mta-days"]} dimension={dimension} rows={rows} money={money} />
+                    {({ days }) => (
+                      <DaysView heading={HEADINGS["mta-days"]} dimension={dimension} rows={days} money={money} />
                     )}
                   </DataRegion>,
                 )}

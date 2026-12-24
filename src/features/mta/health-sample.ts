@@ -229,7 +229,7 @@ export function sampleHealthTags(filters: HealthFilters): Tag[] {
   });
 }
 
-/** The sample's tracked purchases the channel models leave out, as notCreditedSql returns them. */
+/** The sample's tracked purchases the channel models leave out, as modelSql returns them for marketing_channel. */
 export function sampleNotCredited(filters: HealthFilters): NotCredited[] {
   const orders = sampleOrders(filters, filters.range).filter(inScope(filters));
   return NOT_CREDITED.flatMap(({ value }) => {
