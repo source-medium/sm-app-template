@@ -38,25 +38,25 @@ not required for either.
 `table("customized_views.my_table")` for any other dataset in your warehouse
 project that the app can read. The app reads these:
 
-| Relation                                                                                                      | Read by                                                                  |
-| ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `rpt_executive_summary_daily`                                                                                 | Overview, Performance tables, All stores, each store's first day of data |
-| `rpt_ad_performance_daily`                                                                                    | Paid marketing, Creatives, Performance tables                            |
-| `rpt_ad_creative_assets`                                                                                      | Creatives' assets and card images                                        |
-| `obt_orders`                                                                                                  | Orders, Geography, Order journeys, Attribution health                    |
-| `obt_order_lines`                                                                                             | Products, Inventory days of cover                                        |
-| `dim_product_variants`                                                                                        | Products thumbnails                                                      |
-| `rpt_cohort_ltv_by_first_valid_purchase_attribute_no_product_filters`                                         | Retention                                                                |
-| `rpt_live_executive_summary_hourly`                                                                           | Today (Live)                                                             |
-| `rpt_subscriptions_performance_daily`, `rpt_subscription_signup_cohort_retention`, `obt_subscription_charges` | Subscriptions                                                            |
-| `obt_subscriptions`, `dim_subscriptions`                                                                      | Subscriptions, Inventory's upcoming renewals                             |
-| `obt_inventory_positions`                                                                                     | Inventory                                                                |
-| `rpt_shopify_order_fulfillment`, `rpt_fulfillment_backlog_daily`                                              | Fulfillment                                                              |
-| `obt_customer_support_tickets`, `obt_customer_support_ticket_messages`, `rpt_support_backlog_daily`           | Customer service                                                         |
-| `fct_order_attribution_signals`                                                                               | Orders detail, Order journeys                                            |
-| `obt_purchase_journeys_with_mta_models`, `rpt_ad_attribution_performance_daily`                               | The Attribution group's three reports (experimental models)              |
-| `dim_stores`                                                                                                  | Store list, time zones, reporting currency                               |
-| `dim_data_dictionary`, `dim_semantic_metric_catalog` (metadata dataset)                                       | [Metadata](#metadata)                                                    |
+| Relation                                                                                                      | Read by                                                                        |
+| ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `rpt_executive_summary_daily`                                                                                 | Overview, Performance tables, All stores, each store's first day of data       |
+| `rpt_ad_performance_daily`                                                                                    | Paid marketing, Creatives, Performance tables                                  |
+| `rpt_ad_creative_assets`                                                                                      | Creatives' assets and card images                                              |
+| `obt_orders`                                                                                                  | Orders, Geography, Order journeys, Attribution health, Multi-touch attribution |
+| `obt_order_lines`                                                                                             | Products, Inventory days of cover                                              |
+| `dim_product_variants`                                                                                        | Products thumbnails                                                            |
+| `rpt_cohort_ltv_by_first_valid_purchase_attribute_no_product_filters`                                         | Retention                                                                      |
+| `rpt_live_executive_summary_hourly`                                                                           | Today (Live)                                                                   |
+| `rpt_subscriptions_performance_daily`, `rpt_subscription_signup_cohort_retention`, `obt_subscription_charges` | Subscriptions                                                                  |
+| `obt_subscriptions`, `dim_subscriptions`                                                                      | Subscriptions, Inventory's upcoming renewals                                   |
+| `obt_inventory_positions`                                                                                     | Inventory                                                                      |
+| `rpt_shopify_order_fulfillment`, `rpt_fulfillment_backlog_daily`                                              | Fulfillment                                                                    |
+| `obt_customer_support_tickets`, `obt_customer_support_ticket_messages`, `rpt_support_backlog_daily`           | Customer service                                                               |
+| `fct_order_attribution_signals`                                                                               | Orders detail, Order journeys, Multi-touch attribution                         |
+| `obt_purchase_journeys_with_mta_models`, `rpt_ad_attribution_performance_daily`                               | The Attribution group's three reports (experimental models)                    |
+| `dim_stores`                                                                                                  | Store list, time zones, reporting currency                                     |
+| `dim_data_dictionary`, `dim_semantic_metric_catalog` (metadata dataset)                                       | [Metadata](#metadata)                                                          |
 
 An experimental model's dataset name follows your tenant, so read it from the
 data dictionary with `experimentalDataset()` (`src/lib/data/catalog.server.ts`),

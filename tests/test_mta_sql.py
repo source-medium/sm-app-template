@@ -160,6 +160,18 @@ class MtaSql(SqlCase):
                          {"mixed": "Multiple campaigns", "unknown": "Multiple campaigns",
                           "shared": "Multiple campaigns", "rename": "New"})
 
+    def test_an_ad_keeps_its_newest_recorded_name_campaign_and_image(self):
+        base = dict(sm_channel="online_dtc", source_system="meta_ads", waterfall_level="ad_level", ad_id="1",
+                    ad_campaign_id="c", ad_spend=1)
+        named = lambda day, name: dict(base, date=day, ad_name=name + " ad", ad_campaign_name=name + " campaign",
+                                       ad_creative_image_url="https://cdn.example/" + name)
+        # The newest day records none of the three, and a blank image counts as none.
+        self.insert("rpt_ad_attribution_performance_daily", [
+            named("2026-11-03", "Old"), named("2026-11-04", "New"), dict(base, date="2026-11-05", ad_creative_image_url=" ")])
+        ad, = self.query("mta_ads")
+        self.assertEqual((ad["ad_name"], ad["campaign_name"], ad["image_url"], ad["spend"]),
+                         ("New ad", "New campaign", "https://cdn.example/New", 3))
+
     def test_ads_list_brand_search_campaigns_like_any_other(self):
         # The report has already decided what brand campaigns are credited, so the dashboard filters none out.
         self.insert("rpt_ad_attribution_performance_daily", [

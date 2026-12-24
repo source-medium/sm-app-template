@@ -158,7 +158,12 @@ def duckdb_sql(statement, params):
         # APPROX_TOP_COUNT(x, 1)[SAFE_OFFSET(0)].value is the most frequent value.
         if isinstance(node, exp.Dot) and isinstance(node.this, exp.Bracket) and isinstance(node.this.this, exp.ApproxTopK):
             return exp.Anonymous(this="mode", expressions=[node.this.this.this.copy()])
-        # ARRAY_AGG(x ORDER BY y LIMIT 1)[SAFE_OFFSET(0)]: DuckDB takes no LIMIT there, and only the first is read.
+        # ARRAY_AGG(x IGNORE NULLS ORDER BY y LIMIT 1)[SAFE_OFFSET(0)]: DuckDB takes neither there. A filter
+        # skips the nulls, and only the first is read.
+        if isinstance(node, exp.IgnoreNulls) and isinstance(node.this, exp.ArrayAgg) and isinstance(node.this.this, exp.Limit):
+            ordered = node.this.this.this
+            return exp.Filter(this=exp.ArrayAgg(this=ordered.copy()),
+                              expression=exp.Where(this=ordered.this.copy().is_(exp.null()).not_()))
         if isinstance(node, exp.ArrayAgg) and isinstance(node.this, exp.Limit):
             node = node.copy()
             node.set("this", node.this.this)
