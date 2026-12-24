@@ -1,5 +1,11 @@
+import { render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { followPreview } from "@/components/shell/follow-preview";
+import { FollowPreview, followPreview } from "@/components/shell/follow-preview";
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => window.location.pathname,
+  useSearchParams: () => new URLSearchParams(window.location.search),
+}));
 
 const current = "https://one.sourcemedium.app/weekly?sm_follow=1";
 const next = "https://two.sourcemedium.app/weekly?sm_follow=1";
@@ -56,6 +62,70 @@ it("keeps the current report until a newer checked version arrives, then navigat
     expect.objectContaining({ cache: "no-store", redirect: "error" }),
   );
   stop?.();
+});
+
+it("keeps following through filter, date and tab changes, and opens the next version with them", async () => {
+  const location = { href: current, replace: vi.fn() };
+  request.mockResolvedValueOnce(Response.json({ next: null })).mockImplementationOnce(async () => {
+    // A tab opened while the answer is on its way.
+    location.href += "&view=compare#credit";
+    return Response.json({ next });
+  });
+  followPreview(location);
+  await tick();
+  location.href = `${current}&store=a&from=2026-12-01&to=2026-12-07&names=%5B%22A+%26+B%22%5D`;
+  await tick();
+  expect(request).toHaveBeenLastCalledWith("/__sm/preview?route=%2Fweekly", expect.anything());
+  expect(location.replace).toHaveBeenCalledExactlyOnceWith(
+    `${next}&store=a&from=2026-12-01&to=2026-12-07&names=%5B%22A+%26+B%22%5D&view=compare`,
+  );
+});
+
+it("accepts only the gateway's own address for the next version, whatever the page's filters are", async () => {
+  const location = { href: `${current}&store=a`, replace: vi.fn() };
+  const refused = [
+    "https://two.sourcemedium.app/weekly?sm_follow=1&store=a",
+    "https://two.sourcemedium.app/other?sm_follow=1",
+    "https://two.sourcemedium.app:8443/weekly?sm_follow=1",
+    "http://two.sourcemedium.app/weekly?sm_follow=1",
+    "https://two.example.org/weekly?sm_follow=1",
+  ];
+  for (const address of refused) request.mockResolvedValueOnce(Response.json({ next: address }));
+  const stop = followPreview(location);
+  for (const _ of refused) await tick();
+  expect(request).toHaveBeenCalledTimes(refused.length);
+  expect(location.replace).not.toHaveBeenCalled();
+  stop?.();
+});
+
+it("stops when the page leaves follow mode", async () => {
+  const location = { href: current, replace: vi.fn() };
+  followPreview(location);
+  location.href = "https://one.sourcemedium.app/weekly?store=a";
+  await tick();
+  location.href = current;
+  await tick();
+  expect(request).not.toHaveBeenCalled();
+});
+
+it("follows the report its address names: not another report, and again after going back", async () => {
+  request.mockImplementation(async () => Response.json({ next: null }));
+  const open = (path: string) => window.history.replaceState(null, "", path);
+  open("/weekly?sm_follow=1");
+  const { rerender } = render(<FollowPreview />);
+  await tick();
+  expect(request).toHaveBeenCalledTimes(1);
+  open("/overview?store=a");
+  rerender(<FollowPreview />);
+  await tick();
+  await tick();
+  expect(request).toHaveBeenCalledTimes(1);
+  open("/weekly?sm_follow=1");
+  rerender(<FollowPreview />);
+  await tick();
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(request).toHaveBeenLastCalledWith("/__sm/preview?route=%2Fweekly", expect.anything());
+  open("/");
 });
 
 it("pauses when hidden, stops on revocation, and ignores late replies after navigation", async () => {

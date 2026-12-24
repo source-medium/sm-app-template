@@ -46,9 +46,9 @@ same page brings back the version before it, and **Restore previous version** in
 
 If your agent gives you a second link to follow the draft, keep it open while you
 iterate. Only you can open this link. On templates that support automatic updates,
-the page moves to the next checked version of that report. A failed build leaves
-the last working version in place. Use the original preview link to review or
-share one specific version.
+the page moves to the next checked version of that report and keeps your filters
+and dates. A failed build leaves the last working version in place. Use the
+original preview link to review or share one specific version.
 
 If your client offers `publish_app`, you can ask it to publish your checked
 preview or undo its own publish while that version is still live. Use the browser
