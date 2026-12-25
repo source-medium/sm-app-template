@@ -29,7 +29,7 @@ template_update() {
 template_update plan
 ```
 
-If the copy already has the identical updater, the equivalent command for each step is
+For independent copies in an isolated environment with the identical updater, the equivalent command for each step is
 `SM_TEMPLATE_STEP=plan pnpm template:update`, substituting `apply` or `verify` as needed.
 
 Use the restored `TEMPLATE_CHOICES.md` header as the baseline. Its `through` means considered
@@ -54,7 +54,7 @@ references, dependencies and local behavior separately.
    pages. Preserve a conflicted `wrangler.jsonc` and follow [the migration guide](managed.md#upgrading-from-wranglerjsonc).
    Remove declined changes and dependent code together, following renames and later edits. Review
    individual hunks in shared files. Do not overwrite a file wholesale to drop a single change.
-4. Reconcile package dependencies and regenerate the lockfile with `pnpm install` if needed.
+4. Reconcile package dependencies. Regenerate the lockfile only in isolation if needed.
    Stage the result and the choices below. To cancel, discard only this disposable draft.
 
 ## Record and check
@@ -89,9 +89,10 @@ then export `SM_TEMPLATE_REVIEWED` with just the comma-separated IDs verified ab
 the person's explicit agreement can you set `SM_TEMPLATE_RECONSIDER` for previously declined IDs.
 A clean verification checks the record and changed paths. It cannot verify the meaning of an edit.
 
-Run project commands in an isolated environment without access to Git credentials or helper files.
-Run `pnpm check`, the release's note-specific checks, and browser or SQL fixtures for affected
-reports. Verify customizations and earlier declines still hold. Commit the resolved tree and
+For hosted edits use the private SourceMedium build. Never run customer scripts on the
+credential host. Run additional checks such as `pnpm check`, note-specific tests and SQL
+fixtures only in a separate sandbox without credentials or helper files. Disclose any
+missing checks and stop on failures. Verify customizations and earlier declines still hold. Commit the resolved tree and
 choices together. Push the draft, check each affected route with `get_app` for that commit
 (or check the GitHub preview), and share the private preview, changed numbers, adaptations,
 declines and remaining concerns. Wait for explicit publication approval. Only publication
