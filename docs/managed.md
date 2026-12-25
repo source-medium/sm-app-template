@@ -113,8 +113,13 @@ is connected to GitHub, its branch previews replace them.
    client's preview. Only for a requested edit, use its own approved access to
    fetch the exact branch. Fetch and merge the current team head before
    editing. Never force-push.
-4. Use the verified helper's `watch` before editing only if `get_app` confirms
-   the checked commit and route for this client. Another client's approval
+4. If the verified helper offers `watch` from `team`, use it before editing
+   an existing report on a fresh clone with `draft: null`. Start editing
+   immediately. `waiting_for_edit` means the selected files still match
+   the team version. Once the helper reports `ready`, show the owner
+   the private work in progress while the first checked preview builds.
+   For a resumed draft, use `watch` only if `get_app` confirms the checked
+   commit and route for this client. Another client's approval
    does not transfer. Select only the intended files. The owner sees saves, including
    unstaged changes. Label `ready` as loading, `responding` as HTTP only and
    `browser_passed` as a browser check of that tree. For metrics, verify against
