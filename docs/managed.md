@@ -160,42 +160,11 @@ A blocked request shows in the browser console of the preview.
 
 ## Update from the template
 
-`pnpm template:update` brings the template's newer changes into your copy
-and keeps yours. It works for any copy, hosted or not. Commit or stash your own
-work first, then run it:
-
-```sh
-pnpm template:update
-```
-
-It fetches the template's `main` from GitHub, finds the template version your
-copy last matched, and applies only what the template changed since then.
-Files you never changed take the template's new version, your changes stay,
-and a file you renamed still gets the template's changes. It never pushes or
-changes your git settings.
-
-- **No conflicts:** it makes one commit, `chore: update from the template (…)`,
-  and lists the files it changed. Run `pnpm install` if `package.json` or
-  `pnpm-lock.yaml` changed, then `pnpm check`.
-- **Conflicts:** where you and the template changed the same lines, or you
-  deleted a file the template changed, it commits nothing and lists the files.
-  Edit each one to keep what you want and remove the `<<<<<<<`, `=======` and
-  `>>>>>>>` markers (or `git rm` a file you want gone), `git add` it, then run
-  the `git commit` command it prints. Keep a conflicted `wrangler.jsonc`; see
-  [Upgrading from wrangler.jsonc](#upgrading-from-wranglerjsonc). For `pnpm-lock.yaml`, take the
-  template's copy with `git checkout --theirs pnpm-lock.yaml`, settle
-  `package.json`, then run `pnpm install`. `git reset --hard` cancels the
-  update instead.
-
-Review the commit and push it like any other change.
-
-The commit records the template version it reached in a `Template-Commit:`
-line, so the next update starts from there; keep that line when you finish a
-conflicted update yourself. If the command can't tell which template version
-your copy started from, it says so; name that template commit with
-`SM_TEMPLATE_BASE=<commit> pnpm template:update`. A copy without the command
-first needs `scripts/template-update.ts`, `scripts/lib/template-update.ts` and
-the `template:update` line in `package.json` from the template.
+Ask your coding agent to update the template and keep your customizations.
+For a copy with the current updater, `pnpm template:update` shows a plan.
+Use the [pinned update procedure](updating.md) for the merge, choices,
+checks and preview, including when your copy still has the old updater.
+The old command can commit every incoming change immediately.
 
 ### Upgrading from wrangler.jsonc
 

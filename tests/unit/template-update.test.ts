@@ -330,3 +330,156 @@ describe("pnpm template:update", () => {
     expect(w.update().output).toContain(`Already up to date with the template (${short(next)}).`);
   });
 });
+
+const note = (id: string, level: string, file: string, dependsOn: string[] = []) => ({
+  id,
+  level,
+  files: [file],
+  dependsOn,
+  why: "Change the page",
+  custom: "Keep the brand",
+  verify: "Check the page",
+});
+const page = note("layout", "optional", "src/page.ts");
+const fix = note("query", "required", "src/query.ts");
+const index = "updates/index.json";
+const state = "TEMPLATE_CHOICES.md";
+function record(through: string, decisions: Record<string, string>) {
+  const choices = Object.entries(decisions).map(([id, decision]) => ({ id, decision, reason: "Keep our branding" }));
+  return "# Template choices\n\n```json\n" + JSON.stringify({ through, choices }) + "\n```\n";
+}
+
+describe("selective template updates", () => {
+  it("plans without writing, pins the merge and checks actual staged paths for declined changes", () => {
+    const w = workspace();
+    w.useTemplate();
+    w.commit(w.customer, { "docs/old.md": null, "brand.ts": "custom" }, "customize");
+    const before = w.head();
+    const target = w.commit(
+      w.template,
+      { [index]: JSON.stringify([page, fix]), "src/page.ts": "new", "src/query.ts": "select 2" },
+      "release",
+    );
+    expect(w.update().output).toContain(target);
+    expect(w.status()).toBe("");
+    const pinned = { SM_TEMPLATE_TARGET: target };
+    const apply = { ...pinned, SM_TEMPLATE_STEP: "apply" };
+    w.commit(w.template, { extra: "later" }, "new release");
+    expect(w.update({ ...apply, SM_TEMPLATE_REF: "main" }).output).toContain("differs");
+    expect(w.status()).toBe("");
+    expect(w.update(apply).status).toBe(0);
+    expect(w.head()).toBe(before);
+    expect(w.exists("extra")).toBe(false);
+    const verify = (query: string) => {
+      w.write(w.customer, { [state]: record(target, { layout: "declined", query }) });
+      w.git(w.customer, "add", state);
+      return w.update({ ...pinned, SM_TEMPLATE_STEP: "verify" });
+    };
+    expect(verify("declined").output).toContain("Required change");
+    expect(verify("applied").output).toContain("declined change layout");
+    w.git(w.customer, "restore", "--staged", "--worktree", "--", "src/page.ts");
+    expect(verify("applied").status).toBe(0);
+    expect(w.read("src/query.ts")).toBe("select 2");
+    expect(w.read("brand.ts")).toBe("custom");
+    expect(w.exists("docs/old.md")).toBe(false);
+  });
+
+  it("honors restored choices over newer trailers and stops on dependencies of earlier declines", () => {
+    const w = workspace();
+    w.useTemplate();
+    const older = w.commit(w.template, { [index]: JSON.stringify([page]) }, "first");
+    const newer = w.commit(
+      w.template,
+      { [index]: JSON.stringify([page, { ...fix, dependsOn: ["layout"] }]) },
+      "second",
+    );
+    w.commit(w.customer, { [state]: record(older, { layout: "declined" }) }, "restore\n\nTemplate-Commit: " + newer);
+    expect(w.update().output).toContain('"base": "' + older + '"');
+    expect(w.update({ SM_TEMPLATE_BASE: newer }).status).toBe(1);
+    const verify = (layout: string) => {
+      w.write(w.customer, { [state]: record(newer, { layout, query: "adapted" }) });
+      w.git(w.customer, "add", state);
+      return w.update({ SM_TEMPLATE_STEP: "verify", SM_TEMPLATE_TARGET: newer });
+    };
+    expect(verify("declined").output).toContain("depends on a declined");
+    expect(verify("adapted").output).toContain("Ask before reconsidering");
+  });
+
+  it("stops on customization conflicts and refuses unresolved choices", () => {
+    const w = workspace();
+    w.useTemplate();
+    w.commit(w.customer, { "src/query.ts": "custom SQL" }, "custom");
+    const target = w.commit(w.template, { [index]: JSON.stringify([fix]), "src/query.ts": "new SQL" }, "required");
+    const before = w.head();
+    expect(w.update().output).toMatch(/"customized":\s*\[\s*"src\/query.ts"/);
+    expect(w.update({ SM_TEMPLATE_TARGET: target, SM_TEMPLATE_STEP: "apply" }).status).toBe(1);
+    expect(w.update({ SM_TEMPLATE_TARGET: target, SM_TEMPLATE_STEP: "verify" }).output).toContain("Resolve conflicts");
+    expect(w.head()).toBe(before);
+  });
+  it("tracks a declined file through a move and refuses a claimed required fix missing from the draft", () => {
+    const w = workspace();
+    w.useTemplate();
+    const old = w.commit(w.template, { [index]: JSON.stringify([page]) }, "original");
+    w.commit(w.customer, { [state]: record(old, { layout: "declined" }) }, "keep layout");
+    const move = {
+      ...note("move", "optional", "src/new.ts"),
+      files: ["src/page.ts", "src/new.ts"],
+      renames: [["src/page.ts", "src/new.ts"]],
+    };
+    const target = w.commit(
+      w.template,
+      {
+        [index]: JSON.stringify([page, move, fix]),
+        "src/new.ts": "new page",
+        "src/page.ts": null,
+        "src/query.ts": "required SQL",
+      },
+      "move",
+    );
+    const settings = { SM_TEMPLATE_TARGET: target, SM_TEMPLATE_STEP: "verify" };
+    w.write(w.customer, {
+      "src/new.ts": "new page",
+      "src/query.ts": "required SQL",
+      [state]: record(target, { layout: "declined", move: "adapted", query: "applied" }),
+    });
+    w.git(w.customer, "add", "-A");
+    expect(w.update(settings).output).toContain("declined change layout");
+    w.git(w.customer, "rm", "-qf", "src/new.ts");
+    expect(w.update(settings).status).toBe(0);
+    w.git(w.customer, "restore", "--staged", "--worktree", "--", "src/query.ts");
+    expect(w.update(settings).output).toContain("Files for query differ");
+  });
+
+  it("requires exact files for a new applied decision and validates the same untrimmed bytes as hosting", () => {
+    const w = workspace();
+    w.useTemplate();
+    const target = w.commit(
+      w.template,
+      { [index]: JSON.stringify([page]), "src/page.ts": "new layout" },
+      "optional layout",
+    );
+    const settings = { SM_TEMPLATE_TARGET: target, SM_TEMPLATE_STEP: "verify" };
+    const verify = (raw: string) => {
+      w.write(w.customer, { [state]: raw });
+      w.git(w.customer, "add", state);
+      return w.update(settings);
+    };
+    const applied = record(target, { layout: "applied" });
+    expect(w.update(settings).output).toContain("Stage TEMPLATE_CHOICES.md");
+    expect(verify("  " + applied).output).toContain("Invalid TEMPLATE_CHOICES");
+    expect(verify(applied + " ".repeat(128 * 1024)).output).toContain("128 KiB");
+    expect(verify(applied).output).toContain("Files for layout differ");
+    expect(verify(record(target, { layout: "adapted" })).status).toBe(0);
+  });
+
+  it("rejects ambiguous history, invalid state and malformed note dependencies", () => {
+    const w = workspace();
+    w.useTemplate();
+    w.commit(w.template, { [index]: JSON.stringify([{ ...page, dependsOn: ["layout"] }]) }, "bad");
+    expect(w.update().output).toContain("dependency");
+    w.commit(w.customer, { local: "a" }, "edit\n\nTemplate-Commit: " + w.first);
+    expect(w.update().output).toContain("trailer alone");
+    w.commit(w.customer, { [state]: "bad" }, "broken");
+    expect(w.update().output).toContain("Invalid TEMPLATE_CHOICES");
+  });
+});

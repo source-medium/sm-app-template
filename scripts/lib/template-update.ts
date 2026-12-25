@@ -1,20 +1,7 @@
-/**
- * pnpm template:update (docs/managed.md#update-from-the-template): bring the
- * template's newer changes into this copy as one commit, keeping yours.
- *
- * A copy made with GitHub's "Use this template" shares no history with the
- * template, so the template commit it last matched (the base) comes from, in
- * order: SM_TEMPLATE_BASE; the newest `Template-Commit:` trailer an earlier
- * update recorded, or the merge base when the copy is a clone of the template;
- * otherwise the template commit whose tree equals this repository's first
- * commit. The template's changes from that base to its latest commit are then
- * cherry-picked onto HEAD as a three-way merge: files you never touched update
- * cleanly, renames are followed, and overlapping edits conflict.
- *
- * It never changes git configuration or remotes and never pushes; the fetch
- * names the template's URL directly and writes only FETCH_HEAD.
- */
+/** Merge a template delta into a clean copy. Indexed releases stay staged for review (docs/updating.md). */
 import { spawnSync } from "node:child_process";
+
+import { CHOICES, INDEX, Stop, choices, notes, updatePlan, verifyChoices } from "./template-choices";
 
 export const TEMPLATE_URL = "https://github.com/source-medium/sm-app-template.git";
 export const TEMPLATE_REF = "main";
@@ -34,9 +21,6 @@ const LISTED = 40;
 type Env = NodeJS.ProcessEnv;
 export type Output = { log(line: string): void; error(line: string): void };
 
-/** A plain stop: the message says what is wrong and what to do; no stack trace. */
-class Stop extends Error {}
-
 type Git = ReturnType<typeof gitIn>;
 
 function gitIn(cwd: string, env: Env) {
@@ -52,15 +36,25 @@ function gitIn(cwd: string, env: Env) {
     if (result.error) throw new Stop(`Could not run git (${result.error.message}). Install Git, then try again.`);
     return { status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
   };
-  /** Trimmed output of a git command that must succeed. */
-  const ok = (args: string[], env?: Record<string, string>) => {
+  const raw = (args: string[], env?: Record<string, string>) => {
     const result = run(args, { env });
     if (result.status !== 0) throw new Stop(`git ${args.join(" ")} failed: ${(result.stderr || result.stdout).trim()}`);
-    return result.stdout.trim();
+    return result.stdout;
   };
+  const ok = (args: string[], env?: Record<string, string>) => raw(args, env).trim();
+  // Never trim versioned content. Hosting reads the original bytes, including
+  // leading whitespace in a malformed header and trailing bytes in its size.
+  const file = (sha: string, path: string) =>
+    ok(["ls-tree", sha, "--", path]) ? raw(["show", sha + ":" + path]) : undefined;
+  const changedPaths = (...args: string[]) =>
+    new Set(
+      raw(["diff", "--no-renames", "--name-only", "-z", ...args])
+        .split("\0")
+        .filter(Boolean),
+    );
   const isAncestor = (ancestor: string, commit: string) =>
     run(["merge-base", "--is-ancestor", ancestor, commit]).status === 0;
-  return { run, ok, isAncestor };
+  return { run, ok, raw, file, changedPaths, isAncestor };
 }
 
 const short = (sha: string) => sha.slice(0, 7);
@@ -78,10 +72,15 @@ export function updateFromTemplate(cwd: string, env: Env = process.env, output: 
 
 function update(git: Git, env: Env, output: Output): number {
   const url = env.SM_TEMPLATE_URL?.trim() || TEMPLATE_URL;
-  const ref = env.SM_TEMPLATE_REF?.trim() || TEMPLATE_REF;
+  const ref = env.SM_TEMPLATE_REF?.trim() || env.SM_TEMPLATE_TARGET?.trim() || TEMPLATE_REF;
   if (!/^[\w./-]+$/.test(ref) || ref.startsWith("-"))
     throw new Stop(`SM_TEMPLATE_REF must name one branch, tag or commit of the template, not "${ref}".`);
-  checkRepository(git, url, ref);
+  const step = env.SM_TEMPLATE_STEP ?? "plan";
+  if (!["plan", "apply", "verify"].includes(step)) throw new Stop("Choose plan, apply or verify.");
+  const pin = env.SM_TEMPLATE_TARGET?.trim();
+  if ((step !== "plan" || pin !== undefined) && (!pin || !SHA.test(pin)))
+    throw new Stop("Set SM_TEMPLATE_TARGET to the full release SHA.");
+  checkRepository(git, url, ref, step === "verify");
 
   const source = `the template's ${ref} (${url})`;
   output.log(`Fetching ${source}…`);
@@ -92,7 +91,44 @@ function update(git: Git, env: Env, output: Output): number {
     );
   const next = git.ok(["rev-parse", "--verify", "FETCH_HEAD^{commit}"]);
 
-  const base = findBase(git, env, next, source);
+  if (pin && next !== pin) throw new Stop("Fetched commit differs from SM_TEMPLATE_TARGET. Plan again.");
+  const raw = git.file("HEAD", CHOICES);
+  const previous = raw === undefined ? undefined : choices(raw);
+  if (previous && env.SM_TEMPLATE_BASE && previous.through !== env.SM_TEMPLATE_BASE)
+    throw new Stop("SM_TEMPLATE_BASE disagrees with restored choices. Confirm the baseline.");
+  const index = git.file(next, INDEX);
+  if (index === undefined && (previous || pin || env.SM_TEMPLATE_STEP))
+    throw new Stop("The pinned release has no update index.");
+  const base = findBase(
+    git,
+    previous ? { ...env, SM_TEMPLATE_BASE: previous.through } : env,
+    next,
+    source,
+    index !== undefined,
+  );
+  if (index !== undefined) {
+    const baseline = git.file(base, INDEX);
+    const plan = updatePlan(
+      notes(index),
+      previous,
+      baseline === undefined ? [] : notes(baseline),
+      git.changedPaths(base, "HEAD"),
+    );
+    if (step === "verify") {
+      verifyStaged(git, env, plan, next);
+      output.log("Choices verified. Check the actual changes and run the release checks before committing.");
+      return 0;
+    }
+    if (step === "plan") {
+      output.log(JSON.stringify({ base, target: next, changes: plan.filter((item) => item.review) }, null, 2));
+      output.log(
+        "Read docs/updating.md at the target. To stage the merge use SM_TEMPLATE_TARGET=" +
+          next +
+          " SM_TEMPLATE_STEP=apply pnpm template:update",
+      );
+      return 0;
+    }
+  }
   // Commits with the same tree have the same content, so there is nothing to bring in.
   if (git.ok(["rev-parse", `${base}^{tree}`]) === git.ok(["rev-parse", `${next}^{tree}`])) {
     output.log(`Already up to date with the template (${short(next)}).`);
@@ -122,6 +158,13 @@ function update(git: Git, env: Env, output: Output): number {
   const changes = stagedChanges(git);
   const dependencies = changes.some((change) => change.paths.some((path) => DEPENDENCY_FILES.has(path)));
 
+  if (index !== undefined) {
+    for (const { path, reason } of conflicts) output.error(path + ": " + reason);
+    output.log(
+      "Nothing committed. Resolve conflicts, reconcile declined changes, stage TEMPLATE_CHOICES.md and run the verify step in docs/updating.md.",
+    );
+    return conflicts.length ? 1 : 0;
+  }
   if (conflicts.length > 0) {
     const lines = [
       `The template's changes (${short(base)}..${short(next)}) conflict with yours in ${plural(conflicts.length, "file")}:`,
@@ -175,7 +218,24 @@ function update(git: Git, env: Env, output: Output): number {
   return 0;
 }
 
-function checkRepository(git: Git, url: string, ref: string): void {
+function verifyStaged(git: Git, env: Env, plan: ReturnType<typeof updatePlan>, target: string) {
+  if (
+    unmergedPaths(git).length ||
+    git.run(["diff", "--quiet"]).status !== 0 ||
+    git.ok(["ls-files", "--others", "--exclude-standard"])
+  )
+    throw new Stop("Resolve conflicts and stage all intended changes before verifying.");
+  if (!git.ok(["ls-files", "--cached", "--", CHOICES]))
+    throw new Stop("Stage " + CHOICES + " with the resolved changes before verifying.");
+  verifyChoices(plan, choices(git.raw(["show", ":" + CHOICES])), target, {
+    reconsider: env.SM_TEMPLATE_RECONSIDER?.split(",") ?? [],
+    reviewed: env.SM_TEMPLATE_REVIEWED?.split(",") ?? [],
+    touched: git.changedPaths("--cached", "HEAD"),
+    differs: git.changedPaths("--cached", target),
+  });
+}
+
+function checkRepository(git: Git, url: string, ref: string, verifying: boolean): void {
   const prefix = git.run(["rev-parse", "--show-prefix"]);
   if (prefix.status !== 0)
     throw new Stop("This app is not in a git repository. Run pnpm template:update in your app's repository.");
@@ -192,6 +252,7 @@ function checkRepository(git: Git, url: string, ref: string): void {
     throw new Stop(
       "This clone has only part of its history, and the update needs all of it. Run git fetch --unshallow, then pnpm template:update again.",
     );
+  if (verifying) return;
   const status = git.run(["status", "--porcelain", "--untracked-files=normal"]);
   if (status.status !== 0) throw new Stop(`git status failed: ${status.stderr.trim()}`);
   const dirty = status.stdout.split("\n").filter(Boolean);
@@ -206,7 +267,7 @@ function checkRepository(git: Git, url: string, ref: string): void {
 }
 
 /** The template commit this repository last matched. */
-function findBase(git: Git, env: Env, next: string, source: string): string {
+function findBase(git: Git, env: Env, next: string, source: string, indexed: boolean): string {
   const named = env.SM_TEMPLATE_BASE?.trim();
   if (named) {
     const resolved = /^[0-9a-f]{7,40}$/i.test(named)
@@ -227,6 +288,10 @@ function findBase(git: Git, env: Env, next: string, source: string): string {
     .find((line) => SHA.test(line));
   const shared = git.run(["merge-base", "HEAD", next]);
   const mergeBase = shared.status === 0 ? shared.stdout.trim() : undefined;
+  if (indexed && recorded && recorded !== mergeBase)
+    throw new Stop(
+      "Confirm the last processed release with SM_TEMPLATE_BASE. A trailer alone cannot identify the restored baseline.",
+    );
   if (recorded) {
     if (!git.isAncestor(recorded, next))
       throw new Stop(

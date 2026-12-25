@@ -36,7 +36,7 @@ Keep only UI components the app uses; add more when a view needs them.
 - `pnpm reconcile <reference.json> <export.csv>`: compare a reviewed reference with a scoped live CSV (docs/reconciliation.md).
 - `pnpm schema <relation>`: a relation's columns and types (never rows).
 - `pnpm skills:sync`: run after editing anything in `.agents/skills`.
-- `pnpm template:update`: bring in the template's newer changes as one commit, keeping yours; on conflicts it commits nothing and prints how to finish (docs/managed.md#update-from-the-template).
+- `pnpm template:update`: plan template changes. Follow docs/updating.md from the pinned release to stage, review and verify them before a preview.
 
 Also: `pnpm diagnose`, `pnpm build`, `pnpm build:cloudflare`.
 
