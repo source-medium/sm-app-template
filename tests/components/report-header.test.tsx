@@ -17,6 +17,39 @@ const props = {
   sources: [],
 };
 
+it("keeps dictionary input on a title change but resets it for a different report context", async () => {
+  const request = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    Response.json({
+      mode: "sample",
+      fields: [{ name: "order_id", type: "STRING", description: null }],
+      truncated: false,
+    }),
+  );
+  try {
+    const header = (title: string, storeId: string) => (
+      <ReportHeader
+        {...props}
+        mode="sample"
+        title={title}
+        storeId={storeId}
+        sources={[{ relation: "obt_orders", scope: "One order per row" }]}
+      />
+    );
+    const { rerender } = render(header("Revenue", "a"), { wrapper: TooltipProvider });
+    fireEvent.click(screen.getByRole("button", { name: "About this data" }));
+    const search = await screen.findByPlaceholderText("Name, type, or description");
+    fireEvent.change(search, { target: { value: "order" } });
+    rerender(header("Revenue by order", "a"));
+    expect(screen.getByRole("dialog")).toHaveTextContent("Revenue by order");
+    expect(screen.getByPlaceholderText("Name, type, or description")).toHaveValue("order");
+    expect(request).toHaveBeenCalledTimes(1);
+    rerender(header("Revenue by order", "b"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  } finally {
+    request.mockRestore();
+  }
+});
+
 it("keeps an unknown currency beside the report title and says nothing when it is known", () => {
   const { container, rerender } = render(<ReportHeader {...props} mode="live" storeId="a" />, {
     wrapper: TooltipProvider,

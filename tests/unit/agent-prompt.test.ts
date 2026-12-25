@@ -27,6 +27,21 @@ describe("composeAgentPrompt", () => {
     expect(prompt).toContain("Verify this field with pnpm schema");
     expect(prompt).toContain('"origin":"sample"');
   });
+  it("keeps schema checks off the credential host when adding fields to a private draft", () => {
+    const prompt = composeAgentPrompt(
+      "add",
+      "Chart this",
+      {
+        ...context,
+        hosting: "sourcemedium",
+        appId: "0b2c3d4e-0000-4000-8000-000000000002",
+      },
+      undefined,
+      { relation: "obt_orders", name: "id", type: "STRING", description: "Order", origin: "sample" },
+    );
+    expect(prompt).toContain("Verify this field with SourceMedium MCP");
+    expect(prompt).not.toContain("pnpm schema");
+  });
   it("briefs the agent with exact applied context and an explicit component target", () => {
     const prompt = composeAgentPrompt("fix", "The revenue chart dips to zero on Sundays.", context, {
       label: "Revenue by day",
@@ -109,12 +124,37 @@ describe("composeAgentPrompt", () => {
         expect(prompt.includes("get_git_access")).toBe(intent.changesCode);
         expect(prompt.includes("helper and checksum from get_app")).toBe(intent.changesCode);
         expect(prompt.includes("full commit and changed report path")).toBe(intent.changesCode);
+        expect(prompt.includes("I authorize a commit and push to my private draft only")).toBe(intent.changesCode);
+        expect(prompt.includes("consent_url")).toBe(intent.changesCode);
+        expect(prompt.includes("resume_prompt")).toBe(intent.changesCode);
+        expect(prompt.includes("watch command")).toBe(intent.changesCode);
         expect(prompt.includes("give me the publish_url")).toBe(intent.changesCode);
         expect(prompt.includes("never open that page yourself")).toBe(intent.changesCode);
         expect(composeAgentPrompt(intent.id, "Check this", context)).not.toContain("get_git_access");
       }
     },
   );
+
+  it("chooses an editing connection first and resumes only the verified draft", () => {
+    const prompt = composeAgentPrompt("change", "Rename this", {
+      ...context,
+      hosting: "sourcemedium",
+      appId: "0b2c3d4e-0000-4000-8000-000000000002",
+    });
+    expect(prompt).toContain("direct SourceMedium MCP connection");
+    expect(prompt).toContain("read-only connector");
+    expect(prompt.indexOf("read-only connector")).toBeLessThan(prompt.indexOf("First call get_app"));
+    expect(prompt).toContain("Leave the team unchanged");
+    expect(prompt).toContain("End this turn with the clickable approval link");
+    expect(prompt).toContain("reply “Continue”");
+    expect(prompt).toContain("Do not poll until I reply");
+    expect(prompt).toContain("commit and route passed for this client");
+    expect(prompt).toContain("Stop on cancellation or expiry");
+    expect(prompt).toContain("verifying the fetched branch and full commit");
+    expect(prompt).toContain("Never run project code on the credential host");
+    expect(prompt).toContain("pushed_commit");
+    expect(prompt).toContain("wait_seconds=25 when offered");
+  });
 
   it("stops before Git if a preview belongs to another workspace or fork", () => {
     const appId = "0b2c3d4e-0000-4000-8000-000000000002";
@@ -134,19 +174,26 @@ describe("composeAgentPrompt", () => {
   });
 
   it.each(["template", "repository", null] as const)(
-    "still sends a %s app's GitHub clone, or an agent without the tools, straight to the GitHub workflow",
+    "asks to connect MCP for a %s app while keeping GitHub pushes separately authorized",
     (codeSource) => {
-      const hosted = { ...context, mode: "live" as const, hosting: "sourcemedium" as const, codeSource };
-      const lines = (appId?: string) => composeAgentPrompt("change", "Rename", { ...hosted, appId }).split("\n");
-      const before = lines();
-      const after = lines("0b2c3d4e-0000-4000-8000-000000000003");
-      // Personal previews only add lines: the workflow an app had is still there, whole.
-      expect(after.filter((line) => before.includes(line))).toEqual(before);
-      const at = (text: string) => after.findIndex((line) => line.includes(text));
-      expect(at("already in a clone of this app's own GitHub repository")).toBeLessThan(at("First call get_app"));
-      expect(at("does not offer get_app and get_git_access")).toBeLessThan(at("First call get_app"));
-      expect(at("- GitHub workflow:")).toBeLessThan(at("SourceMedium hosts this app"));
-      expect(at("follow its five rules")).toBeGreaterThan(at("SourceMedium hosts this app"));
+      const prompt = composeAgentPrompt("change", "Rename", {
+        ...context,
+        hosting: "sourcemedium",
+        codeSource,
+        appId: "0b2c3d4e-0000-4000-8000-000000000003",
+      });
+      const connect = "If none offers get_app and get_git_access, stop and ask me to connect SourceMedium MCP here";
+      expect(prompt).toContain(connect);
+      expect(prompt.indexOf(connect)).toBeLessThan(prompt.indexOf("First call get_app"));
+      expect(prompt).toContain("already in a clone of this app's own GitHub repository");
+      expect(prompt).toContain("If GitHub is connected, see the GitHub workflow below");
+      expect(prompt).toContain("Get separate approval before committing or pushing to GitHub");
+      expect(prompt).toContain("SourceMedium preview status");
+      expect(prompt).not.toContain("Create repository");
+      expect(prompt).not.toContain("commit on a branch and push");
+      expect(prompt).toContain("Only in a separate credential-free sandbox");
+      expect(prompt).not.toContain("While working, run the tests");
+      expect(prompt.indexOf("follow its five rules")).toBeGreaterThan(prompt.indexOf("GitHub workflow:"));
     },
   );
 

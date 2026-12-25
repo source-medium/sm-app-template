@@ -88,9 +88,9 @@ export function ReportHeader({
     storeId && view && !view.issue
       ? withParams(pathname, dates ? withDates(params, view.live) : params, { store: storeId })
       : undefined;
-  const agentContext: AgentReportContext = {
+  // Editing the heading must not remount the open dictionary or discard its search.
+  const dataContext: Omit<AgentReportContext, "title"> = {
     pathname,
-    title,
     filters: {
       ...agentFilters,
       ...view?.derived,
@@ -108,6 +108,7 @@ export function ReportHeader({
         : "Store context is unavailable; report not loaded.",
     omitted: agentOmissions,
   };
+  const agentContext = { ...dataContext, title };
   return (
     <header data-agent-page={JSON.stringify(agentContext)} className="flex flex-wrap items-start justify-between gap-3">
       <div className="flex min-w-0 flex-col gap-1">
@@ -132,7 +133,7 @@ export function ReportHeader({
         <ReportPendingStatus />
         {sources.length > 0 && (
           <AboutData
-            key={JSON.stringify(agentContext)}
+            key={JSON.stringify(dataContext)}
             context={agentContext}
             sources={sources}
             mode={mode}

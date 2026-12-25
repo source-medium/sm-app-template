@@ -26,5 +26,31 @@
     "dependsOn": ["selective-updates"],
     "verify": "Run pnpm test tests/unit/template-update.test.ts and verify a moved required fix against the final file.",
     "custom": "Run the updater from the pinned release if you maintain separate update tooling. Preserve previous decisions and review adapted fixes."
+  },
+  {
+    "id": "private-edit-handoff",
+    "level": "recommended",
+    "why": "Start edits with the right connection, request only private changes and resume the exact checked draft in another chat.",
+    "files": [
+      "src/lib/agent-prompt.ts",
+      "src/components/shell/agent-prompt.tsx",
+      "tests/unit/agent-prompt.test.ts",
+      "tests/components/agent-prompt-hosted.test.tsx",
+      "docs/managed.md",
+      "docs/prompts.md",
+      "AGENTS.md"
+    ],
+    "dependsOn": [],
+    "verify": "Run pnpm test tests/unit/agent-prompt.test.ts tests/components/agent-prompt-hosted.test.tsx. Check that only edit requests ask for a private push.",
+    "custom": "Keep your own report context and GitHub instructions. Adapt the private editing guidance only for SourceMedium-hosted apps."
+  },
+  {
+    "id": "retain-report-dictionary",
+    "level": "recommended",
+    "why": "Keep the open data dictionary and its search intact while a live edit changes the heading.",
+    "files": ["src/components/shell/report-header.tsx", "tests/components/report-header.test.tsx"],
+    "dependsOn": [],
+    "verify": "Run pnpm test tests/components/report-header.test.tsx. Changing stores should still reset the dictionary.",
+    "custom": "If you replaced ReportHeader, keep the dictionary key stable for title changes and reset it on a change of data context."
   }
 ]
