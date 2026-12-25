@@ -1,7 +1,7 @@
 /** Merge a template delta into a clean copy. Indexed releases stay staged for review (docs/updating.md). */
 import { spawnSync } from "node:child_process";
 
-import { CHOICES, INDEX, Stop, choices, notes, updatePlan, verifyChoices } from "./template-choices";
+import { CHOICES, INDEX, Stop, checkpoint, choices, notes, updatePlan, verifyChoices } from "./template-choices";
 
 export const TEMPLATE_URL = "https://github.com/source-medium/sm-app-template.git";
 export const TEMPLATE_REF = "main";
@@ -120,7 +120,19 @@ function update(git: Git, env: Env, output: Output): number {
       return 0;
     }
     if (step === "plan") {
-      output.log(JSON.stringify({ base, target: next, changes: plan.filter((item) => item.review) }, null, 2));
+      output.log(
+        JSON.stringify(
+          {
+            base,
+            target: next,
+            checkpoint: checkpoint(plan),
+            changes: plan.filter((item) => item.review),
+            declined: plan.filter((item) => item.decision === "declined").map((item) => item.id),
+          },
+          null,
+          2,
+        ),
+      );
       output.log(
         "Read docs/updating.md at the target. To stage the merge use SM_TEMPLATE_TARGET=" +
           next +

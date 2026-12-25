@@ -344,12 +344,91 @@ const page = note("layout", "optional", "src/page.ts");
 const fix = note("query", "required", "src/query.ts");
 const index = "updates/index.json";
 const state = "TEMPLATE_CHOICES.md";
-function record(through: string, decisions: Record<string, string>) {
+function record(through: string, decisions: Record<string, string>, checkpoint?: string) {
   const choices = Object.entries(decisions).map(([id, decision]) => ({ id, decision, reason: "Keep our branding" }));
-  return "# Template choices\n\n```json\n" + JSON.stringify({ through, choices }) + "\n```\n";
+  return "# Template choices\n\n```json\n" + JSON.stringify({ through, checkpoint, choices }) + "\n```\n";
 }
 
 describe("selective template updates", () => {
+  it("checks required changes at the end of a chain of moves, including when an old path is reused", () => {
+    const w = workspace();
+    w.useTemplate();
+    const old = w.commit(w.template, { [index]: JSON.stringify([fix]), "src/query.ts": "fixed" }, "fix");
+    w.commit(w.customer, { [state]: record(old, { query: "applied" }) }, "accept");
+    const move = (id: string, from: string, to: string) => ({
+      ...note(id, "optional", to),
+      files: [from, to],
+      renames: [[from, to]],
+    });
+    const target = w.commit(
+      w.template,
+      {
+        [index]: JSON.stringify([
+          fix,
+          move("first", "src/query.ts", "middle.ts"),
+          move("second", "middle.ts", "current.ts"),
+        ]),
+        "src/query.ts": "reused",
+        "current.ts": "fixed",
+      },
+      "move twice",
+    );
+    const verify = (decision: string) => {
+      w.write(w.customer, {
+        "src/query.ts": "reused",
+        [state]: record(target, { query: decision, first: "adapted", second: "adapted" }),
+      });
+      w.git(w.customer, "add", "-A");
+      return w.update({ SM_TEMPLATE_TARGET: target, SM_TEMPLATE_STEP: "verify" });
+    };
+    expect(verify("applied").output).toContain("Files for query differ");
+    w.write(w.customer, { "current.ts": "wrong" });
+    expect(verify("applied").output).toContain("Files for query differ");
+    expect(verify("adapted").status).toBe(0);
+    w.write(w.customer, { "current.ts": "fixed" });
+    expect(verify("applied").status).toBe(0);
+  });
+
+  it("carries 512 decisions across two releases and a restore without losing declines", () => {
+    const w = workspace();
+    w.useTemplate();
+    const history = Array.from({ length: 512 }, (_, i) => note("item-" + i, "optional", "item-" + i));
+    const old = w.commit(w.template, { [index]: JSON.stringify(history) }, "baseline");
+    const before = w.commit(
+      w.customer,
+      { [state]: record(old, Object.fromEntries(history.map((n, i) => [n.id, i === 0 ? "declined" : "adapted"]))) },
+      "decisions",
+    );
+    const next = w.commit(w.template, { [index]: JSON.stringify([...history, page]) }, "new page");
+    const plan = (target: string) => w.update({ SM_TEMPLATE_TARGET: target }).output;
+    const checkpoint = "v1:d" + "m".repeat(511);
+    const planned = plan(next);
+    expect(planned).toContain(checkpoint);
+    expect(planned).toContain("item-0");
+    expect(planned).not.toContain("item-511");
+    const verify = (target: string, prior: string | undefined, decisions: Record<string, string>) => {
+      w.write(w.customer, {
+        [state]: record(target, decisions, prior),
+      });
+      w.git(w.customer, "add", state);
+      return w.update({ SM_TEMPLATE_TARGET: target, SM_TEMPLATE_STEP: "verify" });
+    };
+    expect(verify(next, undefined, { layout: "adapted" }).output).toContain("Record a decision for item-0");
+    expect(verify(next, checkpoint.replace("d", "a"), { layout: "adapted" }).status).toBe(1);
+    expect(verify(next, checkpoint, { layout: "adapted", "item-0": "applied" }).output).toContain(
+      "Ask before reconsidering",
+    );
+    expect(verify(next, checkpoint, { layout: "adapted" }).status).toBe(0);
+    w.commit(w.customer, {}, "review");
+    const last = w.commit(w.template, { [index]: JSON.stringify([...history, page, fix]) }, "required");
+    expect(plan(last)).toContain(checkpoint + "m");
+    expect(verify(last, checkpoint + "m", { query: "adapted" }).status).toBe(0);
+    w.commit(w.customer, {}, "review again");
+    w.git(w.customer, "checkout", "-q", before);
+    expect(plan(next)).toContain(checkpoint);
+    expect(verify(next, checkpoint, { layout: "declined" }).status).toBe(0);
+  });
+
   it("plans without writing, pins the merge and checks actual staged paths for declined changes", () => {
     const w = workspace();
     w.useTemplate();
