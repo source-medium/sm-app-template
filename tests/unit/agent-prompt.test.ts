@@ -145,7 +145,10 @@ describe("composeAgentPrompt", () => {
     expect(prompt).toContain("read-only connector");
     expect(prompt.indexOf("read-only connector")).toBeLessThan(prompt.indexOf("First call get_app"));
     expect(prompt).toContain("Leave the team unchanged");
+    expect(prompt).toContain("End this turn with the clickable approval link");
     expect(prompt).toContain("reply “Continue”");
+    expect(prompt).toContain("Do not poll until I reply");
+    expect(prompt).toContain("commit and route passed for this client");
     expect(prompt).toContain("Stop on cancellation or expiry");
     expect(prompt).toContain("verifying the fetched branch and full commit");
     expect(prompt).toContain("Never run project code on the credential host");

@@ -98,8 +98,10 @@ is connected to GitHub, its branch previews replace them.
 2. Verify the helper against the URL and checksum from `get_app` in a private
    directory outside the checkout. Use the returned team ID, a new
    `draft/<slug>` or the exact requested branch, and the helper's public key for
-   `get_git_access`. Show `consent_url` immediately. Keep the same session and
-   wait with `get_app` while approval or setup is pending. Use `wait_seconds=25`
+   `get_git_access`. Show `consent_url` before another tool call.
+   In Claude Code or a client that hides progress messages, end the turn with
+   the link and ask for **Continue** after approval. Otherwise wait in the
+   same session. Check approval and setup with `get_app`. Use `wait_seconds=25`
    if offered, otherwise respect the retry interval. Stop on cancellation or
    expiry. After approval retry with the same branch and key. Pipe `sealed` to
    the helper on stdin only. Never put keys or grants in the checkout, shell
@@ -111,8 +113,9 @@ is connected to GitHub, its branch previews replace them.
    client's preview. Only for a requested edit, use its own approved access to
    fetch the exact branch. Fetch and merge the current team head before
    editing. Never force-push.
-4. On an eligible follow-up, use the verified helper's `watch` instructions
-   before editing only the intended files. The owner can see saves, including
+4. Use the verified helper's `watch` before editing only if `get_app` confirms
+   the checked commit and route for this client. Another client's approval
+   does not transfer. Select only the intended files. The owner sees saves, including
    unstaged changes. Label `ready` as loading, `responding` as HTTP only and
    `browser_passed` as a browser check of that tree. For metrics, verify against
    independent values. Stop the watcher when finished. If unavailable, use
