@@ -52,5 +52,14 @@
     "dependsOn": [],
     "verify": "Run pnpm test tests/components/report-header.test.tsx. Changing stores should still reset the dictionary.",
     "custom": "If you replaced ReportHeader, keep the dictionary key stable for title changes and reset it on a change of data context."
+  },
+  {
+    "id": "parallel-connection-metadata",
+    "level": "recommended",
+    "why": "Shorten connection checks during previews and publishing by reading the data dictionary and metric catalog at the same time.",
+    "files": ["src/lib/data/connection.server.ts", "tests/unit/managed-api.test.ts"],
+    "dependsOn": [],
+    "verify": "Run pnpm test tests/unit/managed-api.test.ts tests/invariants/connection.test.ts. Check that a failed store lookup stops both metadata reads.",
+    "custom": "Keep any extra access checks before both reads. Only overlap independent checks and preserve the order of the results."
   }
 ]
