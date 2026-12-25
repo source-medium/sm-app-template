@@ -1,0 +1,16 @@
+[
+  {
+    "id": "selective-updates",
+    "level": "recommended",
+    "why": "Review future template changes before committing and keep decisions with the dashboard.",
+    "files": [
+      "scripts/template-update.ts",
+      "scripts/lib/template-update.ts",
+      "scripts/lib/template-choices.ts",
+      "docs/updating.md"
+    ],
+    "dependsOn": [],
+    "verify": "Run pnpm test tests/unit/template-update.test.ts and check that a plan leaves the draft untouched.",
+    "custom": "Keep local release scripts. If you have your own updater, use the external checkout procedure."
+  }
+]

@@ -30,6 +30,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: ${{ github.repository == 'source-medium/sm-app-template' && matrix.os == 'ubuntu-latest' && matrix.node == 'pinned' && '0' || '1' }}
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
@@ -38,6 +40,11 @@ jobs:
           node-version: ${{ matrix.node != 'pinned' && matrix.node || '' }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Check template release notes
+        if: github.repository == 'source-medium/sm-app-template' && matrix.os == 'ubuntu-latest' && matrix.node == 'pinned'
+        env:
+          UPDATE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: pnpm exec tsx scripts/check-template-notes.ts
       - run: pnpm check
       - name: Test details (only when pnpm check failed)
         if: failure()
