@@ -45,6 +45,25 @@ it("shows no hosted steps for a self-hosted or sample app", () => {
   expect(dialog).toHaveTextContent("Prepare a request for Codex, Claude Code, or your coding agent.");
 });
 
+it("prioritizes private editing over optional GitHub setup and keeps questions read-only", () => {
+  const dialog = within(
+    open({
+      hosting: "sourcemedium",
+      codeSource: "template",
+      appId: "0b2c3d4e-0000-4000-8000-000000000002",
+    }),
+  );
+  expect(dialog.getByText(/Approve private editing/)).toHaveTextContent("reply “Continue”");
+  const github = dialog.getByText("Using your own GitHub repository?");
+  expect(dialog.getByText("Customize the code")).not.toBeVisible();
+  fireEvent.click(github);
+  expect(dialog.getByText("Customize the code")).toBeVisible();
+  fireEvent.change(dialog.getByLabelText("What do you need?"), { target: { value: "ask" } });
+  expect(dialog.queryByText(/Approve private editing/)).toBeNull();
+  expect(dialog.queryByText("Customize the code")).toBeNull();
+  expect(dialog.getByLabelText<HTMLTextAreaElement>("Prompt").value).not.toContain("authorize a commit");
+});
+
 it("keeps the originating app in the displayed and copied prompt after refreshing report context", async () => {
   const appId = "0b2c3d4e-0000-4000-8000-000000000002";
   const writeText = vi.fn().mockResolvedValue(undefined);
