@@ -29,7 +29,7 @@ template_update() {
 template_update plan
 ```
 
-If the copy already has the identical updater, the equivalent command for each step is
+For independent copies in an isolated environment with the identical updater, the equivalent command for each step is
 `SM_TEMPLATE_STEP=plan pnpm template:update`, substituting `apply` or `verify` as needed.
 
 Use the restored `TEMPLATE_CHOICES.md` header as the baseline. Its `through` means considered
@@ -54,16 +54,24 @@ references, dependencies and local behavior separately.
    pages. Preserve a conflicted `wrangler.jsonc` and follow [the migration guide](managed.md#upgrading-from-wranglerjsonc).
    Remove declined changes and dependent code together, following renames and later edits. Review
    individual hunks in shared files. Do not overwrite a file wholesale to drop a single change.
-4. Reconcile package dependencies and regenerate the lockfile with `pnpm install` if needed.
+4. Reconcile package dependencies. Regenerate the lockfile only in isolation if needed.
    Stage the result and the choices below. To cancel, discard only this disposable draft.
 
 ## Record and check
 
 Start `TEMPLATE_CHOICES.md` with this header. Substitute the pinned SHA and real decisions.
-Keep prior decisions. Use one entry per reviewed ID, with `applied`, `adapted` or `declined`
+If the plan prints a `checkpoint`, copy it unchanged as a top-level field alongside `through`.
+It preserves the previous decisions in release order. Earlier reasons remain in Git.
+The plan lists new changes, required fixes and previously declined IDs. Check the pinned
+index for the files and dependencies of an earlier decline.
+Keep checking required fixes. Put only new or revised decisions in `choices`, including any
+required change that now needs adaptation. Without a checkpoint, keep all previous decisions.
+Use one entry per decision, with `applied`, `adapted` or `declined`
 and a short reason without sensitive data. Use `applied` when the affected files match the
 release and `adapted` when you verified the change alongside custom code. Keep the file under
-128 KiB with at most 512 decisions and 500 characters per reason.
+128 KiB with at most 512 explicit decisions and 500 characters per reason. For larger jumps,
+review intermediate releases in order on the same private draft. Commit each verified step
+and regenerate the plan from it. After a restore, regenerate the plan from the restored commit.
 
 ````md
 # Template choices
@@ -81,8 +89,10 @@ then export `SM_TEMPLATE_REVIEWED` with just the comma-separated IDs verified ab
 the person's explicit agreement can you set `SM_TEMPLATE_RECONSIDER` for previously declined IDs.
 A clean verification checks the record and changed paths. It cannot verify the meaning of an edit.
 
-Run `pnpm check`, the release's note-specific checks, and browser or SQL fixtures for affected
-reports. Verify customizations and earlier declines still hold. Commit the resolved tree and
+For hosted edits use the private SourceMedium build. Never run customer scripts on the
+credential host. Run additional checks such as `pnpm check`, note-specific tests and SQL
+fixtures only in a separate sandbox without credentials or helper files. Disclose any
+missing checks and stop on failures. Verify customizations and earlier declines still hold. Commit the resolved tree and
 choices together. Push the draft, check each affected route with `get_app` for that commit
 (or check the GitHub preview), and share the private preview, changed numbers, adaptations,
 declines and remaining concerns. Wait for explicit publication approval. Only publication

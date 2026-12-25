@@ -39,6 +39,11 @@ export function notes(raw: string): Note[] {
 }
 
 const state = z.strictObject({
+  checkpoint: z
+    .string()
+    .max(3 + 65536)
+    .regex(/^v1:[amd-]+$/)
+    .optional(),
   through: z.string().regex(/^[a-f0-9]{40}$/),
   choices: z
     .array(z.strictObject({ id, decision: z.enum(["applied", "adapted", "declined"]), reason: text.max(500) }))
@@ -55,21 +60,52 @@ export function choices(raw: string): State {
   return result;
 }
 
+// Stable positions come from the append-only index at the recorded release.
+// Reasons remain in Git. The next review only needs the previous decisions.
+const codes = { applied: "a", adapted: "m", declined: "d" } as const;
+type Decision = State["choices"][number]["decision"];
+const decoded = new Map<string, Decision>((Object.keys(codes) as Decision[]).map((key) => [codes[key], key]));
+
+export function checkpoint(plan: ReturnType<typeof updatePlan>) {
+  const last = plan.findLastIndex((item) => item.decision !== undefined);
+  if (last < 0) return undefined;
+  const entries = plan.slice(0, last + 1).map(({ decision }) => (decision ? codes[decision] : "-"));
+  return "v1:" + entries.join("");
+}
+
+function decisions(list: Note[], state?: State) {
+  const result = new Map<string, Decision>();
+  const history = state?.checkpoint?.slice(3) ?? "";
+  if (history.length > list.length) throw new Stop("Checkpoint exceeds the restored release.");
+  for (const [index, note] of list.entries()) {
+    const decision = decoded.get(history.charAt(index));
+    if (decision) result.set(note.id, decision);
+  }
+  // Fresh decisions explicitly override history, subject to verifyChoices.
+  for (const { id, decision } of state?.choices ?? []) result.set(id, decision);
+  return result;
+}
+
 export function updatePlan(list: Note[], previous: State | undefined, baseline: Note[], changed: Set<string>) {
   if (JSON.stringify(list.slice(0, baseline.length)) !== JSON.stringify(baseline))
     throw new Stop("The release rewrote earlier notes. Confirm the release before proceeding.");
   const baselineIds = new Set(baseline.map((item) => item.id));
-  const prior = new Map(previous?.choices.map((item) => [item.id, item]));
+  const prior = decisions(baseline, previous);
   if ([...prior.keys()].some((key) => !baselineIds.has(key)))
     throw new Stop("Choices do not match the baseline. Confirm the restored version.");
+  const moves = list.flatMap((note, index) => (note.renames ?? []).map(([from, to]) => ({ index, from, to })));
   return list.map((item, index) => {
-    const decision = prior.get(item.id)?.decision;
+    const paths = new Set(item.files);
+    for (const move of moves) if (move.index > index && paths.has(move.from)) paths.add(move.to);
+    const affected = [...paths];
+    const decision = prior.get(item.id);
     return {
       ...item,
-      review: index >= baseline.length || item.level === "required" || !!decision,
+      review: index >= baseline.length || item.level === "required",
       decision,
-      customized: item.files.filter((file) => changed.has(file)),
-      declinedDependencies: item.dependsOn.filter((key) => prior.get(key)?.decision === "declined"),
+      affected,
+      customized: affected.filter((file) => changed.has(file)),
+      declinedDependencies: item.dependsOn.filter((key) => prior.get(key) === "declined"),
     };
   });
 }
@@ -81,10 +117,13 @@ export function verifyChoices(
   options: { reconsider: string[]; reviewed: string[]; touched: Set<string>; differs: Set<string> },
 ) {
   if (staged.through !== target) throw new Stop("Stage choices for the pinned template commit.");
-  const selected = new Map(staged.choices.map((item) => [item.id, item.decision]));
+  if (staged.checkpoint && staged.checkpoint !== checkpoint(plan))
+    throw new Stop("Copy the checkpoint from this plan unchanged. Record edits in choices.");
+  const selected = decisions(plan, staged);
   for (const item of plan) {
     const decision = selected.get(item.id);
-    if (!decision && item.review) throw new Stop(`Record a decision for ${item.id}.`);
+    // Prior decisions stay mandatory even when the plan no longer prints them.
+    if (!decision && (item.review || item.decision)) throw new Stop(`Record a decision for ${item.id}.`);
     if (decision === "declined" && item.level === "required") throw new Stop(`Required change: ${item.id}.`);
     if (item.decision === "declined" && decision !== "declined" && !options.reconsider.includes(item.id))
       throw new Stop(`Ask before reconsidering ${item.id}. Set SM_TEMPLATE_RECONSIDER to approved IDs only.`);
@@ -93,7 +132,7 @@ export function verifyChoices(
     if (
       decision === "applied" &&
       (item.level === "required" || item.decision !== "applied") &&
-      item.files.some((path) => options.differs.has(path))
+      item.affected.some((path) => options.differs.has(path))
     )
       throw new Stop(`Files for ${item.id} differ from the release. Verify the changes and record an adaptation.`);
     if (decision !== "declined" && item.dependsOn.some((key) => selected.get(key) === "declined"))
@@ -101,15 +140,9 @@ export function verifyChoices(
   }
   if (plan.filter((item) => selected.has(item.id)).length !== selected.size)
     throw new Stop("Unknown template decision.");
-  for (const [index, item] of plan.entries()) {
+  for (const item of plan) {
     if (selected.get(item.id) === "declined" && !options.reviewed.includes(item.id)) {
-      // Later notes list both sides of moves. Follow them even across
-      // releases that have already been considered by this copy.
-      const paths = new Set(item.files);
-      for (const later of plan.slice(index + 1)) {
-        for (const [from, to] of later.renames ?? []) if (paths.has(from)) paths.add(to);
-      }
-      if ([...paths].some((path) => options.touched.has(path)))
+      if (item.affected.some((path) => options.touched.has(path)))
         throw new Stop(
           `Review staged files for declined change ${item.id}. Remove it or confirm shared-file review with SM_TEMPLATE_REVIEWED.`,
         );
