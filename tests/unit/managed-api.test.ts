@@ -21,6 +21,7 @@ import { refusedWarehouse } from "@/lib/data/warehouse.server";
 import { WarehouseError, type WarehouseErrorKind } from "@/lib/data/warehouse-error";
 import { WORKSPACE_CHANNEL } from "@/lib/data/workspace-metrics";
 import { contractExample, examples } from "../helpers/managed";
+import { storeRow } from "../helpers/live";
 import requestSchema from "../../contracts/managed-app-v1/query-request.schema.json";
 
 const TOKEN = `smapp_${"a".repeat(43)}`;
@@ -396,19 +397,52 @@ describe("context", () => {
 });
 
 describe("managed connection checks", () => {
-  it("show the adapter's own title and remedy, not the self-hosted copy for that kind", async () => {
-    const denied = contractExample("error", "access_denied");
+  function diagnostics(query: Warehouse["query"]) {
     const warehouse: Warehouse = {
       applicationId: "app",
       table: (name) => `\`project.dataset.${name}\``,
-      query: async () => {
-        throw managedApiError(denied.status ?? 403, denied.value);
-      },
+      query,
       checkConnection: async () => {
         throw new Error("unused");
       },
     };
-    const report = await checkManagedConnection(warehouse, new AbortController().signal);
+    return checkManagedConnection(warehouse, new AbortController().signal);
+  }
+
+  it("overlaps the metadata reads after store access and reports a late dictionary failure in order", async () => {
+    const dictionary = Promise.withResolvers<undefined>();
+    const started: string[] = [];
+    const pending = diagnostics(async ({ name }) => {
+      started.push(name);
+      const result = { fields: [], rows: [], truncated: false, job: null, bytesBilled: null, cacheHit: null };
+      if (name === "store_roster") return { ...result, rows: [storeRow("store")] };
+      if (name === "data_dictionary") {
+        await dictionary.promise;
+        throw new WarehouseError("deadline_exceeded");
+      }
+      return result;
+    });
+    try {
+      await vi.waitFor(() => expect(started).toContain("data_dictionary"));
+      expect(started[0]).toBe("store_roster");
+      expect(started).toContain("metric_catalog");
+    } finally {
+      dictionary.resolve(undefined);
+    }
+    expect((await pending).checks.slice(1, 4)).toMatchObject([
+      { name: "Store access", status: "pass" },
+      { name: "Data dictionary", status: "fail" },
+      { name: "Metric catalog", status: "pass" },
+    ]);
+  });
+
+  it("shows the adapter's own remedy and stops before metadata when access is refused", async () => {
+    const denied = contractExample("error", "access_denied");
+    const query = vi.fn(async () => {
+      throw managedApiError(denied.status ?? 403, denied.value);
+    });
+    const report = await diagnostics(query);
+    expect(query).toHaveBeenCalledTimes(1);
     const failed = report.checks.find((check) => check.status === "fail");
     expect(failed?.message).toMatch(/^SourceMedium refused this app's request\. /);
     expect(failed?.message).not.toMatch(/Google|BigQuery|app key|job project/i);

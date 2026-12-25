@@ -37,10 +37,12 @@ function queryCacheCheck(): ConnectionCheck {
  */
 function checkRunner(checks: ConnectionCheck[], signal: AbortSignal, keepCopy = false) {
   return async <T>(name: string, run: () => Promise<T>, message: string): Promise<T | null> => {
+    // Reserve the position before awaiting so concurrent checks keep the report in declaration order.
+    const index = checks.length++;
     try {
       signal.throwIfAborted();
       const result = await run();
-      checks.push({ name, status: "pass", message });
+      checks[index] = { name, status: "pass", message };
       return result;
     } catch (error) {
       // Do not serialize provider messages, SQL, configured values, or custom remedies.
@@ -53,12 +55,12 @@ function checkRunner(checks: ConnectionCheck[], signal: AbortSignal, keepCopy = 
           : (error as WarehouseError).kind,
       );
       const shown = keepCopy && !signal.aborted ? (error as WarehouseError) : safe;
-      checks.push({
+      checks[index] = {
         name,
         status: "fail",
         message: `${shown.title}. ${shown.remedy}`,
         ...(shown.requestId ? { requestId: shown.requestId } : {}),
-      });
+      };
       return null;
     }
   };
@@ -101,12 +103,14 @@ async function metadataChecks(
   warehouse: Warehouse,
   firstStore: string,
 ): Promise<void> {
-  await step(
-    "Data dictionary",
-    () => readDictionary(warehouse, firstStore, ROSTER_RELATION),
-    "The data dictionary is readable.",
-  );
-  await step("Metric catalog", () => readMetricCatalog(warehouse, 1), "The metric catalog is readable.");
+  await Promise.all([
+    step(
+      "Data dictionary",
+      () => readDictionary(warehouse, firstStore, ROSTER_RELATION),
+      "The data dictionary is readable.",
+    ),
+    step("Metric catalog", () => readMetricCatalog(warehouse, 1), "The metric catalog is readable."),
+  ]);
   checks.push(queryCacheCheck());
 }
 
