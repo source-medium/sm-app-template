@@ -17,9 +17,9 @@ revokes it under **Manage developer tokens** in the app's settings.
 Until the first release, security fixes go to `main`; afterward they go to the
 latest release of this template. An app SourceMedium hosts takes them on its own
 while it runs the standard template. Your copy is your code: to take a fix,
-commit your work and run `pnpm template:update`
-([how](docs/managed.md#update-from-the-template)). The files that carry a
-"Template version" header are where fixes usually land.
+commit your work and follow [the update guide](docs/updating.md) through plan,
+apply and verify. `pnpm template:update` alone only prints the plan. The files
+that carry a "Template version" header are where fixes usually land.
 
 ## Scope and design limits
 
