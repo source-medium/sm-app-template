@@ -61,5 +61,14 @@
     "dependsOn": [],
     "verify": "Run pnpm test tests/unit/managed-api.test.ts tests/invariants/connection.test.ts. Check that a failed store lookup stops both metadata reads.",
     "custom": "Keep any extra access checks before both reads. Only overlap independent checks and preserve the order of the results."
+  },
+  {
+    "id": "first-draft-editor",
+    "level": "optional",
+    "why": "Show the owner the first edit to an existing report while the checked preview builds.",
+    "files": ["src/lib/agent-prompt.ts", "tests/unit/agent-prompt.test.ts", "docs/managed.md", "AGENTS.md"],
+    "dependsOn": ["private-edit-handoff"],
+    "verify": "Run pnpm test tests/unit/agent-prompt.test.ts. Confirm the agent uses the team version only on a new draft when the helper offers it.",
+    "custom": "Keep custom prompts and GitHub instructions. Preserve the checked commit requirement for resumed drafts."
   }
 ]

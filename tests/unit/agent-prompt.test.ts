@@ -128,6 +128,7 @@ describe("composeAgentPrompt", () => {
         expect(prompt.includes("consent_url")).toBe(intent.changesCode);
         expect(prompt.includes("resume_prompt")).toBe(intent.changesCode);
         expect(prompt.includes("watch command")).toBe(intent.changesCode);
+        expect(prompt.includes("draft is null")).toBe(intent.changesCode);
         expect(prompt.includes("give me the publish_url")).toBe(intent.changesCode);
         expect(prompt.includes("never open that page yourself")).toBe(intent.changesCode);
         expect(composeAgentPrompt(intent.id, "Check this", context)).not.toContain("get_git_access");
@@ -148,6 +149,8 @@ describe("composeAgentPrompt", () => {
     expect(prompt).toContain("End this turn with the clickable approval link");
     expect(prompt).toContain("reply “Continue”");
     expect(prompt).toContain("Do not poll until I reply");
+    expect(prompt).toContain("if the helper offers it");
+    expect(prompt).toContain("existing report");
     expect(prompt).toContain("commit and route passed for this client");
     expect(prompt).toContain("Stop on cancellation or expiry");
     expect(prompt).toContain("verifying the fetched branch and full commit");
