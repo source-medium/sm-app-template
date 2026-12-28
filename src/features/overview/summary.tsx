@@ -1,7 +1,7 @@
 import "server-only";
 import { loadedRevisions, overviewMetrics } from "./metrics";
 import { MetricDefinition } from "@/components/patterns/metric-definition";
-import { Download } from "lucide-react";
+import Download from "lucide-react/icons/download";
 import { DataTable, type DataTableRow } from "@/components/patterns/data-table";
 import { SelectFilter } from "@/components/patterns/select-filter";
 import { buttonVariants } from "@/components/ui/button";

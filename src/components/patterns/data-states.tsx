@@ -3,7 +3,9 @@
  * loading, empty, error (with the doctor's remedy), and incompatible schema
  * (naming the relation and column). Use DataRegion to get all four.
  */
-import { AlertTriangle, FileWarning, Inbox } from "lucide-react";
+import AlertTriangle from "lucide-react/icons/triangle-exclamation-point";
+import FileWarning from "lucide-react/icons/file-exclamation-point";
+import Inbox from "lucide-react/icons/inbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cardGridStyles } from "@/components/ui/card";
 import { cn } from "@/lib/utils";

@@ -1,7 +1,8 @@
 "use client";
 
 import { Fragment, useId } from "react";
-import { ChevronDown, SlidersHorizontal } from "lucide-react";
+import ChevronDown from "lucide-react/icons/chevron-down";
+import SlidersHorizontal from "lucide-react/icons/sliders-horizontal";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useHydrated } from "@/hooks/use-hydrated";

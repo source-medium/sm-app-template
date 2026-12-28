@@ -26,7 +26,10 @@ import {
   SidebarMenuSubItem,
 } from "@/components/ui/sidebar";
 import { AppName } from "./app-name";
-import { ArrowLeft, BookOpen, ExternalLink, CodeXml } from "lucide-react";
+import ArrowLeft from "lucide-react/icons/arrow-left";
+import BookOpen from "lucide-react/icons/book-open";
+import ExternalLink from "lucide-react/icons/external-link";
+import CodeXml from "lucide-react/icons/code-xml";
 import { SourceMediumMark } from "./source-medium-mark";
 import { SOURCEMEDIUM_WEBSITE, TEMPLATE_DOCUMENTATION, TEMPLATE_REPOSITORY } from "@/lib/template";
 import type { Theme } from "@/lib/theme";

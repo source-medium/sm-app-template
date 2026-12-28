@@ -8,7 +8,7 @@
  * (report-navigation.tsx). Nothing here fetches or stores data.
  */
 import { useLinkStatus } from "next/link";
-import { LoaderCircle } from "lucide-react";
+import LoaderCircle from "lucide-react/icons/loader-circle";
 import { cn } from "@/lib/utils";
 
 /** Inside a <Link>: a spinner while that link's navigation is pending. */

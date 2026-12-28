@@ -2,7 +2,7 @@
 
 import { REPORT_FILTER_FORM_ID } from "@/lib/filters";
 import { useId } from "react";
-import { Search } from "lucide-react";
+import Search from "lucide-react/icons/search";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { TypedFilters } from "./typed-filters";

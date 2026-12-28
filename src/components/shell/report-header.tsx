@@ -1,4 +1,4 @@
-import { ArrowLeft } from "lucide-react";
+import ArrowLeft from "lucide-react/icons/arrow-left";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import type { MetricBinding } from "@/lib/metric-binding";

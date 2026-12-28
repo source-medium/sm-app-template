@@ -1,4 +1,4 @@
-import { Package } from "lucide-react";
+import Package from "lucide-react/icons/package";
 import { CardImage } from "@/components/patterns/card-image";
 import { cn } from "@/lib/utils";
 import { Suspense } from "react";
