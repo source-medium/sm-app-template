@@ -3,7 +3,7 @@
 import * as React from "react";
 import { setNonce } from "get-nonce";
 import { cn } from "@/lib/utils";
-import { XIcon } from "lucide-react";
+import XIcon from "lucide-react/icons/x";
 import { Dialog as SheetPrimitive } from "radix-ui";
 
 /** Propagate the gateway's CSP nonce to Radix scroll-lock stylesheets. */

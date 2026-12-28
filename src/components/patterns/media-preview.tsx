@@ -1,6 +1,7 @@
 "use client";
 
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import ChevronLeft from "lucide-react/icons/chevron-left";
+import ChevronRight from "lucide-react/icons/chevron-right";
 import { useId, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { AssetVideo, pauseVideosOutside } from "./asset-video";

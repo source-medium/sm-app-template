@@ -1,6 +1,6 @@
 "use client";
 
-import { Play } from "lucide-react";
+import Play from "lucide-react/icons/play";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { CardImage } from "./card-image";

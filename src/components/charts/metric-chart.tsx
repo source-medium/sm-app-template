@@ -14,7 +14,7 @@
  */
 import { createContext, useContext, useEffect } from "react";
 import { usePathname } from "next/navigation";
-import { ChevronDownIcon } from "lucide-react";
+import ChevronDownIcon from "lucide-react/icons/chevron-down";
 import {
   DropdownMenu,
   DropdownMenuContent,

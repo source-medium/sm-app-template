@@ -3,7 +3,7 @@ import { REPORT_FILTER_FORM_ID } from "@/lib/filters";
 import { decimalToNumber, ratio } from "@/lib/data/decimal";
 import { drillDown } from "@/lib/drill-down";
 import { MAX_PRODUCTS, MAX_PRODUCT_ROWS, MAX_PRODUCT_SEARCH, PRODUCT_PAGE_SIZE, PRODUCTS_RELATION } from "./rows";
-import { Download } from "lucide-react";
+import Download from "lucide-react/icons/download";
 import { buttonVariants } from "@/components/ui/button";
 import { SectionHeader } from "@/components/patterns/section-header";
 import { ReportSearch } from "@/components/patterns/report-search";

@@ -1,5 +1,5 @@
 import { appConfig } from "@/app.config";
-import { ChartNoAxesColumnIncreasing } from "lucide-react";
+import ChartNoAxesColumnIncreasing from "lucide-react/icons/chart-no-axes-column-increasing";
 
 /**
  * The configured logo, or the app mark and name. A custom logo fits a 32px

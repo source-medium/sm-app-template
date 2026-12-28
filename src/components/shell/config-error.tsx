@@ -3,7 +3,8 @@
  * problem as one sentence naming the variable and the fix; never a value.
  * No query runs and no sample data is shown in its place.
  */
-import { AlertTriangle, ArrowLeft } from "lucide-react";
+import AlertTriangle from "lucide-react/icons/triangle-exclamation-point";
+import ArrowLeft from "lucide-react/icons/arrow-left";
 import { Button } from "@/components/ui/button";
 import { instanceInfo, type ConfigProblem } from "@/lib/config/env.server";
 import { SupportCode } from "@/components/patterns/data-states";

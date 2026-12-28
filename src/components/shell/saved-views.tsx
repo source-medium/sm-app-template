@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Bookmark, X } from "lucide-react";
+import Bookmark from "lucide-react/icons/bookmark";
+import X from "lucide-react/icons/x";
 import { appConfig } from "@/app.config";
 import {
   SidebarGroup,

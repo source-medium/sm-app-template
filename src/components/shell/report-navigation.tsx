@@ -15,7 +15,7 @@
  */
 import { createContext, useContext, useEffect, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { LoaderCircle } from "lucide-react";
+import LoaderCircle from "lucide-react/icons/loader-circle";
 import { REPORT_FILTER_FORM_ID } from "@/lib/filters";
 import { cn } from "@/lib/utils";
 

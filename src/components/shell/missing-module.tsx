@@ -1,5 +1,6 @@
 import { useId } from "react";
-import { Database, Store } from "lucide-react";
+import Database from "lucide-react/icons/database";
+import Store from "lucide-react/icons/store";
 import { appConfig } from "@/app.config";
 import { ConnectDataLink } from "@/components/patterns/connect-data-link";
 

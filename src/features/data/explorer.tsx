@@ -9,7 +9,9 @@
  * value is queried to decorate a row.
  */
 import { useId, useMemo, useRef, useState } from "react";
-import { BookOpen, Search, Sparkles } from "lucide-react";
+import BookOpen from "lucide-react/icons/book-open";
+import Search from "lucide-react/icons/search";
+import Sparkles from "lucide-react/icons/sparkles";
 import Link from "next/link";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

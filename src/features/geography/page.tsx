@@ -3,7 +3,7 @@ import { geographyOptions } from "./filters";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { Download } from "lucide-react";
+import Download from "lucide-react/icons/download";
 import { buttonVariants } from "@/components/ui/button";
 import { ReportControls } from "@/components/shell/report-controls";
 import { ReportPage } from "@/components/shell/report-page";

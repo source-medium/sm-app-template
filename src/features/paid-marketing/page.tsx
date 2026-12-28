@@ -5,7 +5,7 @@ import { drillDown } from "@/lib/drill-down";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { appConfig } from "@/app.config";
-import { Download } from "lucide-react";
+import Download from "lucide-react/icons/download";
 import { buttonVariants } from "@/components/ui/button";
 import { MetricChart } from "@/components/charts/metric-chart";
 import { buildChartData, type PointValue } from "@/components/charts/chart-data";

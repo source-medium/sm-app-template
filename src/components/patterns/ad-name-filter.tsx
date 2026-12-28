@@ -2,7 +2,9 @@
 
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ListFilter, Plus, X } from "lucide-react";
+import ListFilter from "lucide-react/icons/list-filter";
+import Plus from "lucide-react/icons/plus";
+import X from "lucide-react/icons/x";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";

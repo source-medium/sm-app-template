@@ -177,6 +177,9 @@ each thing said once, and a store owner's words.
 
 ## UI
 
+Import icons directly (`import Check from "lucide-react/icons/check"`). A runtime import from `lucide-react`
+makes the browser build process the entire icon library. Type-only imports are fine.
+
 Follow [DESIGN.md](DESIGN.md) for look and layout: theme classes from `src/styles/tokens.css`, never raw colors;
 the primitives in `components/ui` and the patterns in `components/patterns`. Charts use `--chart-1`…`--chart-8`
 in order, one y-axis, and keep the table view; two measures on different scales get two charts.

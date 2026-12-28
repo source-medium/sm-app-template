@@ -6,22 +6,20 @@
  * Rebranding is this file (name, logo) plus src/styles/tokens.css (colors,
  * fonts, radius) and the app icon at src/app/icon.svg.
  */
-import {
-  Activity,
-  Database,
-  Map,
-  ImageIcon,
-  LayoutDashboard,
-  LayoutTemplate,
-  Megaphone,
-  Package,
-  Repeat2,
-  ShoppingBag,
-  Store,
-  Table2,
-  Waypoints,
-  type LucideIcon,
-} from "lucide-react";
+import Activity from "lucide-react/icons/activity";
+import Database from "lucide-react/icons/database";
+import Map from "lucide-react/icons/map";
+import ImageIcon from "lucide-react/icons/image";
+import LayoutDashboard from "lucide-react/icons/layout-dashboard";
+import LayoutTemplate from "lucide-react/icons/layout-template";
+import Megaphone from "lucide-react/icons/megaphone";
+import Package from "lucide-react/icons/package";
+import Repeat2 from "lucide-react/icons/repeat-2";
+import ShoppingBag from "lucide-react/icons/shopping-bag";
+import Store from "lucide-react/icons/store";
+import Table2 from "lucide-react/icons/table-2";
+import Waypoints from "lucide-react/icons/waypoints";
+import type { LucideIcon } from "lucide-react";
 import { TEST_SETTINGS } from "./src/lib/test-settings";
 
 type RequiredRelation = {
