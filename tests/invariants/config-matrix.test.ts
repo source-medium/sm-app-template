@@ -5,7 +5,7 @@
  */
 import { beforeAll, describe, expect, it } from "vitest";
 import { LIVE_VARIABLES, parseConfig, type AppConfig } from "@/lib/config/env.server";
-import { liveEnv, makeServiceAccountKey, TEST_PASSWORD, type TestKey } from "../helpers/service-account";
+import { keyOf, liveEnv, makeServiceAccountKey, TEST_PASSWORD, type TestKey } from "../helpers/service-account";
 
 const ACCESS = { CF_ACCESS_TEAM_DOMAIN: "acme.cloudflareaccess.com", CF_ACCESS_AUD: "a".repeat(64) };
 let key: TestKey;
@@ -97,7 +97,7 @@ describe("configuration matrix", () => {
       throw new Error("expected live");
     expect(after.guard).toEqual(before.guard);
     expect(after.storeId).toBe(before.storeId);
-    expect(after.live.key.privateKeyPem).not.toBe(before.live.key.privateKeyPem);
+    expect(keyOf(after.live).privateKeyPem).not.toBe(keyOf(before.live).privateKeyPem);
   });
 
   it("no live values and no guard is a public sample", () => {
@@ -152,7 +152,7 @@ describe("configuration matrix", () => {
     if (config.status !== "ok" || config.mode !== "live") throw new Error("expected live");
     expect(config.guard.kind).toBe("basic");
     expect(config.live.maxBytesBilled).toBe(1024n ** 3n);
-    expect(config.live.key.clientEmail).toMatch(/@sm-customer-apps-test\.iam\.gserviceaccount\.com$/);
+    expect(keyOf(config.live).clientEmail).toMatch(/@sm-customer-apps-test\.iam\.gserviceaccount\.com$/);
   });
 
   it("a complete live set with Access is live and protected", () => {

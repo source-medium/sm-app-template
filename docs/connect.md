@@ -1,8 +1,8 @@
 # Connect a copy you deploy yourself
 
-This page is for a copy you host on your own Cloudflare, with your own
-SourceMedium app keys. If you would rather not run hosting or handle keys,
-[SourceMedium can host the app](managed.md). Sample data needs neither.
+This page is for a copy you host on your own Cloudflare, connected
+[without a key](#connect-without-a-key) or with your own SourceMedium app keys.
+If you would rather not run hosting, [SourceMedium can host the app](managed.md). Sample data needs neither.
 
 The app has three states:
 
@@ -16,6 +16,58 @@ There is no partial mode and no fallback: a broken live configuration never
 quietly shows sample numbers. Before you connect production, also
 [record live intent](setup.md#record-live-intent), so losing every setting
 cannot bring sample data back.
+
+## Connect without a key
+
+A copy deployed to your own Cloudflare can read your warehouse with no key to
+store or replace. Google recognizes the one Worker you approve. You need:
+
+- The Worker already deployed, even on sample data. Its identity is what you
+  approve, and deleting and recreating it means approving it again.
+- A SourceMedium admin or editor who can see every store, to choose **Allow**.
+
+Ask your coding agent to connect it with SourceMedium's
+[`sm-dashboard-builder` skill](https://github.com/source-medium/skills). Its
+connect command finds the Worker, opens the approval page in your browser and
+prints what to add. Nothing it prints is secret. In `worker-settings.json`:
+
+```json
+{
+  "name": "your-worker",
+  "vars": {
+    "APP_ENVIRONMENT": "production",
+    "SM_APPLICATION_ID": "…",
+    "BIGQUERY_JOB_PROJECT_ID": "…",
+    "BIGQUERY_LOCATION": "…",
+    "SM_DATA_PROJECT_ID": "…",
+    "SM_TRANSFORMED_DATASET_ID": "…",
+    "SM_METADATA_DATASET_ID": "…"
+  },
+  "warehouseSignIn": {
+    "workloadIdentityProvider": "projects/…/providers/…",
+    "serviceAccount": "…@….iam.gserviceaccount.com"
+  }
+}
+```
+
+The command prints Wrangler's own names. Put its `vars` in `vars`, its
+`workload_identity_provider` in `workloadIdentityProvider` and its
+`service_account` in `serviceAccount`. `cloudflare.config.ts` adds the rest.
+
+Keep any other settings you have. Then [choose sign-in for viewers](auth.md#choose-sign-in-with-your-agent),
+which live data always needs, and deploy. A new approval takes a few minutes to
+start working; until then the app says **This Worker is not connected**.
+
+- **Previews and local work are not covered.** Google accepts only the deployed
+  production Worker. Use a [Development key](#get-your-keys) for previews, and
+  [your own Google sign-in](local-preview.md) or that key on your computer.
+- **Switching from a key.** Add the settings above and deploy. The old key is
+  ignored from then on. Once the Connection page passes, delete `SM_CONNECTION`
+  from the Worker and revoke the Production key in **Dashboards**. If you use
+  the seven separate settings, delete those secrets just before you deploy: the
+  deploy stops rather than replace a secret with a plain setting.
+- **To disconnect it,** open **Dashboards → Run it yourself → Your own app on
+  Cloudflare** and revoke its access.
 
 ## Get your keys
 

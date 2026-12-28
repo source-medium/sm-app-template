@@ -120,5 +120,32 @@
     "dependsOn": [],
     "verify": "Run pnpm check and pnpm build:cloudflare. Check the sidebar, report controls and any custom icons in a preview.",
     "custom": "Keep your icons and local names. If your Lucide version supports individual icon paths, use them for all runtime imports, including custom views. Type-only imports can stay as they are."
+  },
+  {
+    "id": "keyless-cloudflare",
+    "level": "optional",
+    "why": "Let a copy you deploy to your own Cloudflare read live data with no app key to store or replace.",
+    "files": [
+      ".env.example",
+      "cloudflare.config.ts",
+      "docs/auth.md",
+      "docs/connect.md",
+      "docs/operations.md",
+      "package.json",
+      "pnpm-lock.yaml",
+      "scripts/lib/sample-env.ts",
+      "scripts/lib/setup.ts",
+      "scripts/setup.ts",
+      "scripts/smoke-worker.ts",
+      "src/lib/config/env.server.ts",
+      "src/lib/data/bigquery-rest.server.ts",
+      "src/lib/data/connection.server.ts",
+      "src/lib/data/warehouse-error.ts",
+      "src/lib/data/warehouse.server.ts",
+      "src/lib/data/worker-sign-in.server.ts"
+    ],
+    "dependsOn": [],
+    "verify": "Run pnpm install, pnpm check and pnpm build:cloudflare. Confirm the Connection page still passes with the settings you use now.",
+    "custom": "An app that SourceMedium hosts, or a copy that keeps its key, works the same with or without this. Take package.json and pnpm-lock.yaml together, and keep your own packages."
   }
 ]
