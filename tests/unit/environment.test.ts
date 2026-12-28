@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import cloudflareConfig from "../../cloudflare.config";
 import { configuredSecretValues, parseDotenv, readDevVars } from "../../scripts/lib/environment";
+import workerSettings from "../../worker-settings.json" with { type: "json" };
 
 let directory: string;
 beforeEach(() => {
@@ -79,6 +80,26 @@ describe("Worker preview runtime values", () => {
     } finally {
       cwd.mockRestore();
     }
+  });
+
+  it("signs in without a key only on the deployed production Worker", () => {
+    const signIn = {
+      workloadIdentityProvider: "projects/1/locations/global/workloadIdentityPools/customer-apps/providers/cf-a",
+      serviceAccount: "app-0123456789@sm-example.iam.gserviceaccount.com",
+    };
+    Object.assign(workerSettings, { warehouseSignIn: signIn });
+    try {
+      const envFor = (mode: string, isPreview = false) => cloudflareConfig({ mode, isPreview }).worker.env;
+      expect(envFor("production")).toMatchObject({
+        SM_WAREHOUSE_SIGN_IN: { type: "text", value: "cloudflare" },
+        SM_WAREHOUSE: { type: "federated-credential", provider: "gcp", ...signIn },
+      });
+      for (const env of [envFor("development"), envFor("preview"), envFor("production", true)])
+        expect(Object.keys(env).filter((name) => name.startsWith("SM_WAREHOUSE"))).toEqual([]);
+    } finally {
+      delete (workerSettings as { warehouseSignIn?: unknown }).warehouseSignIn;
+    }
+    expect(cloudflareConfig({ mode: "production", isPreview: false }).worker.env).not.toHaveProperty("SM_WAREHOUSE");
   });
 
   it("uses cf development file precedence and reports absent Worker configuration", () => {

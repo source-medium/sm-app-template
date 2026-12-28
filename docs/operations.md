@@ -8,6 +8,9 @@ made before the tool was recorded is under **Run it yourself → Other tools**.
 
 ## Replacing secrets
 
+An app [connected without a key](connect.md#connect-without-a-key) has no data
+secret to replace; revoke its access to stop it.
+
 | Action (Dashboards page)           | What changes                             | What it interrupts                                                               |
 | ---------------------------------- | ---------------------------------------- | -------------------------------------------------------------------------------- |
 | **Replace key**                    | A new connection; the old key is deleted | Every deployment stops reading data until you update its connection and redeploy |

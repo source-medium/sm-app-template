@@ -19,7 +19,7 @@ import {
   wireRows,
   type FakeBigQueryScript,
 } from "../fake-bigquery/fake-bigquery";
-import { liveEnv, makeServiceAccountKey, TEST_APP_ID } from "../helpers/service-account";
+import { keyOf, liveEnv, makeServiceAccountKey, TEST_APP_ID } from "../helpers/service-account";
 
 const SQL = "SELECT date, sessions FROM `p.d.t` WHERE sm_store_id = @store_id";
 const REQUEST: QueryRequest = {
@@ -45,7 +45,7 @@ async function clientFor(script: FakeBigQueryScript) {
     jobProjectId: config.live.jobProjectId,
     location: "US",
     maxBytesBilled: config.live.maxBytesBilled,
-    getAccessToken: createTokenProvider(config.live.key, { fetch: fake.fetch }),
+    getAccessToken: createTokenProvider(keyOf(config.live), { fetch: fake.fetch }),
     fetch: fake.fetch,
   };
   return { client, fake, key };

@@ -124,8 +124,11 @@ export async function checkWarehouseConnection(
   const checks: ConnectionCheck[] = [];
   const report: ConnectionReport = { mode: "live", checks };
   const step = checkRunner(checks, signal);
+  const { getAccessToken } = client;
+  // A keyless Worker has nothing to exchange; the dataset check below is its first sign-in.
   if (
-    (await step("App credential", () => client.getAccessToken(signal), "Google accepted the app credential.")) === null
+    getAccessToken &&
+    (await step("App credential", () => getAccessToken(signal), "Google accepted the app credential.")) === null
   )
     return report;
 

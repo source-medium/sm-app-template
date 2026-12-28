@@ -42,9 +42,10 @@ export type BigQueryClient = {
   jobProjectId: string;
   location: string;
   maxBytesBilled: bigint;
-  getAccessToken: TokenProvider;
+  /** Null when `fetch` itself signs requests in (worker-sign-in.server.ts). */
+  getAccessToken: TokenProvider | null;
   buildId?: string;
-  /** Test seams; production uses the platform's fetch and clock. */
+  /** The Worker's signing fetch, or a test seam. Otherwise the platform's fetch and clock. */
   fetch?: typeof fetch;
   now?: () => number;
 };
@@ -137,7 +138,8 @@ export async function runQuery(
   let cancel: "requested" | "failed" | null = null;
 
   try {
-    const token = await call.token();
+    // Before the body, whose limits count the time that is left.
+    await call.signIn();
     const body = {
       query: request.sql,
       useLegacySql: false,
@@ -153,7 +155,7 @@ export async function runQuery(
         ? { parameterMode: "NAMED", queryParameters: request.params.map(toApiParameter) }
         : {}),
     };
-    let first = await call.submit(token, body);
+    let first = await call.submit(body);
     // A finished answer with no job, whose rows go past its first page: there is no job to read the rest from.
     if (
       first.jobComplete !== false &&
@@ -161,7 +163,7 @@ export async function runQuery(
       first.pageToken &&
       (first.rows?.length ?? 0) < maxRows
     ) {
-      first = await call.submit(token, {
+      first = await call.submit({
         ...body,
         jobCreationMode: "JOB_CREATION_REQUIRED",
         timeoutMs: call.boundedWait(INITIAL_WAIT_MS),
@@ -258,8 +260,7 @@ export async function dryRunQuery(
 ): Promise<{ bytesProcessed: bigint }> {
   const call = new Call(client, options);
   try {
-    const token = await call.token();
-    const response = await call.submit(token, {
+    const response = await call.submit({
       query: request.sql,
       useLegacySql: false,
       location: client.location,
@@ -312,7 +313,7 @@ export async function getTableMetadata(
 async function metadataGet(client: BigQueryClient, path: string, options: QueryOptions): Promise<unknown> {
   const call = new Call(client, options);
   try {
-    return await call.getJson(`${API_ROOT}${path}`, await call.token());
+    return await call.getJson(`${API_ROOT}${path}`);
   } catch (error) {
     throw WarehouseError.fromTransport(error, "metadata");
   } finally {
@@ -322,7 +323,8 @@ async function metadataGet(client: BigQueryClient, path: string, options: QueryO
 
 /** The BigQuery requests of a single helper call, within its deadline. */
 class Call extends DeadlineCall {
-  private tokenValue: string | null = null;
+  /** The sign-in header once known; empty when the client's fetch adds its own. */
+  private authorization: Record<string, string> | null = null;
 
   constructor(
     private readonly client: BigQueryClient,
@@ -336,22 +338,27 @@ class Call extends DeadlineCall {
     return Math.max(0, Math.min(preferredMs, this.remainingMs() - 500));
   }
 
-  async token(): Promise<string> {
-    this.tokenValue ??= await this.client.getAccessToken(this.signal);
-    return this.tokenValue;
+  async signIn(): Promise<Record<string, string>> {
+    this.authorization ??= this.client.getAccessToken
+      ? { Authorization: `Bearer ${await this.client.getAccessToken(this.signal)}` }
+      : {};
+    return this.authorization;
   }
 
   /** The single POST. Any lost or ambiguous response is indeterminate, never retried. */
-  async submit(token: string, body: Record<string, unknown>): Promise<QueryResponse> {
+  async submit(body: Record<string, unknown>): Promise<QueryResponse> {
+    const authorization = await this.signIn();
     let response: Response;
     try {
       response = await this.fetchImpl(`${API_ROOT}/projects/${enc(this.client.jobProjectId)}/queries`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        headers: { ...authorization, "Content-Type": "application/json" },
         body: JSON.stringify(body),
         signal: this.signal,
       });
     } catch (error) {
+      // Sign-in was refused, so nothing reached BigQuery.
+      if (error instanceof WarehouseError) throw error;
       if ((error as { name?: string } | null)?.name === "AbortError" && this.signal.reason?.name === "AbortError") {
         throw new WarehouseError("cancelled", { reason: "submit" });
       }
@@ -378,16 +385,18 @@ class Call extends DeadlineCall {
     if (query.maxResults !== undefined) params.set("maxResults", String(query.maxResults));
     if (query.pageToken) params.set("pageToken", query.pageToken);
     const url = `${API_ROOT}/projects/${enc(job.projectId)}/queries/${enc(job.jobId)}?${params.toString()}`;
-    return (await this.getJson(url, await this.token(), job)) as QueryResponse;
+    return (await this.getJson(url, job)) as QueryResponse;
   }
 
-  async getJson(url: string, token: string, job: JobReference | null = null): Promise<unknown> {
+  async getJson(url: string, job: JobReference | null = null): Promise<unknown> {
+    const headers = await this.signIn();
     let backoff = BACKOFF_START_MS;
     for (;;) {
       let response: Response | null = null;
       try {
-        response = await this.fetchImpl(url, { headers: { Authorization: `Bearer ${token}` }, signal: this.signal });
+        response = await this.fetchImpl(url, { headers, signal: this.signal });
       } catch (error) {
+        if (error instanceof WarehouseError) throw error;
         if (this.signal.aborted) throw this.signal.reason;
         void error; // A transport failure on an idempotent GET: retry below.
       }
@@ -425,13 +434,13 @@ class Call extends DeadlineCall {
 
   /** Best effort, outside the expired deadline, with its own short bound. */
   async cancel(job: JobReference): Promise<boolean> {
-    if (!this.tokenValue) return false;
+    if (!this.authorization) return false;
     try {
       const response = await this.fetchImpl(
         `${API_ROOT}/projects/${enc(job.projectId)}/jobs/${enc(job.jobId)}/cancel?location=${enc(job.location)}`,
         {
           method: "POST",
-          headers: { Authorization: `Bearer ${this.tokenValue}` },
+          headers: this.authorization,
           signal: AbortSignal.timeout(CANCEL_TIMEOUT_MS),
         },
       );
