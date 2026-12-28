@@ -90,6 +90,7 @@ agent. Hosted onboarding does not require a local file.
 | ---------------------------------------- | --------------------------------------------------- | ----------------------------------------------------------------------- |
 | Configuration needs attention (503)      | Missing or malformed values, or no viewer guard     | Fix the named variables; see `docs/connect.md`                          |
 | The app key was rejected                 | Google refused `SM_APP_KEY`                         | Replace the key in Dashboards; an issued key cannot be retrieved        |
+| This Worker is not connected             | Google did not accept this Worker's identity        | Wait a few minutes after a new approval, then connect it again          |
 | The app cannot read this data            | A permission is missing                             | Retry provisioning from Dashboards; contact SourceMedium if it persists |
 | Table or dataset not found               | Wrong coordinates or location                       | Copy the dataset and project names again; check `BIGQUERY_LOCATION`     |
 | Query allowance used up                  | A BigQuery quota was reached                        | Check the project's limits with SourceMedium; do not rotate the key     |

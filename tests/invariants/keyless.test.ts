@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseConfig } from "@/lib/config/env.server";
 import { emit, setLogEmitter } from "@/lib/data/log";
 import { warehouseFor } from "@/lib/data/warehouse.server";
-import { createFakeBigQuery, queryResponse } from "../fake-bigquery/fake-bigquery";
+import { createFakeBigQuery, hang, queryResponse } from "../fake-bigquery/fake-bigquery";
 import { liveEnv, makeServiceAccountKey } from "../helpers/service-account";
 
 const key = await makeServiceAccountKey();
@@ -100,6 +100,36 @@ describe("keyless queries", () => {
     expect(result.rows).toHaveLength(1);
     expect(seen).toHaveLength(1);
     expect(seen[0]?.headers.has("authorization")).toBe(false);
+  });
+
+  it("wait for a slow query, and cancel one that is given up, through the binding too", async () => {
+    const seen: string[] = [];
+    let finishes = true;
+    const fake = createFakeBigQuery({
+      submit: () => Response.json(queryResponse({ jobComplete: false, rows: undefined })),
+      poll: (_call, signal) => (finishes ? Response.json(queryResponse()) : hang(signal)),
+    });
+    bindings({
+      SM_WAREHOUSE: {
+        fetch: (input: string, init: RequestInit) => {
+          const request = new Request(input, init);
+          seen.push(`${request.method} ${request.headers.has("authorization")}`);
+          return fake.fetch(input, init);
+        },
+      },
+    });
+    expect((await warehouse().query(REQUEST)).rows).toHaveLength(1);
+    expect(fake.calls.map(({ kind }) => kind)).toEqual(["submit", "poll"]);
+
+    finishes = false;
+    const controller = new AbortController();
+    const abandoned = warehouse().query(REQUEST, { signal: controller.signal });
+    abandoned.catch(() => undefined);
+    await vi.waitFor(() => expect(fake.count("poll")).toBe(2));
+    controller.abort();
+    await expect(abandoned).rejects.toMatchObject({ kind: "cancelled" });
+    expect(fake.count("cancel")).toBe(1);
+    expect(seen).toEqual(["POST false", "GET false", "POST false", "GET false", "POST false"]);
   });
 
   it.each(["gcp_impersonation_denied", "gcp_exchange_denied", "gcp_identity_provider_invalid"])(

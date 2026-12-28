@@ -68,9 +68,10 @@ company-wide allowlist.
 
 ### Configure the chosen sign-in
 
-Every live deployment needs the `SM_CONNECTION` secret
-([or the separate data settings](connect.md#existing-deployments)) plus exactly
-one viewer guard:
+Every live deployment needs its data connection plus exactly one viewer guard.
+The connection is the `SM_CONNECTION` secret
+([or the separate data settings](connect.md#existing-deployments)), unless the
+app [connects without a key](connect.md#connect-without-a-key):
 
 | Choice            | Runtime settings                                                                                                   |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------ |
@@ -81,6 +82,10 @@ With Access, add only the `SM_CONNECTION` value from your configuration block,
 never the whole block: the block also carries a shared password. Both guards at
 once, or neither with live data, are configuration errors. Cloudflare hosting
 alone does not turn Access on, and holding a password does not select it.
+
+An app that connects without a key gets no configuration block, so no password
+is issued. For a shared password, make one up in the form [below](#the-shared-password)
+and add it as `APP_BASIC_AUTH`. To change it later, replace that secret.
 
 ## The shared password
 

@@ -50,6 +50,10 @@ prints what to add. Nothing it prints is secret. In `worker-settings.json`:
 }
 ```
 
+The command prints Wrangler's own names. Put its `vars` in `vars`, its
+`workload_identity_provider` in `workloadIdentityProvider` and its
+`service_account` in `serviceAccount`. `cloudflare.config.ts` adds the rest.
+
 Keep any other settings you have. Then [choose sign-in for viewers](auth.md#choose-sign-in-with-your-agent),
 which live data always needs, and deploy. A new approval takes a few minutes to
 start working; until then the app says **This Worker is not connected**.
