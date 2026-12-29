@@ -255,11 +255,11 @@ the photographed colorways there and the campaign photos and videos in
 ## Make it yours
 
 Pick **Vibe code**, choose a card or the whole page, and describe the change.
-Copy the prepared prompt into Codex or Claude Code. It includes the selected
-element, page and applied filters. Your agent edits the repository; you review
-the result in a preview before publishing. The panel prepares context for an
-agent working in your repository; it does not run one inside the dashboard. See
-[more things to ask](docs/prompts.md).
+Copy the prompt into your agent. It includes the selected element, page and
+applied filters. On a SourceMedium-hosted dashboard, a chat or coding agent
+with [personal editing](docs/managed.md#personal-previews) can return a private
+preview. If you use your own repository, open it in your coding agent first.
+Review the preview before publishing. See [more things to ask](docs/prompts.md).
 
 <img src="docs/images/vibe-code.jpg" width="448" alt="The Vibe code panel with a request to add new-customer revenue beside Orders, targeting the Overview page with its store and dates.">
 

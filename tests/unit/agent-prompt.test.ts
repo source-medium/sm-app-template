@@ -121,45 +121,77 @@ describe("composeAgentPrompt", () => {
       for (const intent of AGENT_INTENTS) {
         const prompt = composeAgentPrompt(intent.id, "Check this", hosted);
         expect(prompt.includes(`get_app({"app_id":"${hosted.appId}"})`)).toBe(intent.changesCode);
+        expect(prompt.includes("read_app")).toBe(intent.changesCode);
+        expect(prompt.includes("submit_changes")).toBe(intent.changesCode);
         expect(prompt.includes("get_git_access")).toBe(intent.changesCode);
         expect(prompt.includes("helper and checksum from get_app")).toBe(intent.changesCode);
-        expect(prompt.includes("full commit and changed report path")).toBe(intent.changesCode);
-        expect(prompt.includes("I authorize a commit and push to my private draft only")).toBe(intent.changesCode);
+        expect(prompt.includes("full commit and each changed report path")).toBe(intent.changesCode);
+        expect(prompt.includes("my private draft only")).toBe(intent.changesCode);
         expect(prompt.includes("consent_url")).toBe(intent.changesCode);
         expect(prompt.includes("resume_prompt")).toBe(intent.changesCode);
         expect(prompt.includes("watch command")).toBe(intent.changesCode);
         expect(prompt.includes("draft is null")).toBe(intent.changesCode);
-        expect(prompt.includes("give me the publish_url")).toBe(intent.changesCode);
-        expect(prompt.includes("never open that page yourself")).toBe(intent.changesCode);
-        expect(composeAgentPrompt(intent.id, "Check this", context)).not.toContain("get_git_access");
+        expect(prompt.includes("publish_url")).toBe(intent.changesCode);
+        expect(prompt.includes("Never open the publish page")).toBe(intent.changesCode);
+        expect(composeAgentPrompt(intent.id, "Check this", context)).not.toMatch(
+          /get_git_access|read_app|submit_changes/,
+        );
       }
     },
   );
 
-  it("chooses an editing connection first and resumes only the verified draft", () => {
+  it("keeps a chat edit on the approved draft and retries only the identical save", () => {
+    const prompt = composeAgentPrompt("add", "Add a chart", {
+      ...context,
+      hosting: "sourcemedium",
+      appId: "0b2c3d4e-0000-4000-8000-000000000002",
+    });
+    const chat = prompt.slice(prompt.indexOf("In chat"), prompt.indexOf("With a trusted terminal"));
+    expect(chat).toContain("web chat");
+    expect(chat).toMatch(/skip Git setup.*sandbox/);
+    expect(chat).toContain("without a trusted terminal");
+    expect(chat).toContain("require both read_app and submit_changes");
+    expect(chat).toContain("src/");
+    expect(chat).toContain("branch and revision");
+    expect(chat).toContain("submit_changes once");
+    expect(prompt).toMatch(/affected tests.*same (save|change)/);
+    expect(chat).toContain("base_revision=revision");
+    expect(chat).toContain("request_id");
+    expect(chat).toContain("identical");
+    expect(chat).not.toMatch(/get_git_access|AGENTS\.md|pnpm|clone/);
+    expect(prompt).not.toMatch(/^- (Once you have the code, read|Read) AGENTS\.md/m);
+    expect(prompt).toContain("In a checkout");
+    expect(prompt).toContain("Never guess a draft");
+    expect(prompt).toContain("Stop on conflict");
+  });
+
+  it("keeps the verified Git workflow for a trusted terminal and resumes only the verified draft", () => {
     const prompt = composeAgentPrompt("change", "Rename this", {
       ...context,
       hosting: "sourcemedium",
       appId: "0b2c3d4e-0000-4000-8000-000000000002",
     });
+    expect(prompt).toMatch(/With a trusted terminal.*get_git_access/);
     expect(prompt).toContain("direct SourceMedium MCP connection");
-    expect(prompt).toContain("read-only connector");
-    expect(prompt.indexOf("read-only connector")).toBeLessThan(prompt.indexOf("First call get_app"));
     expect(prompt).toContain("Leave the team unchanged");
-    expect(prompt).toContain("End this turn with the clickable approval link");
+    expect(prompt).toContain("end this turn with the clickable approval link");
     expect(prompt).toContain("reply “Continue”");
     expect(prompt).toContain("Do not poll until I reply");
     expect(prompt).toContain("if the helper offers it");
     expect(prompt).toContain("existing report");
+    expect(prompt).toMatch(/waiting_for_edit.*edit now/i);
+    expect(prompt).toMatch(/browser_passed.*responding.*before committing/i);
+    expect(prompt).toMatch(/unavailable.*checked push/i);
     expect(prompt).toContain("commit and route passed for this client");
     expect(prompt).toContain("Stop on cancellation or expiry");
-    expect(prompt).toContain("verifying the fetched branch and full commit");
+    expect(prompt).toContain("Never approve for me");
+    expect(prompt).toContain("Verify the fetched branch and full commit");
     expect(prompt).toContain("Never run project code on the credential host");
     expect(prompt).toContain("pushed_commit");
     expect(prompt).toContain("wait_seconds=25 when offered");
   });
 
-  it("stops before Git if a preview belongs to another workspace or fork", () => {
+  it("checks the originating workspace or fork before either editing path", () => {
     const appId = "0b2c3d4e-0000-4000-8000-000000000002";
     const prompt = composeAgentPrompt("change", "Update this preview", {
       ...context,
@@ -169,8 +201,12 @@ describe("composeAgentPrompt", () => {
     });
     expect(prompt).toContain(`get_app({"app_id":"${appId}"})`);
     expect(prompt).toContain("must match team_id or fork_id");
-    expect(prompt).toContain("If denied or mismatched, stop before Git access");
-    expect(prompt).toContain("use the returned team_id for get_git_access");
+    const guard = prompt.indexOf("If denied or mismatched, stop");
+    expect(guard).toBeGreaterThan(prompt.indexOf(`get_app({"app_id":"${appId}"})`));
+    expect(guard).toBeLessThan(prompt.indexOf("read_app"));
+    expect(guard).toBeLessThan(prompt.indexOf("get_git_access"));
+    expect(prompt).toContain("Never drop the ID or switch destinations");
+    expect(prompt).toContain("team_id as app_id");
     expect(composeAgentPrompt("change", "Update", { ...context, hosting: "sourcemedium" })).not.toContain(
       "get_git_access",
     );
@@ -185,9 +221,9 @@ describe("composeAgentPrompt", () => {
         codeSource,
         appId: "0b2c3d4e-0000-4000-8000-000000000003",
       });
-      const connect = "If none offers get_app and get_git_access, stop and ask me to connect SourceMedium MCP here";
-      expect(prompt).toContain(connect);
-      expect(prompt.indexOf(connect)).toBeLessThan(prompt.indexOf("First call get_app"));
+      expect(prompt).toContain("writable SourceMedium MCP connection");
+      expect(prompt).toContain("If tools are missing");
+      expect(prompt).not.toContain("get_app and get_git_access");
       expect(prompt).toContain("already in a clone of this app's own GitHub repository");
       expect(prompt).toContain("If GitHub is connected, see the GitHub workflow below");
       expect(prompt).toContain("Get separate approval before committing or pushing to GitHub");
@@ -196,7 +232,7 @@ describe("composeAgentPrompt", () => {
       expect(prompt).not.toContain("commit on a branch and push");
       expect(prompt).toContain("Only in a separate credential-free sandbox");
       expect(prompt).not.toContain("While working, run the tests");
-      expect(prompt.indexOf("follow its five rules")).toBeGreaterThan(prompt.indexOf("GitHub workflow:"));
+      expect(prompt).toContain("follow its five rules");
     },
   );
 

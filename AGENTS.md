@@ -19,8 +19,9 @@ Keep only UI components the app uses; add more when a view needs them.
 - Setup: Node.js and pnpm as in [README.md](README.md#run-it-locally), then `pnpm install --frozen-lockfile`.
 - `pnpm dev`: checks configuration, then serves on http://127.0.0.1:3000.
 - Check a change: see Checks below.
-- Personal preview: if SourceMedium MCP offers `get_app` and `get_git_access`, follow
-  [Personal previews](docs/managed.md#personal-previews). Only use the verified helper from the tool.
+- Personal preview: verify the requested dashboard with SourceMedium MCP `get_app` first.
+  Follow [Personal previews](docs/managed.md#personal-previews). In chat use `read_app`
+  and `submit_changes`. Use `get_git_access` only with a trusted terminal and the verified helper.
   Keep project scripts, hooks, installs and tests off the credential host. Use the hosted build and
   a separate credential-free sandbox for the checks below. Report skipped checks. Verify the branch
   and full commit before resuming a draft. If offered, start the helper’s watch command

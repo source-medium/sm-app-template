@@ -53,7 +53,10 @@ it("prioritizes private editing over optional GitHub setup and keeps questions r
       appId: "0b2c3d4e-0000-4000-8000-000000000002",
     }),
   );
-  expect(dialog.getByText(/Approve private editing/)).toHaveTextContent("reply “Continue”");
+  const help = dialog.getByText(/Approve private editing/);
+  expect(help).toHaveTextContent("chat or coding agent");
+  expect(help).toHaveTextContent("private preview");
+  expect(help).toHaveTextContent("reply “Continue”");
   const github = dialog.getByText("Using your own GitHub repository?");
   expect(dialog.getByText("Customize the code")).not.toBeVisible();
   fireEvent.click(github);
@@ -61,10 +64,10 @@ it("prioritizes private editing over optional GitHub setup and keeps questions r
   fireEvent.change(dialog.getByLabelText("What do you need?"), { target: { value: "ask" } });
   expect(dialog.queryByText(/Approve private editing/)).toBeNull();
   expect(dialog.queryByText("Customize the code")).toBeNull();
-  expect(dialog.getByLabelText<HTMLTextAreaElement>("Prompt").value).not.toContain("authorize a commit");
+  expect(dialog.getByLabelText<HTMLTextAreaElement>("Prompt").value).not.toMatch(/submit_changes|get_git_access/);
 });
 
-it("keeps the originating app in the displayed and copied prompt after refreshing report context", async () => {
+it("copies both editing paths with the originating app and drops both when switching to a question", async () => {
   const appId = "0b2c3d4e-0000-4000-8000-000000000002";
   const writeText = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
@@ -73,8 +76,18 @@ it("keeps the originating app in the displayed and copied prompt after refreshin
     fireEvent.change(dialog.getByLabelText("Your request"), { target: { value: "Change this preview" } });
     const preview = dialog.getByLabelText<HTMLTextAreaElement>("Prompt").value;
     expect(preview).toContain(`get_app({"app_id":"${appId}"})`);
+    expect(preview).toContain("read_app");
+    expect(preview).toContain("submit_changes");
+    expect(preview).toContain("get_git_access");
     fireEvent.click(dialog.getByRole("button", { name: "Copy prompt" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(preview));
+    fireEvent.change(dialog.getByLabelText("What do you need?"), { target: { value: "check" } });
+    fireEvent.change(dialog.getByLabelText("Your request"), { target: { value: "Check this total" } });
+    const question = dialog.getByLabelText<HTMLTextAreaElement>("Prompt").value;
+    expect(question).toContain("Check this total");
+    expect(question).not.toMatch(/read_app|submit_changes|get_git_access|consent_url/);
+    fireEvent.click(dialog.getByRole("button", { name: "Copy prompt" }));
+    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(question));
   } finally {
     vi.unstubAllGlobals();
   }

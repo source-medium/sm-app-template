@@ -50,7 +50,9 @@ for (const { name, query, category, chip, count } of [
     await expect(items).toHaveCount(count);
     expect(requests).toEqual([]);
     await page.getByRole("link", { name: "Overview", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
+    await expect(page).toHaveURL((url) => url.pathname === "/overview");
+    await expect(search).toBeHidden();
+    await expect(page.getByRole("heading", { level: 1, name: /\S/ })).toBeVisible();
     await page.goBack();
     await expect(page).toHaveURL(
       (url) => url.searchParams.get("q") === query && (url.searchParams.get("category") ?? "") === category,
