@@ -3,6 +3,7 @@ import { cache } from "react";
 import { appConfig } from "@/app.config";
 import { requireViewer } from "@/lib/auth/require-viewer";
 import { sampleHasSource, SAMPLE_STORES } from "@/lib/sample/stores";
+import type { QueryOptions, QueryResult } from "./bigquery-rest.server";
 import { dictionaryIdentity } from "./catalog.server";
 import { bq } from "./decode";
 import { METADATA_WAIT_MS } from "./evidence";
@@ -11,6 +12,14 @@ import { loadReportMetadata } from "./report-metadata.server";
 import { loadStores } from "./stores.server";
 import { WarehouseError } from "./warehouse-error";
 import liveReaders from "../../../contracts/live-hourly-v1/readers.json";
+
+function columnsFor(rows: QueryResult["rows"], table: string) {
+  return new Set(rows.filter((row) => row.table_name === table).map((row) => String(row.column_name)));
+}
+
+function missingColumns(columns: Set<string>, fields: readonly string[] = []) {
+  return ["sm_store_id", ...fields].filter((field) => !columns.has(field));
+}
 
 /** The delivered Live table: a store in it has Live. */
 const LIVE_TABLE = liveReaders.relation;
@@ -277,6 +286,20 @@ export const loadModuleAvailability = cache(
           return [relation, { dataset: name.slice(0, dot), table: name.slice(dot + 1, -1) }] as const;
         }),
       );
+      // Reuse only positive evidence. A missing table or field always gets the report's own lookup.
+      function columnInventory(dataset: string): QueryOptions["columnInventory"] {
+        if (href === undefined) return "navigation";
+        return (rows) => {
+          if (!rows.every((row) => typeof row?.table_name === "string" && typeof row.column_name === "string"))
+            return false;
+          return resolved.every((report) => {
+            const place = located.get(report.relation);
+            if (!place) return false;
+            if (place.dataset !== dataset) return true;
+            return missingColumns(columnsFor(rows, place.table), report.fields).length === 0;
+          });
+        };
+      }
       const fieldNames = JSON.stringify([...new Set(["sm_store_id", ...resolved.flatMap((r) => r.fields ?? [])])]);
       const [metadata, schemaReads] = await Promise.all([
         Promise.all(
@@ -311,7 +334,10 @@ export const loadModuleAvailability = cache(
                     { name: "fields", type: "STRING", value: fieldNames },
                   ],
                 },
-                { signal: AbortSignal.timeout(METADATA_WAIT_MS) },
+                {
+                  signal: AbortSignal.timeout(METADATA_WAIT_MS),
+                  columnInventory: columnInventory(dataset),
+                },
               )
               .then(
                 (result) => [dataset, result] as const,
@@ -342,9 +368,8 @@ export const loadModuleAvailability = cache(
         const evidence = sources.find((s) => s.dataset === dataset && s.relation === table);
         const place = located.get(report.relation);
         const schema = place && schemas.get(place.dataset);
-        const fields =
-          schema && new Set(schema.rows.filter((c) => c.table_name === place.table).map((c) => String(c.column_name)));
-        const missingFields = fields && ["sm_store_id", ...(report.fields ?? [])].filter((f) => !fields.has(f));
+        const fields = schema && columnsFor(schema.rows, place.table);
+        const missingFields = fields && missingColumns(fields, report.fields);
         if (missingFields?.length) {
           // The table or field may have been delivered after this schema was cached.
           if (schema?.stale) {

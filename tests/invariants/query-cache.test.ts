@@ -3,12 +3,14 @@
  * and how a refresh bypasses it. Runs in Node and workerd through the real
  * requireViewer(), REST client and fake BigQuery.
  */
+import LayoutDashboard from "lucide-react/icons/layout-dashboard";
 import { afterEach, assert, beforeEach, expect, it, vi } from "vitest";
 import { goLive, requestHeaders, ROSTER_FIELDS, rowsResponse, storeRow, withStores } from "../helpers/live";
-import { googleError } from "../fake-bigquery/fake-bigquery";
+import { googleError, type SubmittedQuery } from "../fake-bigquery/fake-bigquery";
 import { requireViewer } from "@/lib/auth/require-viewer";
 import { CACHE_MAX_ENTRY_BYTES, CACHE_POLICY } from "@/lib/data/query-cache";
 import {
+  cachedQuery,
   cacheKey,
   queryCacheTiers,
   resetQueryCache,
@@ -16,6 +18,9 @@ import {
   setQueryCacheStore,
   type CacheStore,
 } from "@/lib/data/query-cache.server";
+import { loadModuleAvailability } from "@/lib/data/module-readiness.server";
+import { newRequestContext } from "@/lib/data/request-context";
+import { appConfig } from "@/app.config";
 import { requestRefresh } from "@/lib/refresh";
 import { resolveReportStore } from "@/lib/data/stores.server";
 import { setLogEmitter, type LogEvent } from "@/lib/data/log";
@@ -41,6 +46,7 @@ const aggregate = (storeId = "store-a", sql = "SELECT SUM(x) AS total FROM t WHE
   params: [{ name: "store_id", type: "STRING" as const, value: storeId }],
 });
 const lines: LogEvent[] = [];
+const originalNav = appConfig.nav;
 /** A jobs.query answer held until `answered`, aborting as fetch does when its request's signal fires. */
 const heldUntil = (answered: Promise<void>, signal?: AbortSignal) =>
   new Promise<Response>((resolve, reject) => {
@@ -79,6 +85,7 @@ beforeEach(() => {
   setLogEmitter((line) => lines.push(JSON.parse(line) as LogEvent));
 });
 afterEach(() => {
+  appConfig.nav = originalNav;
   setQueryCacheStore(undefined);
   resetQueryCache();
   vi.useRealTimers();
@@ -105,6 +112,171 @@ it("serves a repeat of a cached query from memory with zero new jobs, and keeps 
   expect(lines.filter((line) => line.event === "bq_query").map((line) => line.app_cache)).toEqual(["miss"]);
   expect(lines.filter((line) => line.event === "app_cache").map((line) => line.app_cache)).toEqual(["hit"]);
   expect(access.request.provenance).toEqual({ oldestQueriedAt: first.queriedAt, servedFromCache: 1 });
+});
+
+const required = ["sm_store_id", "total"];
+it.each([
+  ["complete", required],
+  ["missing field", ["sm_store_id"]],
+  ["missing store key", ["total"]],
+  ["wrong table", []],
+] as const)(
+  "checks every section against a %s navigation schema, with the original store guard",
+  async (scenario, itemColumns) => {
+    const icon = LayoutDashboard;
+    appConfig.nav = [
+      {
+        href: "/summary",
+        label: "Summary",
+        icon,
+        sections: {
+          orders: { relation: "orders", fields: ["total"], mayBeEmpty: true },
+          items: { relation: "items", fields: ["total"], mayBeEmpty: true },
+        },
+      },
+      { href: "/other", label: "Other", icon, requirement: { relation: "other" } },
+    ];
+    const fields = ["table_name", "column_name"].map((name) => ({ name, type: "STRING" }));
+    let reads = 0;
+    await goLive({
+      submit: (call) => {
+        const { labels } = call.body as SubmittedQuery;
+        if (labels.sm_query !== "module_columns") return rowsResponse([{ name: "present", type: "STRING" }], []);
+        const items = ++reads === 1 ? itemColumns : required;
+        return rowsResponse(fields, [
+          ...required.map((column_name) => ({ table_name: "orders", column_name })),
+          ...items.map((column_name) => ({ table_name: "items", column_name })),
+        ]);
+      },
+    });
+    vi.stubEnv("APP_STORE_ID", "store-a");
+    const navigation = await loadModuleAvailability("store-a");
+    expect(navigation.absent?.includes("/summary#items")).toBe(scenario !== "complete");
+    expect(reads).toBe(1);
+    nextViewerRequest();
+    const ready = await loadModuleAvailability("store-a", "/summary");
+    expect(ready.absent).toEqual([]);
+    expect(ready.unknown).toEqual([]);
+    expect(ready.missing).toEqual({});
+    expect(reads).toBe(scenario === "complete" ? 1 : 2);
+    expect(lines.filter((line) => line.cache_tier === "navigation")).toHaveLength(scenario === "complete" ? 1 : 0);
+    await expect(loadModuleAvailability("store-b", "/summary")).rejects.toThrow(/not available/);
+  },
+);
+
+function columnReads() {
+  let now = Date.UTC(2026, 1, 1);
+  const scope = {
+    source: "managed" as const,
+    environment: "preview",
+    applicationId: "a",
+    projectId: "project",
+    transformedDatasetId: "d",
+    metadataDatasetId: "m",
+  };
+  const result = {
+    fields: [],
+    rows: [{ table_name: "orders", column_name: "sm_store_id" }],
+    truncated: false,
+    job: null,
+    bytesBilled: null,
+    cacheHit: null,
+  };
+  const run = vi.fn(async () => result);
+  const read = (tables: string, { app = "a", dataset = "d", refresh = false, navigation = false } = {}) =>
+    cachedQuery(
+      { ...scope, applicationId: app },
+      { ...newRequestContext(), bypassCache: refresh },
+      {
+        name: "module_columns",
+        sql: `SELECT * FROM ${dataset}.INFORMATION_SCHEMA.COLUMNS WHERE table_name IN UNNEST(JSON_VALUE_ARRAY(@relations))`,
+        cache: CACHE_POLICY.schema,
+        params: [{ name: "relations", type: "STRING", value: JSON.stringify(tables.split(",")) }],
+      },
+      {
+        columnInventory: navigation
+          ? "navigation"
+          : (rows) => rows.some((r) => r.table_name === "orders" && r.column_name === "sm_store_id"),
+      },
+      run,
+      () => now,
+    );
+  return {
+    read,
+    run,
+    result,
+    advance(ms: number) {
+      now += ms;
+    },
+  };
+}
+
+it("shares one cold column read across concurrent requests", async () => {
+  const { read, run, result } = columnReads();
+  const pending = Promise.withResolvers<typeof result>();
+  run.mockReturnValue(pending.promise);
+  const both = Promise.all([read("orders"), read("orders")]);
+  await vi.waitFor(() => expect(run).toHaveBeenCalled());
+  pending.resolve(result);
+  await both;
+  expect(run).toHaveBeenCalledTimes(1);
+});
+
+it("only borrows a fresh, complete navigation schema in the current warehouse", async () => {
+  const { read, run, result, advance } = columnReads();
+  const first = await read("orders,items", { navigation: true });
+  advance(500);
+  expect(await read("orders")).toMatchObject({ servedFrom: "app-cache", queriedAt: first.queriedAt });
+  expect((await read("orders", { app: "b" })).servedFrom).toBe("warehouse");
+  expect((await read("orders", { dataset: "other" })).servedFrom).toBe("warehouse");
+  const refreshed = await read("orders", { refresh: true });
+  expect(refreshed.servedFrom).toBe("warehouse");
+  expect((await read("orders")).queriedAt).toBe(refreshed.queriedAt);
+  advance(CACHE_POLICY.schema.maxAgeSeconds * 1000);
+  expect((await read("orders,returns")).servedFrom).toBe("warehouse");
+  run.mockResolvedValueOnce({ ...result, truncated: true });
+  await read("orders,items", { refresh: true, navigation: true });
+  expect((await read("orders,products")).servedFrom).toBe("warehouse");
+});
+
+it("does not reuse an older column list after a different navigation query returns too much to store", async () => {
+  const { read, run, result, advance } = columnReads();
+  await read("orders,items", { navigation: true });
+  advance(1);
+  run.mockResolvedValueOnce({
+    ...result,
+    rows: Array.from({ length: 1000 }, (_, i) => ({ table_name: "other", column_name: "x".repeat(250) + i })),
+  });
+  await read("orders,other", { navigation: true });
+  expect((await read("orders")).servedFrom).toBe("warehouse");
+});
+
+it.each(["hit", "miss"])("a delayed shared-cache %s cannot undo a newer refresh", async (scenario) => {
+  const store = fakeStore();
+  setQueryCacheStore(store);
+  const { read, run, result, advance } = columnReads();
+  await read("orders,items", { navigation: true });
+  if (scenario === "hit") resetQueryCache();
+  const started = Promise.withResolvers<string>();
+  const delayed = Promise.withResolvers<string | null>();
+  vi.spyOn(store, "get").mockImplementationOnce((key) => {
+    started.resolve(key);
+    return delayed.promise;
+  });
+  // A late hit would re-tag the old navigation entry. A late miss would
+  // borrow it instead of honoring the report's own refreshed columns.
+  const navigation = scenario === "hit";
+  const tables = navigation ? "orders,items" : "orders";
+  const slow = read(tables, { navigation });
+  const previous = store.map.get(await started.promise)?.value ?? null;
+  expect(previous !== null).toBe(navigation);
+  advance(1);
+  run.mockResolvedValueOnce({ ...result, rows: [] });
+  const refreshed = await read(tables, { navigation, refresh: true });
+  delayed.resolve(previous);
+  expect(await slow).toMatchObject({ rows: [], queriedAt: refreshed.queriedAt });
+  if (navigation) expect((await read("orders")).servedFrom).toBe("warehouse");
+  expect(run).toHaveBeenCalledTimes(navigation ? 3 : 2);
 });
 
 it("dates a page's numbers by cached data only, and keeps a cached store list for missing-data notices", async () => {

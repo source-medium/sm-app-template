@@ -147,5 +147,20 @@
     "dependsOn": [],
     "verify": "Run pnpm install, pnpm check and pnpm build:cloudflare. Confirm the Connection page still passes with the settings you use now.",
     "custom": "An app that SourceMedium hosts, or a copy that keeps its key, works the same with or without this. Take package.json and pnpm-lock.yaml together, and keep your own packages."
+  },
+  {
+    "id": "reuse-navigation-columns",
+    "level": "optional",
+    "why": "Reports can open faster by reusing table columns the sidebar already checked. This also saves warehouse queries when verifying a preview.",
+    "files": [
+      "docs/data.md",
+      "src/lib/data/bigquery-rest.server.ts",
+      "src/lib/data/module-readiness.server.ts",
+      "src/lib/data/query-cache.server.ts",
+      "tests/invariants/query-cache.test.ts"
+    ],
+    "dependsOn": [],
+    "verify": "Run pnpm test tests/invariants/query-cache.test.ts src/lib/data/module-readiness.test.ts. Open two reports, then refresh one and confirm it checks the warehouse again.",
+    "custom": "Keep your report requirements and store checks. If you changed the column query, reuse its result only when the sidebar checks the same schema and covers every required field on each table."
   }
 ]
