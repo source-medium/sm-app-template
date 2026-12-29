@@ -37,7 +37,7 @@ import "server-only";
 import type { ManagedQuery } from "./managed-api.server";
 import type { BigQueryField, JobReference, QueryOptions, QueryResult } from "./bigquery-rest.server";
 import { logEvent, type LogEvent } from "./log";
-import { CACHE_MAX_ENTRY_BYTES } from "./query-cache";
+import { CACHE_MAX_ENTRY_BYTES, CACHE_POLICY } from "./query-cache";
 import { recordCachedResult, type RequestContext } from "./request-context";
 import { WarehouseError } from "./warehouse-error";
 
@@ -76,6 +76,8 @@ type Entry = {
   staleUntil: number;
 };
 
+type Cached = { entry: Entry; bytes: number };
+
 type Runtime = {
   store: CacheStore | null;
   /** Workers' waitUntil: work passed to it finishes even after the response or a client disconnect. */
@@ -87,7 +89,7 @@ const MEMORY_MAX_ENTRIES = 200;
 const MEMORY_MAX_BYTES = 8 * 1024 * 1024;
 export const QUERY_CACHE_BINDING = "APP_QUERY_CACHE";
 
-const memory = new Map<string, { entry: Entry; bytes: number }>();
+const memory = new Map<string, Cached & { inventory?: string }>();
 let memoryBytes = 0;
 // A failed attempt belongs to this exact cached result. Replacement or eviction drops the warning.
 const failedRefreshes = new WeakSet<Entry>();
@@ -196,6 +198,22 @@ function readsParameter(sql: string, name: string): boolean {
   return new RegExp(`@${name.replace(/[^\w]/g, "\\$&")}\\b`, "i").test(sql);
 }
 
+// An in-memory hint, never a storage key. The schema query differs only in the tables and
+// fields requested. Reuse the exact cache key rules for the deployment, SQL, and other inputs.
+function columnInventoryKey(scope: CacheScope, request: ManagedQuery) {
+  if (request.cache !== CACHE_POLICY.schema || request.name !== "module_columns" || !("sql" in request))
+    return undefined;
+  return cacheKey(scope, {
+    ...request,
+    params: request.params?.filter((p) => p.name !== "relations" && p.name !== "fields"),
+  });
+}
+
+// At most one entry in the bounded memory cache can answer reports for a given schema.
+function findInventory(group: string) {
+  for (const value of memory.values()) if (value.inventory === group) return value;
+}
+
 function fromEntry(entry: Entry): QueryResult {
   return {
     fields: entry.fields,
@@ -225,20 +243,24 @@ function isEntry(value: unknown): value is Entry {
   );
 }
 
-function remember(key: string, entry: Entry, bytes: number): void {
-  const existing = memory.get(key);
-  if (existing) {
-    memory.delete(key);
-    memoryBytes -= existing.bytes;
+function remember(key: string, entry: Entry, bytes: number, inventory?: string): boolean {
+  forget(key);
+  if (inventory) {
+    // Retire the previous hint even if this result cannot be stored. A different
+    // set of tables can change the exact key without changing the schema.
+    const previous = findInventory(inventory);
+    if (previous && previous.entry.queriedAt > entry.queriedAt) inventory = undefined;
+    else if (previous) previous.inventory = undefined;
   }
-  memory.set(key, { entry, bytes });
+  if (bytes > CACHE_MAX_ENTRY_BYTES) return false;
+  memory.set(key, { entry, bytes, inventory });
   memoryBytes += bytes;
-  // Insertion order is recency: a hit re-inserts, so the first key is the least recently used.
-  for (const [oldest, value] of memory) {
+  // A hit moves to the end, so the first key is the least recently used.
+  for (const oldest of memory.keys()) {
     if (memory.size <= MEMORY_MAX_ENTRIES && memoryBytes <= MEMORY_MAX_BYTES) break;
-    memory.delete(oldest);
-    memoryBytes -= value.bytes;
+    forget(oldest);
   }
+  return true;
 }
 
 function forget(key: string): void {
@@ -248,14 +270,15 @@ function forget(key: string): void {
   memoryBytes -= found.bytes;
 }
 
-function recall(key: string, now: number): { entry: Entry; bytes: number } | null {
+function recall(key: string, now: number): Cached | null {
   const found = memory.get(key);
   if (!found) return null;
   if (found.entry.staleUntil <= now) {
     forget(key);
     return null;
   }
-  remember(key, found.entry, found.bytes);
+  memory.delete(key);
+  memory.set(key, found);
   return found;
 }
 
@@ -276,6 +299,11 @@ export async function cachedQuery(
   if (!request.cache || !enabled) return run(traced);
   const policy = request.cache;
   const key = await cacheKey(scope, request);
+  const columns = options.columnInventory;
+  // Finish both keys before checking for an in-flight job. On a miss no await may
+  // separate that check from registering our own run.
+  const group = columns ? await columnInventoryKey(scope, request) : undefined;
+  const inventory = columns === "navigation" ? group : undefined;
   const started = now();
   const { store, waitUntil } = resolveRuntime();
   const logCache = (fields: Partial<LogEvent> & Pick<LogEvent, "level" | "app_cache">) =>
@@ -304,7 +332,7 @@ export async function cachedQuery(
   };
 
   /** The shared tier's entry while it may still be served, or null; a failed read logs and counts as none. */
-  const readShared = async (): Promise<{ entry: Entry; bytes: number } | null> => {
+  const readShared = async (): Promise<Cached | null> => {
     if (!store) return null;
     try {
       const raw = await store.get(key);
@@ -315,6 +343,17 @@ export async function cachedQuery(
       logCache({ level: "warn", app_cache: "error", cache_tier: store.name, error_reason: "read_failed" });
       return null;
     }
+  };
+
+  // A refresh or another request can finish while the shared read is in flight.
+  // Prefer its fresh exact result over a late miss or an older shared entry.
+  const afterSharedRead = (shared: Cached | null, mode: "read" | "revalidate") => {
+    const local = memory.get(key)?.entry;
+    if (local && local.freshUntil > now() && (!shared || local.queriedAt >= shared.entry.queriedAt))
+      return { entry: local, tier: "memory" };
+    if (!shared || (mode === "revalidate" && shared.entry.freshUntil <= now())) return null;
+    remember(key, shared.entry, shared.bytes, inventory);
+    return { entry: shared.entry, tier: store?.name ?? "kv" };
   };
 
   /**
@@ -330,11 +369,10 @@ export async function cachedQuery(
     const execution = (async (): Promise<QueryResult> => {
       if (appCache === "revalidate" && !sharedRead) {
         // Another isolate may already have replaced the entry: take its result instead of a new job.
-        const shared = await readShared();
-        if (shared && shared.entry.freshUntil > now()) {
-          remember(key, shared.entry, shared.bytes);
-          logCache({ level: "info", app_cache: "revalidate", cache_tier: store?.name });
-          return fromEntry(shared.entry);
+        const hit = afterSharedRead(await readShared(), "revalidate");
+        if (hit) {
+          logCache({ level: "info", app_cache: "revalidate", cache_tier: hit.tier });
+          return fromEntry(hit.entry);
         }
       }
       const result = await run({ requestId: context.id, appCache, deadlineMs }).catch((error: unknown) => {
@@ -364,11 +402,10 @@ export async function cachedQuery(
         staleUntil: completed + (policy.maxAgeSeconds + policy.staleSeconds) * 1000,
       };
       const serialized = JSON.stringify(entry);
-      if (serialized.length > CACHE_MAX_ENTRY_BYTES) {
+      if (!remember(key, entry, serialized.length, inventory)) {
         logCache({ level: "info", app_cache: "skip", rows: result.rows.length });
         // The entry this result replaces is now known to be out of date, so no later request
         // may be served it: without it, the next request runs the query as an uncached one does.
-        forget(key);
         if (store) {
           const removal = store
             .delete(key)
@@ -380,7 +417,6 @@ export async function cachedQuery(
         }
         return fresh;
       }
-      remember(key, entry, serialized.length);
       if (store) {
         const write = store
           .put(key, serialized, policy.maxAgeSeconds + policy.staleSeconds)
@@ -446,11 +482,8 @@ export async function cachedQuery(
   if (!context.bypassCache) {
     const held = recall(key, started);
     if (held) return answer(held.entry, "memory");
-    const shared = store ? await wait(readShared(), store.name) : null;
-    if (shared) {
-      remember(key, shared.entry, shared.bytes);
-      return answer(shared.entry, store?.name ?? "kv");
-    }
+    const hit = store && afterSharedRead(await wait(readShared(), store.name), "read");
+    if (hit) return answer(hit.entry, hit.tier);
   }
   if (context.bypassCache) {
     const runs = refreshRuns.get(context) ?? new Map<string, Promise<QueryResult>>();
@@ -463,5 +496,11 @@ export async function cachedQuery(
   }
   const pending = inflight.get(key);
   if (pending) return serve(await wait(pending), "inflight");
+  // Never wait for navigation, start a broader read, or extend its lifetime.
+  if (group && typeof columns === "function") {
+    const latest = findInventory(group)?.entry;
+    if (latest && !latest.truncated && latest.freshUntil > now() && columns(latest.rows))
+      return serve(fromEntry(latest), "navigation");
+  }
   return wait(execute("miss", { deadlineMs: options.deadlineMs }));
 }

@@ -450,6 +450,12 @@ of a deployment sees the same data, and the checks on who may see which store ru
 before the cache. A run does not belong to one caller: one that stops waiting
 logs an `app_cache` warning while the run finishes and stores its result.
 
+On a cache miss, a report can reuse the sidebar's fresh column list in memory
+for the same app, warehouse and dataset. It must include `sm_store_id` and every
+required field on the right tables. The log records `cache_tier=navigation`.
+Otherwise the report runs its own check without waiting for the sidebar.
+Refresh skips reuse. Store access and data availability are checked separately.
+
 Memory (per isolate, with single-flight) is always on. The optional
 `APP_QUERY_CACHE` KV binding keeps entries across isolate restarts and
 locations; see [cloud.md](cloud.md#query-cache). A KV failure logs a warning and
