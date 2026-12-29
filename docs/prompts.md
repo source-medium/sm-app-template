@@ -13,12 +13,13 @@ table, individual creative card or metric, or report filter. Tab browses
 elements, Enter selects, and Escape cancels. On touch screens, tap to select or
 scroll to reach another element. You can also choose a section from **Target**,
 or keep **This page**. Review **Preview prompt** if useful, and copy into your
-coding agent. Copy becomes available after you describe your request. The panel
+agent. Copy becomes available after you describe your request. The panel
 prepares text locally and makes no agent API call.
 
 For a [personal preview](managed.md#personal-previews), paste the prompt into
-your coding agent with SourceMedium MCP connected. Edit requests authorize
-committing and pushing a private draft only. Approve private editing in
+your chat or coding agent with SourceMedium MCP connected and editing available.
+The same prompt works with or without a terminal. Edit requests authorize
+changes to your private draft only. Approve private editing in
 SourceMedium if asked. If the agent pauses, reply **Continue** in that chat.
 Keep the checked link and continuation message to pick up the same version
 in another chat. You can open the GitHub setup steps separately if you prefer

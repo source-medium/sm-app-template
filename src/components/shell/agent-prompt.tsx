@@ -203,7 +203,7 @@ export function AgentPrompt(app: Pick<AgentPageContext, "mode" | "build" | "host
               <SheetTitle>Vibe code</SheetTitle>
               <SheetDescription>
                 {personal
-                  ? "Paste this into your coding agent with SourceMedium connected. It can save and push your private draft only. Approve private editing if asked. If the agent pauses, reply “Continue” in the same chat."
+                  ? "Paste this into a chat or coding agent that supports SourceMedium edits. You’ll get a private preview before anything changes for your team. Approve private editing if asked. If the agent pauses, reply “Continue” in the same chat."
                   : hostedEdit
                     ? "Write a request here, then paste it into Claude Code or Codex. With SourceMedium connected, the agent makes a private preview, and you publish it to your team when you like it. It can also work in this app's own copy of its code."
                     : "Prepare a request for Codex, Claude Code, or your coding agent."}
