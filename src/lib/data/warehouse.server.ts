@@ -16,6 +16,7 @@ import {
 } from "./bigquery-rest.server";
 import { createTokenProvider } from "./google-token.server";
 import { createGcloudTokenProvider } from "./gcloud-token.server";
+import { workerSignInFetch } from "./worker-sign-in.server";
 import { assertStoreAccess, StoreAccessError } from "../auth/store-access";
 import { checkManagedConnection, checkWarehouseConnection } from "./connection.server";
 import { runManagedQuery, type ManagedApiClient, type ManagedContext } from "./managed-api.server";
@@ -51,11 +52,12 @@ const clients = new Map<string, BigQueryClient>();
 
 /**
  * One client per key for the life of the isolate, so the access token is reused.
+ * A keyless app has no token here: its Worker's binding signs each request in.
  * A local preview (no key) reads with your own gcloud login (docs/local-preview.md).
  */
 export function bigQueryClientFor(live: WarehouseConfig): BigQueryClient {
   const cacheKey = [
-    "key" in live ? live.key.privateKeyId : "gcloud",
+    "key" in live ? live.key.privateKeyId : "signIn" in live ? live.signIn : "gcloud",
     live.jobProjectId,
     live.location,
     live.maxBytesBilled,
@@ -68,7 +70,9 @@ export function bigQueryClientFor(live: WarehouseConfig): BigQueryClient {
       jobProjectId: live.jobProjectId,
       location: live.location,
       maxBytesBilled: live.maxBytesBilled,
-      getAccessToken: "key" in live ? createTokenProvider(live.key) : createGcloudTokenProvider(),
+      ...("signIn" in live
+        ? { getAccessToken: null, fetch: workerSignInFetch }
+        : { getAccessToken: "key" in live ? createTokenProvider(live.key) : createGcloudTokenProvider() }),
       buildId: buildId(),
     };
     clients.set(cacheKey, client);

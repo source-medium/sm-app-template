@@ -8,6 +8,7 @@
 
 export type WarehouseErrorKind =
   | "credential_invalid"
+  | "worker_not_connected"
   | "permission_denied"
   | "quota_exceeded"
   | "bytes_limit_exceeded"
@@ -30,6 +31,11 @@ const COPY: Record<WarehouseErrorKind, { title: string; remedy: string }> = {
     title: "The app key was rejected",
     remedy:
       "Google rejected the app data credential: it may have been replaced, paused, or revoked. Ask your SourceMedium admin for an app-specific replacement key.",
+  },
+  worker_not_connected: {
+    title: "This Worker is not connected to SourceMedium",
+    remedy:
+      "Google did not recognize this Cloudflare Worker. A new approval takes a few minutes to start working. After that, its access was revoked or it is a different Worker: connect it again (docs/connect.md#connect-without-a-key).",
   },
   permission_denied: {
     title: "The app cannot read this data",

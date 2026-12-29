@@ -2,6 +2,7 @@
 export const sampleEnvironment = Object.fromEntries(
   [
     "SM_CONNECTION",
+    "SM_WAREHOUSE_SIGN_IN",
     "SM_APPLICATION_ID",
     "SM_APP_KEY",
     "BIGQUERY_JOB_PROJECT_ID",

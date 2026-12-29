@@ -35,6 +35,8 @@ const live =
     .map(([name, value]) => `${name}=${value}`)
     .join("\n") + "\n";
 
+const keyless = `SM_WAREHOUSE_SIGN_IN=cloudflare\n${live.replace(/^SM_APP_KEY=.*\n/m, "")}`;
+
 type Mode = {
   name: string;
   env: string;
@@ -147,6 +149,17 @@ const modes: Mode[] = [
   },
   { name: "connection Access", env: connection + access, checks: [[FIRST, {}, 403]] },
   {
+    // The Worker's own sign-in exists only once deployed, so here each query stops for that reason.
+    name: "keyless Basic",
+    env: `${connection}${keyless}APP_BASIC_AUTH=viewer:${PASSWORD}\n`,
+    checks: [
+      [FIRST, {}, 401],
+      ["/connection", { headers: signedIn }, 200, "Live data"],
+      ["/connection/check", { method: "POST", sameOrigin: true, headers: signedIn }, 200, "not connected"],
+    ],
+  },
+  { name: "keyless without guard", env: keyless, checks: [[FIRST, {}, 503, "APP_BASIC_AUTH"]] },
+  {
     name: "preview connection Basic",
     workerEnv: "preview",
     env: connection + `APP_BASIC_AUTH=viewer:${PASSWORD}\n`,
@@ -247,6 +260,8 @@ try {
   const configPath = join(project, output, "workers/default/worker.config.json");
   const config = JSON.parse(readFileSync(configPath, "utf8"));
   for (const name of Object.keys(sampleEnvironment)) config.env[name] = { type: "text", value: "" };
+  // A keyless copy's sign-in to Google: only a deployed Worker has it.
+  delete config.env.SM_WAREHOUSE;
   writeFileSync(configPath, JSON.stringify(config));
   // An owner adds variables to worker-settings.json (live intent, a store restriction, Access
   // sign-in); a mode sets those up itself. It takes only what makes each Worker that Worker: its

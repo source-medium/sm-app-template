@@ -77,7 +77,12 @@ try {
     if (!target || !["local", "preview", "production"].includes(target) || args.length !== 1)
       throw new Error("Choose credentials local, preview or production.");
     console.log(
-      credentialInstructions(plan.auth, target as "local" | "preview" | "production", worker.name).join("\n"),
+      credentialInstructions(
+        plan.auth,
+        target as "local" | "preview" | "production",
+        worker.name,
+        Boolean(worker.warehouseSignIn),
+      ).join("\n"),
     );
   } else {
     console.log(`Intent: ${plan.data} data; sign-in: ${plan.auth ?? "not chosen"}. Worker: ${worker.name}.`);
