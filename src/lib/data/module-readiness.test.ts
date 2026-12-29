@@ -79,10 +79,11 @@ reportTest("/subscriptions")("uses confirmed store coverage and checks section f
 it("never waits the warehouse's full deadline for metadata: every metadata read it asks for is bounded", async () => {
   guard.mockResolvedValue(live());
   query.mockResolvedValue({ rows: allColumns });
-  metadata.mockResolvedValue({ sources: [] });
+  metadata.mockClear().mockResolvedValue({ sources: [] });
   await loadModuleAvailability("connected");
   expect(metadata).toHaveBeenCalled();
-  for (const [, , options] of metadata.mock.calls) expect(options).toEqual({ waitMs: METADATA_WAIT_MS });
+  for (const [, , options] of metadata.mock.calls)
+    expect(options).toEqual({ waitMs: METADATA_WAIT_MS, navigation: true });
 });
 it("a report asks for itself alone: the same answer for it, and none of another report's reads", async () => {
   // Org-wide, so the navigation includes the all-stores portfolio report; no dictionary evidence, so every
@@ -114,6 +115,7 @@ it("a report asks for itself alone: the same answer for it, and none of another 
   const overview = appConfig.nav.find((item) => item.href === "/overview")?.requirement;
   assert.isDefined(overview);
   expect(metadata.mock.calls.map(([, relations]) => relations)).toEqual([[relationOf(overview)]]);
+  expect(metadata.mock.calls[0]?.[2]).toEqual({ waitMs: METADATA_WAIT_MS, navigation: false });
 });
 
 it("names an unpublished relation as unpublished and only a missing column as a field problem", async () => {

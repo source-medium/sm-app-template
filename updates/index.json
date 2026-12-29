@@ -162,5 +162,23 @@
     "dependsOn": [],
     "verify": "Run pnpm test tests/invariants/query-cache.test.ts src/lib/data/module-readiness.test.ts. Open two reports, then refresh one and confirm it checks the warehouse again.",
     "custom": "Keep your report requirements and store checks. If you changed the column query, reuse its result only when the sidebar checks the same schema and covers every required field on each table."
+  },
+  {
+    "id": "reuse-navigation-observations",
+    "level": "optional",
+    "why": "Reports and preview checks can skip repeated warehouse queries when the sidebar already confirmed that the same store has data for every source the report needs.",
+    "files": [
+      "docs/data.md",
+      "src/lib/data/bigquery-rest.server.ts",
+      "src/lib/data/module-readiness.server.ts",
+      "src/lib/data/module-readiness.test.ts",
+      "src/lib/data/query-cache.server.ts",
+      "src/lib/data/report-metadata.server.ts",
+      "tests/invariants/query-cache.test.ts",
+      "tests/invariants/report-metadata.test.ts"
+    ],
+    "dependsOn": ["reuse-navigation-columns"],
+    "verify": "Run pnpm test tests/invariants/report-metadata.test.ts tests/invariants/query-cache.test.ts src/lib/data/module-readiness.test.ts. Open two reports for one store and confirm Refresh reads the warehouse again.",
+    "custom": "Keep your store and dataset checks. Only reuse fresh observations from a single matching batch. If you changed the source query, keep its own lookup whenever the sidebar cannot prove coverage."
   }
 ]

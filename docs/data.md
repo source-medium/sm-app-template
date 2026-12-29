@@ -450,11 +450,13 @@ of a deployment sees the same data, and the checks on who may see which store ru
 before the cache. A run does not belong to one caller: one that stops waiting
 logs an `app_cache` warning while the run finishes and stores its result.
 
-On a cache miss, a report can reuse the sidebar's fresh column list in memory
-for the same app, warehouse and dataset. It must include `sm_store_id` and every
-required field on the right tables. The log records `cache_tier=navigation`.
-Otherwise the report runs its own check without waiting for the sidebar.
-Refresh skips reuse. Store access and data availability are checked separately.
+On a cache miss, a report can reuse fresh sidebar results in memory for the
+same app, warehouse and dataset. A column list must include `sm_store_id` and
+every required field on the right tables. For source metadata, one batch from
+the same store must confirm that every requested source has data. Missing or
+conflicting observations trigger the report's own lookup. The report never
+waits for the sidebar. Reuse preserves the original query time and logs
+`cache_tier=navigation`. Refresh skips reuse. Store access is checked first.
 
 Memory (per isolate, with single-flight) is always on. The optional
 `APP_QUERY_CACHE` KV binding keeps entries across isolate restarts and
