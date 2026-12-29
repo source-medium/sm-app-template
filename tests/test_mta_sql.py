@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.10"
+# requires-python = ">=3.10,<3.15"
 # dependencies = ["duckdb==1.4.3", "sqlglot==28.10.1"]
 # ///
 """Run the Multi-touch attribution and Attribution health SQL, exactly as src/features/mta emits it, over
