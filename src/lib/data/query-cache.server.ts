@@ -89,7 +89,8 @@ const MEMORY_MAX_ENTRIES = 200;
 const MEMORY_MAX_BYTES = 8 * 1024 * 1024;
 export const QUERY_CACHE_BINDING = "APP_QUERY_CACHE";
 
-const memory = new Map<string, Cached & { inventory?: string }>();
+type Inventory = { group: string; members: ReadonlySet<string> };
+const memory = new Map<string, Cached & { inventory?: Inventory }>();
 let memoryBytes = 0;
 // A failed attempt belongs to this exact cached result. Replacement or eviction drops the warning.
 const failedRefreshes = new WeakSet<Entry>();
@@ -198,20 +199,17 @@ function readsParameter(sql: string, name: string): boolean {
   return new RegExp(`@${name.replace(/[^\w]/g, "\\$&")}\\b`, "i").test(sql);
 }
 
-// An in-memory hint, never a storage key. The schema query differs only in the tables and
-// fields requested. Reuse the exact cache key rules for the deployment, SQL, and other inputs.
-function columnInventoryKey(scope: CacheScope, request: ManagedQuery) {
-  if (request.cache !== CACHE_POLICY.schema || request.name !== "module_columns" || !("sql" in request))
-    return undefined;
-  return cacheKey(scope, {
-    ...request,
-    params: request.params?.filter((p) => p.name !== "relations" && p.name !== "fields"),
-  });
-}
-
-// At most one entry in the bounded memory cache can answer reports for a given schema.
-function findInventory(group: string) {
-  for (const value of memory.values()) if (value.inventory === group) return value;
+// An in-memory hint, never a storage key. Only the requested subset can vary.
+// Keep the deployment, SQL, store predicate and all other inputs in the key.
+function inventoryKey(scope: CacheScope, request: ManagedQuery) {
+  if (!("sql" in request)) return undefined;
+  if (request.cache === CACHE_POLICY.schema && request.name === "module_columns")
+    return cacheKey(scope, {
+      ...request,
+      params: request.params?.filter((p) => p.name !== "relations" && p.name !== "fields"),
+    });
+  if (request.cache === CACHE_POLICY.observation && request.name === "report_metadata_sources")
+    return cacheKey(scope, { ...request, params: request.params?.filter((p) => p.name !== "sources") });
 }
 
 function fromEntry(entry: Entry): QueryResult {
@@ -243,14 +241,17 @@ function isEntry(value: unknown): value is Entry {
   );
 }
 
-function remember(key: string, entry: Entry, bytes: number, inventory?: string): boolean {
+function remember(key: string, entry: Entry, bytes: number, inventory?: Inventory): boolean {
   forget(key);
   if (inventory) {
-    // Retire the previous hint even if this result cannot be stored. A different
-    // set of tables can change the exact key without changing the schema.
-    const previous = findInventory(inventory);
-    if (previous && previous.entry.queriedAt > entry.queriedAt) inventory = undefined;
-    else if (previous) previous.inventory = undefined;
+    // A source may move between batches as the available tables change. Retire every
+    // overlapping hint by the requested members, even for an empty or oversized answer.
+    const { group, members } = inventory;
+    for (const previous of memory.values()) {
+      if (previous.inventory?.group !== group || members.isDisjointFrom(previous.inventory.members)) continue;
+      if (previous.entry.queriedAt > entry.queriedAt) inventory = undefined;
+      else previous.inventory = undefined;
+    }
   }
   if (bytes > CACHE_MAX_ENTRY_BYTES) return false;
   memory.set(key, { entry, bytes, inventory });
@@ -299,11 +300,12 @@ export async function cachedQuery(
   if (!request.cache || !enabled) return run(traced);
   const policy = request.cache;
   const key = await cacheKey(scope, request);
-  const columns = options.columnInventory;
+  const navigation = options.navigationInventory;
   // Finish both keys before checking for an in-flight job. On a miss no await may
   // separate that check from registering our own run.
-  const group = columns ? await columnInventoryKey(scope, request) : undefined;
-  const inventory = columns === "navigation" ? group : undefined;
+  const group = navigation ? await inventoryKey(scope, request) : undefined;
+  const inventory =
+    group && navigation && !navigation.check ? { group, members: new Set(navigation.members) } : undefined;
   const started = now();
   const { store, waitUntil } = resolveRuntime();
   const logCache = (fields: Partial<LogEvent> & Pick<LogEvent, "level" | "app_cache">) =>
@@ -497,10 +499,12 @@ export async function cachedQuery(
   const pending = inflight.get(key);
   if (pending) return serve(await wait(pending), "inflight");
   // Never wait for navigation, start a broader read, or extend its lifetime.
-  if (group && typeof columns === "function") {
-    const latest = findInventory(group)?.entry;
-    if (latest && !latest.truncated && latest.freshUntil > now() && columns(latest.rows))
-      return serve(fromEntry(latest), "navigation");
+  if (group && navigation?.check) {
+    for (const { inventory, entry } of memory.values()) {
+      if (inventory?.group !== group || entry.truncated || entry.freshUntil <= now()) continue;
+      if (navigation.members.every((member) => inventory.members.has(member)) && navigation.check(entry.rows))
+        return serve(fromEntry(entry), "navigation");
+    }
   }
   return wait(execute("miss", { deadlineMs: options.deadlineMs }));
 }

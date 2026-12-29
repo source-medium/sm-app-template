@@ -8,7 +8,7 @@ import { sourceEvidence, type Availability, type DictionaryObservation, type Sou
 import { CACHE_POLICY } from "./query-cache";
 import { WarehouseError } from "./warehouse-error";
 import { bq, decodeRows } from "./decode";
-import type { QueryRequest } from "./bigquery-rest.server";
+import type { QueryRequest, QueryResult } from "./bigquery-rest.server";
 import type { Warehouse } from "./warehouse.server";
 
 /** The catalog read's row bound; a longer catalog is reported as partial. */
@@ -84,6 +84,10 @@ export type ReportMetadata = {
 };
 const requests = requestScoped(async () => new Map<string, Promise<ReportMetadata>>());
 
+function decodeObservations(rows: QueryResult["rows"]) {
+  return decodeRows(PayloadRow, rows, "source metadata").map((row) => Observation.parse(JSON.parse(row.payload)));
+}
+
 /**
  * The published metadata a report needs: a schema probe, the store-free metric
  * catalog and the selected store's source observations. Deduplicated within
@@ -99,7 +103,7 @@ const requests = requestScoped(async () => new Map<string, Promise<ReportMetadat
 export async function loadReportMetadata(
   storeId: string,
   relations: readonly string[],
-  { waitMs }: { waitMs?: number } = {},
+  { waitMs, navigation = false }: { waitMs?: number; navigation?: boolean } = {},
 ): Promise<ReportMetadata> {
   const access = await requireViewer({ storeId });
   const unique = [...new Set(relations)].sort();
@@ -110,7 +114,7 @@ export async function loadReportMetadata(
   const key = JSON.stringify([storeId, unique]);
   let result = cache.get(key);
   if (!result) {
-    result = readMetadata(access.warehouse, storeId, unique);
+    result = readMetadata(access.warehouse, storeId, unique, navigation);
     cache.set(key, result);
   }
   if (waitMs === undefined) return result;
@@ -163,6 +167,7 @@ async function readMetadata(
   warehouse: Warehouse,
   storeId: string,
   relations: readonly string[],
+  navigation: boolean,
 ): Promise<ReportMetadata> {
   // An experimental source whose dataset the dictionary does not document as one has no metadata to read.
   const identities = await Promise.all(
@@ -184,6 +189,21 @@ async function readMetadata(
     identities.map((identity) =>
       sourceEvidence(identity.dataset, identity.relation, storeId, observations, identity.status ?? status),
     );
+  // The same projection below returns only the requested identities. Never infer a missing
+  // source from the sidebar or let a malformed batch prevent the report's own read.
+  function coversSources(rows: QueryResult["rows"]) {
+    try {
+      const observations = decodeObservations(rows);
+      return (
+        observations.every((row) => row.storeId === storeId) &&
+        evidence(observations, "accessible").every(
+          (source) => source.metadata === "accessible" && source.hasData === true,
+        )
+      );
+    } catch {
+      return false;
+    }
+  }
   const empty = (status: Availability): ReportMetadata => ({
     mode: "live",
     metrics: [],
@@ -265,7 +285,13 @@ async function readMetadata(
         : null;
     if (!observationsQuery && !catalogQuery) return { ...empty(dictionaryStatus), catalog: catalogStatus };
     const [observationsData, catalogData] = await Promise.all([
-      observationsQuery && warehouse.query(observationsQuery),
+      observationsQuery &&
+        warehouse.query(observationsQuery, {
+          navigationInventory: {
+            members: sources.map((source) => JSON.stringify(source)),
+            check: navigation ? undefined : coversSources,
+          },
+        }),
       catalogQuery && warehouse.query(catalogQuery),
     ]);
     const metrics = catalogData
@@ -274,11 +300,7 @@ async function readMetadata(
           return Metric.parse(Object.fromEntries(CATALOG_COLUMNS.map(([field], index) => [field, values[index]])));
         })
       : [];
-    const observations = observationsData
-      ? decodeRows(PayloadRow, observationsData.rows, "source metadata").map((row) =>
-          Observation.parse(JSON.parse(row.payload)),
-        )
-      : [];
+    const observations = observationsData ? decodeObservations(observationsData.rows) : [];
     return {
       mode: "live",
       metrics,

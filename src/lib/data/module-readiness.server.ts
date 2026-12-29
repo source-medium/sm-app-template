@@ -3,7 +3,7 @@ import { cache } from "react";
 import { appConfig } from "@/app.config";
 import { requireViewer } from "@/lib/auth/require-viewer";
 import { sampleHasSource, SAMPLE_STORES } from "@/lib/sample/stores";
-import type { QueryOptions, QueryResult } from "./bigquery-rest.server";
+import type { QueryResult } from "./bigquery-rest.server";
 import { dictionaryIdentity } from "./catalog.server";
 import { bq } from "./decode";
 import { METADATA_WAIT_MS } from "./evidence";
@@ -287,18 +287,15 @@ export const loadModuleAvailability = cache(
         }),
       );
       // Reuse only positive evidence. A missing table or field always gets the report's own lookup.
-      function columnInventory(dataset: string): QueryOptions["columnInventory"] {
-        if (href === undefined) return "navigation";
-        return (rows) => {
-          if (!rows.every((row) => typeof row?.table_name === "string" && typeof row.column_name === "string"))
-            return false;
-          return resolved.every((report) => {
-            const place = located.get(report.relation);
-            if (!place) return false;
-            if (place.dataset !== dataset) return true;
-            return missingColumns(columnsFor(rows, place.table), report.fields).length === 0;
-          });
-        };
+      function coversColumns(dataset: string, rows: QueryResult["rows"]) {
+        if (!rows.every((row) => typeof row?.table_name === "string" && typeof row.column_name === "string"))
+          return false;
+        return resolved.every((report) => {
+          const place = located.get(report.relation);
+          if (!place) return false;
+          if (place.dataset !== dataset) return true;
+          return missingColumns(columnsFor(rows, place.table), report.fields).length === 0;
+        });
       }
       const fieldNames = JSON.stringify([...new Set(["sm_store_id", ...resolved.flatMap((r) => r.fields ?? [])])]);
       const [metadata, schemaReads] = await Promise.all([
@@ -307,6 +304,7 @@ export const loadModuleAvailability = cache(
             // Readiness gates navigation on every report page, so it never waits the warehouse's full deadline.
             loadReportMetadata(storeId, resolvedRelations.slice(index * 12, index * 12 + 12), {
               waitMs: METADATA_WAIT_MS,
+              navigation: href === undefined,
             }),
           ),
         ),
@@ -336,7 +334,10 @@ export const loadModuleAvailability = cache(
                 },
                 {
                   signal: AbortSignal.timeout(METADATA_WAIT_MS),
-                  columnInventory: columnInventory(dataset),
+                  navigationInventory: {
+                    members: [dataset],
+                    check: href === undefined ? undefined : (rows) => coversColumns(dataset, rows),
+                  },
                 },
               )
               .then(

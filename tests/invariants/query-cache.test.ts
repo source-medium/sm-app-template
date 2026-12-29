@@ -194,9 +194,12 @@ function columnReads() {
         params: [{ name: "relations", type: "STRING", value: JSON.stringify(tables.split(",")) }],
       },
       {
-        columnInventory: navigation
-          ? "navigation"
-          : (rows) => rows.some((r) => r.table_name === "orders" && r.column_name === "sm_store_id"),
+        navigationInventory: {
+          members: [dataset],
+          check: navigation
+            ? undefined
+            : (rows) => rows.some((r) => r.table_name === "orders" && r.column_name === "sm_store_id"),
+        },
       },
       run,
       () => now,
@@ -248,6 +251,18 @@ it("does not reuse an older column list after a different navigation query retur
     rows: Array.from({ length: 1000 }, (_, i) => ({ table_name: "other", column_name: "x".repeat(250) + i })),
   });
   await read("orders,other", { navigation: true });
+  expect((await read("orders")).servedFrom).toBe("warehouse");
+});
+
+it("an older shared result cannot replace a newer inventory under a different query key", async () => {
+  setQueryCacheStore(fakeStore());
+  const { read, run, result, advance } = columnReads();
+  await read("orders,items", { navigation: true });
+  resetQueryCache();
+  advance(1);
+  run.mockResolvedValueOnce({ ...result, rows: [] });
+  await read("orders,returns", { navigation: true });
+  expect((await read("orders,items", { navigation: true })).servedFrom).toBe("app-cache");
   expect((await read("orders")).servedFrom).toBe("warehouse");
 });
 

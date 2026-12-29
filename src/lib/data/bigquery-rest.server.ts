@@ -80,8 +80,8 @@ export type QueryRequest = {
 };
 
 export type QueryOptions = {
-  /** Only module_columns. A report can use a fresh navigation inventory if it contains every required column. */
-  columnInventory?: "navigation" | ((rows: QueryResult["rows"]) => boolean);
+  /** The sidebar records the requested members. A report supplies a check to borrow one complete batch. */
+  navigationInventory?: { members: readonly string[]; check?: (rows: QueryResult["rows"]) => boolean };
   /** How long the warehouse call itself may run; a cached query's shared run takes the starting caller's. */
   deadlineMs?: number;
   /** When this caller stops waiting; a cached query's shared run goes on without it (query-cache.server.ts). */
