@@ -109,7 +109,8 @@ SourceMedium here. Private editing never authorizes a GitHub push.
    none. Name the affected tests you could not open or run. Save any needed
    test updates with the edit using `submit_changes` using the team ID, branch,
    revision as `base_revision` and `request_id` from the read. Retry an
-   uncertain save with identical arguments. Stop on a conflict. Go to the preview checks in step 6.
+   uncertain save with identical arguments. Stop on a conflict. Go to the
+   preview checks in step 6.
 2. **With a trusted terminal**, prefer `get_git_access` on the direct connection.
    Verify the helper against the URL and checksum from `get_app` in a private
    directory outside the checkout. Use the returned team ID, a new
