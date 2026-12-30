@@ -131,10 +131,12 @@ describe("composeAgentPrompt", () => {
         expect(prompt.includes("resume_prompt")).toBe(intent.changesCode);
         expect(prompt.includes("watch command")).toBe(intent.changesCode);
         expect(prompt.includes("draft is null")).toBe(intent.changesCode);
+        expect(prompt.includes("Chat can open tests under src/ only")).toBe(intent.changesCode);
+        expect(prompt.includes("app.config.ts, which chat cannot edit")).toBe(intent.id === "add");
         expect(prompt.includes("publish_url")).toBe(intent.changesCode);
         expect(prompt.includes("Never open the publish page")).toBe(intent.changesCode);
         expect(composeAgentPrompt(intent.id, "Check this", context)).not.toMatch(
-          /get_git_access|read_app|submit_changes/,
+          /get_git_access|read_app|submit_changes|which chat cannot edit/,
         );
       }
     },

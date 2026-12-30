@@ -4,3 +4,4 @@ No customer impact: SECURITY.md and CONTRIBUTING.md point to the update guide; `
 No customer impact: docs/managed.md gives the publish link after the hosted checks, as the agent prompt already does (2026-12-27).
 No customer impact: the Odoo checksum updates the vendored icon registry only. The template ships no Odoo mark and changes no dashboard (2026-12-28).
 No customer impact: SQL unit tests cap Python below 3.15 so uv uses prebuilt DuckDB wheels in development and CI; no template app code or dashboard changed (2026-12-29).
+No customer impact: docs/cloud.md and the sm-cloud skill mention connecting without a key, which docs/connect.md already explains (2026-12-30).
