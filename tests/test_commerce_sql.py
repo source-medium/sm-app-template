@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.10"
+# requires-python = ">=3.10,<3.15"
 # dependencies = ["duckdb==1.4.3", "sqlglot==28.10.1"]
 # ///
 """Run the commerce sections' SQL, exactly as src/features/commerce/bigquery.ts emits it, over small
