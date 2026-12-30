@@ -54,10 +54,11 @@ import { ThemeControl } from "./theme-control";
  *
  * Reports the selected store cannot fill move to "Needs data" once its
  * availability check resolves. Navigation never waits for that check: until
- * it resolves, the last result for the same store stands.
+ * it resolves, the last result for the same store scope stands.
  */
 export function AppSidebar({
   adminUrl,
+  requestId,
   missing,
   fixedStore = false,
   storeCount,
@@ -65,6 +66,7 @@ export function AppSidebar({
   theme,
 }: {
   adminUrl: string;
+  requestId: string;
   /** Report hrefs the selected store has no data for, from loadModuleAvailability. */
   missing?: Promise<Record<string, string>>;
   fixedStore?: boolean;
@@ -75,21 +77,25 @@ export function AppSidebar({
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const scope = JSON.stringify([searchParams.get("store"), searchParams.get("scope")]);
+  const [known, setKnown] = useState<Availability>();
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader className="px-3 py-4 group-data-[collapsible=icon]:px-2">
         <AppName />
       </SidebarHeader>
       <SidebarContent className="md:gap-1">
-        {missing ? (
-          <StreamedNavGroups
-            missing={missing}
-            store={searchParams.get("store")}
-            fixedStore={fixedStore}
-            storeCount={storeCount}
-          />
-        ) : (
-          <NavGroups fixedStore={fixedStore} storeCount={storeCount} />
+        <NavGroups
+          fixedStore={fixedStore}
+          storeCount={storeCount}
+          missing={missing && known?.scope === scope ? known.missing : undefined}
+        />
+        {missing && (
+          // A revealed boundary holds up the next transition if reused. Reset only the
+          // lookup on each server request, including refreshes of the same report.
+          <Suspense key={requestId} fallback={null}>
+            <ResolveAvailability scope={scope} missing={missing} onReady={setKnown} />
+          </Suspense>
         )}
         <SavedViews current={`${pathname}?${searchParams.toString()}`} />
       </SidebarContent>
@@ -148,24 +154,22 @@ export function AppSidebar({
   );
 }
 
-type NavGroupsProps = { fixedStore: boolean; storeCount: Promise<number | null> };
-function StreamedNavGroups({
+type Availability = { scope: string; missing: Record<string, string> };
+
+// Reading the promise under Suspense lets the Worker stream the report's hydration
+// data while the sidebar checks other reports. Keep the links mounted to preserve focus.
+function ResolveAvailability({
+  scope,
   missing,
-  store,
-  ...props
-}: NavGroupsProps & { missing: Promise<Record<string, string>>; store: string | null }) {
-  const [known, setKnown] = useState<{ store: string | null; missing: Record<string, string> }>();
-  // Keep the links mounted while availability loads so a keyboard user's focus survives the result.
-  useEffect(() => {
-    let current = true;
-    void missing.then((resolved) => {
-      if (current) setKnown({ store, missing: resolved });
-    });
-    return () => {
-      current = false;
-    };
-  }, [missing, store]);
-  return <NavGroups {...props} missing={known?.store === store ? known.missing : undefined} />;
+  onReady,
+}: {
+  scope: string;
+  missing: Promise<Availability["missing"]>;
+  onReady: (result: Availability) => void;
+}) {
+  const result = use(missing);
+  useEffect(() => onReady({ scope, missing: result }), [scope, result, onReady]);
+  return null;
 }
 
 /** A report's sidebar link; the open report is filled. */
@@ -174,7 +178,15 @@ const NAV_LINK =
 /** With one of its own views open, the view below it carries the fill instead. */
 const NAV_LINK_ON_SUBPAGE = "gap-2.5 md:h-7.5";
 
-function NavGroups({ missing = {}, fixedStore, storeCount }: NavGroupsProps & { missing?: Record<string, string> }) {
+function NavGroups({
+  missing = {},
+  fixedStore,
+  storeCount,
+}: {
+  fixedStore: boolean;
+  storeCount: Promise<number | null>;
+  missing?: Availability["missing"];
+}) {
   const groupFor = (item: NavItem) => (missing[item.href] ? "Needs data" : (item.group ?? "Reports"));
   const groups = [...new Set(appConfig.nav.map(groupFor))].filter((group) => group !== "Needs data");
   if (appConfig.nav.some((item) => groupFor(item) === "Needs data")) groups.push("Needs data");

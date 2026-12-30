@@ -21,6 +21,7 @@ export default async function Navigation({
   const allStores = access.storeId === null && single(params, "scope") === "all";
   return (
     <AppSidebar
+      requestId={access.request.id}
       // Never awaited here: the sidebar renders at once and moves reports to "Needs data" when this resolves.
       missing={resolveReportStore(store)
         .then(async (resolved) =>

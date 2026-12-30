@@ -208,5 +208,18 @@
     "dependsOn": ["chat-or-terminal-preview"],
     "verify": "Run pnpm test tests/unit/agent-prompt.test.ts. In an app SourceMedium hosts, copy an Add something new request and check that it names the sidebar limit.",
     "custom": "Keep custom prompts. If your copy moved the navigation out of app.config.ts, name your file instead."
+  },
+  {
+    "id": "independent-sidebar-readiness",
+    "level": "recommended",
+    "why": "Charts can appear while the sidebar checks which other reports have data. Switching to All stores also clears the previous store’s availability labels.",
+    "files": [
+      "src/app/(app)/@navigation/[...report]/page.tsx",
+      "src/components/shell/app-sidebar.tsx",
+      "tests/components/app-sidebar.test.tsx"
+    ],
+    "dependsOn": [],
+    "verify": "Run pnpm test tests/components/app-sidebar.test.tsx. Switch stores and check that Needs data updates without moving focus from an unchanged report link.",
+    "custom": "Keep your navigation links mounted. Key the availability check’s Suspense boundary by server request so the next report can open immediately. Reuse labels only for the same store and scope."
   }
 ]
