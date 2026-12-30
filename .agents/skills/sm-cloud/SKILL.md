@@ -15,7 +15,8 @@ description: Preview or publish a change to this app, or set up and maintain a c
 - **The person hosts it, or wants to, on their own Cloudflare:** continue below.
 - **New, and wants their own data:** ask which they want. SourceMedium hosting
   has nothing to run; self-hosting needs a Cloudflare account on Workers Paid
-  and app keys (`docs/connect.md#get-your-keys`). Sample data needs only
+  and a connection without a key (`docs/connect.md#connect-without-a-key`) or
+  with app keys (`docs/connect.md#get-your-keys`). Sample data needs only
   `node scripts/setup-agent.mjs` and `pnpm dev`.
 
 ## A copy you host yourself

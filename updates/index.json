@@ -199,5 +199,14 @@
     "dependsOn": ["private-edit-handoff"],
     "verify": "Run pnpm test tests/unit/agent-prompt.test.ts tests/components/agent-prompt-hosted.test.tsx. Try a chat edit and a watched terminal edit. Check that questions use neither path and that Back restores catalog filters after a heading rename.",
     "custom": "Keep your report context and GitHub workflow. Verify the originating dashboard before either edit path. Require a trusted terminal for Git access and leave publishing separate."
+  },
+  {
+    "id": "chat-edit-limits",
+    "level": "optional",
+    "why": "An agent working in chat says up front that it cannot add a new page to the sidebar or run tests.",
+    "files": ["src/lib/agent-prompt.ts", "tests/unit/agent-prompt.test.ts", "docs/managed.md"],
+    "dependsOn": ["chat-or-terminal-preview"],
+    "verify": "Run pnpm test tests/unit/agent-prompt.test.ts. In an app SourceMedium hosts, copy an Add something new request and check that it names the sidebar limit.",
+    "custom": "Keep custom prompts. If your copy moved the navigation out of app.config.ts, name your file instead."
   }
 ]

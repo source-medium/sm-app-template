@@ -1,7 +1,9 @@
 # Deploy and iterate on your own Cloudflare
 
-This guide is for a copy you host yourself, with your own SourceMedium app keys
-([get your keys](connect.md#get-your-keys)). To skip the Cloudflare account,
+This guide is for a copy you host yourself, connected
+[without a key](connect.md#connect-without-a-key) or with your own SourceMedium
+app keys ([get your keys](connect.md#get-your-keys)). Without a key, previews
+still need a Development key for live data. To skip the Cloudflare account,
 keys and builds, let [SourceMedium host it](managed.md).
 
 Cloudflare owns the default deployment path: **Artifacts stores your Git
@@ -303,8 +305,9 @@ not proof that authenticated data works. Do not remove Access to automate this.
 
 ## Connect your data
 
-Create both keys ([get your keys](connect.md#get-your-keys)); an agent cannot
-create a warehouse credential for you. They go to these places:
+Create both keys ([get your keys](connect.md#get-your-keys)), or only the
+Development key if you connected without one; an agent cannot create a warehouse
+credential for you. They go to these places:
 
 | SourceMedium key | Where its configuration goes                                                                                 |
 | ---------------- | ------------------------------------------------------------------------------------------------------------ |
