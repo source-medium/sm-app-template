@@ -69,7 +69,7 @@ const SOURCES = [
     centsPerClick: 0,
   },
 ] as const;
-/** Average net revenue per order, in cents. */
+/** Average order value, in cents. */
 const ORDER_VALUE_CENTS = 6840;
 
 /**

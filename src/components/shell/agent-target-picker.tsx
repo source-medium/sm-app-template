@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { MousePointer2, X } from "lucide-react";
+import MousePointer2 from "lucide-react/icons/mouse-pointer-2";
+import X from "lucide-react/icons/x";
 import { Button } from "@/components/ui/button";
 import { agentTargetLabel, type AgentTarget } from "@/lib/agent-prompt";
 

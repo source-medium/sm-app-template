@@ -7,6 +7,7 @@ it("keeps the alert contract for both tones and styles only the frame by tone", 
   const { rerender } = render(<ErrorState title="Check the month" remedy="Choose a month that has already ended." />);
   const alert = screen.getByRole("alert");
   expect(alert).toHaveAttribute("data-slot", "data-error");
+  expect(alert).toHaveAttribute("data-sm-failure", "v1:section");
   expect(alert.firstElementChild).toHaveClass("border-destructive/40");
   rerender(<ErrorState tone="warning" title="Check the month" remedy="Choose a month that has already ended." />);
   expect(screen.getByRole("alert")).toHaveAttribute("data-slot", "data-error");
@@ -49,6 +50,7 @@ it("shows a selectable support code for failures and rejects arbitrary text", ()
 
 it("shows a warehouse failure's own state: the named column, or its remedy and support code", () => {
   const { rerender } = render(<WarehouseErrorState error={WarehouseError.incompatible("dim_stores", "store_name")} />);
+  expect(screen.getByRole("alert")).toHaveAttribute("data-sm-failure", "v1:schema");
   expect(screen.getByRole("alert")).toHaveTextContent(
     "Column store_name in dim_stores is missing or has a different type",
   );

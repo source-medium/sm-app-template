@@ -2,7 +2,7 @@
  * Every guardrail exists, fails on a deliberate violation,
  * and says in one sentence which file is wrong and how to fix it.
  */
-import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,6 +15,9 @@ import { sampleEnvironment } from "../../scripts/lib/sample-env";
 import { findPresentationGaps } from "../../scripts/lib/presentation-params";
 import { findStoreScopeGaps } from "../../scripts/lib/store-scope";
 import { skillDifferences, syncSkills } from "../../scripts/lib/skills";
+
+const featureFiles = readSourceFiles(".", "src/features");
+const queryAdapters = featureFiles.filter((file) => file.path.endsWith("/bigquery.ts"));
 
 RuleTester.describe = describe;
 RuleTester.it = it;
@@ -358,14 +361,12 @@ describe("store-scope", () => {
   });
 
   it("passes on this repository's own feature queries", () => {
-    const files = readSourceFiles(".", "src/features");
-    expect(files.some((file) => file.path.endsWith("/bigquery.ts"))).toBe(true);
-    expect(findStoreScopeGaps(files)).toEqual([]);
+    expect(queryAdapters.length).toBeGreaterThan(0);
+    expect(findStoreScopeGaps(featureFiles)).toEqual([]);
   });
 
   it("catches each example query once its store predicate is removed", () => {
-    for (const path of readdirSync("src/features").map((name) => `src/features/${name}/bigquery.ts`)) {
-      const text = readFileSync(path, "utf8");
+    for (const { path, text } of queryAdapters) {
       // Metadata-only examples delegate to the shared guarded adapter and have no inline SQL to mutate.
       if (!text.includes("warehouse.query(")) {
         expect(findAuthGaps([{ path, text }]), path).toEqual([]);
@@ -443,8 +444,7 @@ describe("query cache", () => {
   });
 
   it("names every policy an aggregate query may use from one place", () => {
-    for (const path of readdirSync("src/features").map((name) => `src/features/${name}/bigquery.ts`)) {
-      const text = readFileSync(path, "utf8");
+    for (const { path, text } of queryAdapters) {
       for (const match of text.matchAll(/\bcache: ([^,\n]+),/g)) {
         expect(match[1], `${path}: ${match[0]}`).toMatch(/^CACHE_POLICY\.[a-zA-Z]+$/);
       }

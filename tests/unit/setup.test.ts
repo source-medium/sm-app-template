@@ -55,6 +55,21 @@ describe("owner setup", () => {
     );
     expect(credentialInstructions(null, "production", "customer-app").join("\n")).toContain("Choose --auth");
   });
+
+  it("asks an app that reads without a key only for its viewer sign-in, and only in production", () => {
+    const access = credentialInstructions("access", "production", "customer-app", true).join("\n");
+    expect(access).toContain("needs no SM_CONNECTION");
+    expect(access).toContain("CF_ACCESS_AUD");
+    expect(access).not.toContain("issued block");
+    const basic = credentialInstructions("basic", "production", "customer-app", true).join("\n");
+    expect(basic).toContain("Make up APP_BASIC_AUTH yourself");
+    expect(basic).not.toContain("issued block");
+    // Google accepts only the production Worker, so these two still use a key.
+    for (const target of ["preview", "local"] as const)
+      expect(credentialInstructions("basic", target, "customer-app", true)).toEqual(
+        credentialInstructions("basic", target, "customer-app"),
+      );
+  });
 });
 
 describe("source push status", () => {

@@ -92,6 +92,16 @@ export function sampleOrderRowsForDay(storeId: string, date: string): WireOrder[
   return orders;
 }
 
+/** Sales sub-channels that are marketing channels by another name: paid social is its platform's, and a direct visit has none. */
+const SUB_CHANNEL_MARKETING = new Map([
+  ["paid_social", "meta"],
+  ["direct", "(none)"],
+]);
+const marketingChannel = (order: WireOrder) => {
+  const sub = order.sm_sub_channel ?? "(other)";
+  return SUB_CHANNEL_MARKETING.get(sub) ?? sub;
+};
+
 /** The sample assignment and the evidence drawer must describe the same purchase. */
 export function sampleOrderSignals(order: WireOrder) {
   const random = seededRandom("attribution|" + order.order_key);
@@ -99,14 +109,14 @@ export function sampleOrderSignals(order: WireOrder) {
   const survey = random() < 0.25,
     code = !!order.order_discount_codes_csv;
   const channels = order.sm_utm_source
-    ? [order.sm_sub_channel ?? "(other)"]
+    ? [marketingChannel(order)]
     : chance < 0.25
       ? []
       : chance < 0.32
-        ? ["organic_search", "paid_social"]
+        ? ["organic_search", "meta"]
         : chance < 0.6
           ? ["(other)"]
-          : [order.sm_sub_channel ?? "(other)"];
+          : [marketingChannel(order)];
   const primary =
     channels.length > 1
       ? "Conflicting primary channels"

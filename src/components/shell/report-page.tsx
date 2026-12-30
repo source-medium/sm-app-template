@@ -52,6 +52,7 @@ import { ReportFilterBar } from "./report-filter-bar";
 import { ReportHeader } from "./report-header";
 import { ReportBusy, ReportNavigationProvider } from "./report-navigation";
 import { GatedBody } from "./gated-body";
+import { STANDARD_DEFINITIONS_NOTE } from "@/lib/data/workspace-metrics";
 
 /**
  * `timeZone` is the store's SourceMedium time zone; `today` is its current date there.
@@ -63,8 +64,9 @@ export type ReportContext = {
   params: SearchParams;
   /** The dates as link parameters: `live` keeps a preset rolling, `fixed` pins this exact period. */
   dates: ReportDates;
-  /** Both comparison slots; KPI cards show a row for each. */
+  /** Use the slots immediately for controls and queries. Await planWithCoverage before displaying changes. */
   plan?: ComparisonPlan;
+  planWithCoverage?: Promise<ComparisonPlan>;
   today: string;
   timeZone: string;
   currency: string | null;
@@ -81,6 +83,7 @@ export type ReportContext = {
 export async function ReportPage({
   title,
   description,
+  back,
   pathname,
   params,
   comparisonLabel,
@@ -97,12 +100,15 @@ export async function ReportPage({
   dataStatusAfterControls = false,
   showDataStatus = true,
   freshnessNote,
+  appliesDefinitions = false,
   defaults,
   confirmEmpty,
   children,
 }: {
   title: string;
   description: string;
+  /** For a view opened from inside another report: the way back to it, shown above the title. */
+  back?: { href: string; label: string };
   pathname: string;
   params: SearchParams;
   /** Name the comparison scope when it affects only part of the report. */
@@ -112,7 +118,7 @@ export async function ReportPage({
   /** Larger ranges require a feature with bounded aggregate queries. */
   maxDays?: number;
   /** Opt in only after the feature queries and presents a comparison period. */
-  comparisons?: boolean;
+  comparisons?: boolean | "deferred";
   /** Compare stores separately; store remains the reference for default dates. */
   allStores?: boolean;
   /** Only explicitly selected, parsed feature filters. Never raw searchParams or free-text/row identifiers. */
@@ -134,6 +140,11 @@ export async function ReportPage({
   showDataStatus?: boolean;
   /** Replaces the default "Data freshness unknown." footer note in live mode when a view reports its own freshness. */
   freshnessNote?: string;
+  /**
+   * True for a view that reads the workspace's own metric definitions and says
+   * which it used. Every other view says it shows standard calculations.
+   */
+  appliesDefinitions?: boolean;
   /**
    * URL parameters a view derives from the store's date, such as a default
    * month. They apply like URL parameters: frozen in share links and listed
@@ -159,6 +170,7 @@ export async function ReportPage({
   const header = {
     title,
     description,
+    back,
     pathname,
     dates,
     agentFilters,
@@ -257,23 +269,24 @@ export async function ReportPage({
   }
   // Links built from params name the store, so the next page can run its queries in parallel.
   const { timeZone, currency } = store;
-  // Started before the awaits below. All stores reads each store's start with its rows. A failed
-  // read leaves the start unknown, so changes show as they would without it.
-  const dataStart = comparisons && dates && !allStores ? loadDataStart(storeId).catch(() => null) : null;
   const today = calendarDate(new Date(), timeZone);
   const derived = (await defaults?.(today, storeId)) ?? {};
   params = { ...params, ...derived };
   const range = parseDateRange(params, today, maxDays);
   const issue = dates ? dateRangeIssue(params, today, maxDays) : null;
   const dateParams = reportDates(params, range, issue);
-  const start = await dataStart;
-  const plan: ComparisonPlan | undefined =
-    comparisons && dates
-      ? {
-          ...parseComparisonPlan(params, range, today),
-          dataStart: start ? { date: start, label: formatDate(start) } : null,
-        }
-      : undefined;
+  const plan = comparisons && dates ? parseComparisonPlan(params, range, today) : undefined;
+  // The view can load its data while coverage is pending. All stores reads its own first dates.
+  const planWithCoverage =
+    plan && !issue && !allStores && plan.slots.some((slot) => slot.range)
+      ? loadDataStart(storeId)
+          .catch(() => null)
+          .then((start) => ({
+            ...plan,
+            dataStart: start ? { date: start, label: formatDate(start) } : null,
+            historyTimedOut: start === undefined,
+          }))
+      : plan && Promise.resolve(plan);
   if (plan) {
     const carried = planParams(plan);
     params = { ...params, compare: carried.compare, compare2: carried.compare2 ?? undefined };
@@ -290,6 +303,10 @@ export async function ReportPage({
         <DataStatus storeId={storeId} sources={sources} bindings={bindings} />
       </Suspense>
     ) : null;
+  const standardNote =
+    !appliesDefinitions && access.mode === "live" && sources.length > 0 && access.warehouse.workspace
+      ? STANDARD_DEFINITIONS_NOTE
+      : null;
   const missingSection = (key: string, title: string): Promise<RegionMissing | null> => {
     const href = pathname + "#" + key;
     return availability.then(async (ready) => {
@@ -314,7 +331,9 @@ export async function ReportPage({
     filters: { storeId, range },
     params: { ...(dates ? withDates(params, dateParams.live) : params), store: storeId },
     dates: dateParams,
-    plan,
+    // Existing custom reports use plan for both queries and changes.
+    plan: comparisons === "deferred" ? plan : await planWithCoverage,
+    planWithCoverage,
     today,
     timeZone,
     currency,
@@ -364,6 +383,7 @@ export async function ReportPage({
               ? `Reporting currency: ${currency}.`
               : "Reporting currency unknown."}
         </span>
+        {standardNote && <span className="mt-1 block">{standardNote}</span>}
       </footer>
     </>
   );

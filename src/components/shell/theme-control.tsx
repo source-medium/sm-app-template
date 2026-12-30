@@ -1,7 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
+import MonitorIcon from "lucide-react/icons/monitor";
+import MoonIcon from "lucide-react/icons/moon";
+import SunIcon from "lucide-react/icons/sun";
 import {
   DropdownMenu,
   DropdownMenuTrigger,

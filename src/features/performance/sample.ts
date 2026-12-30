@@ -7,11 +7,11 @@ import { SAMPLE_STORE_SCALE } from "@/lib/sample/stores";
 import { seededRandom } from "@/lib/sample/random";
 import { periodStart } from "@/lib/time-grain";
 import type { PerformanceFilters } from "./queries";
-import { BUSINESS_RELATION, BusinessRow, PLATFORM_RELATION, PlatformRow } from "./rows";
+import { BUSINESS_RELATION, BusinessRow, PLATFORM_FIELDS, PLATFORM_RELATION, PlatformRow } from "./rows";
 
 type Wire = Record<string, string | null>;
 /** Published source_system values; the report shows them by name (src/lib/ad-platforms.ts). */
-const PLATFORMS = ["meta_ads", "google_ads", "pinterest_ads"];
+const PLATFORMS = ["meta_ads", "google_ads", "pinterest"];
 const money = (value: bigint | null) => (value === null ? null : fromUnits(value * 10_000_000n));
 function sum(rows: Wire[], fields: readonly string[]): Wire {
   return Object.fromEntries(fields.map((field) => [field, sumDecimals(rows.map((row) => row[field] ?? null))]));
@@ -80,20 +80,24 @@ export function samplePlatforms(filters: PerformanceFilters) {
       for (const [, channelScale] of channels) {
         const channelSpend = Math.round(spend * channelScale);
         const channelClicks = Math.round(clicks * channelScale);
+        const conversions = String(Math.round(channelClicks * 0.025));
         source.push({
           period_date: periodStart(date, filters.grain),
           platform,
           spend: money(BigInt(channelSpend)),
           impressions: String(Math.round(impressions * channelScale)),
           clicks: String(channelClicks),
-          conversions: String(Math.round(channelClicks * 0.025)),
+          conversions,
           revenue: ((channelSpend / 100) * roas).toFixed(2),
+          // Every sample row reports delivery.
+          delivered_spend: money(BigInt(channelSpend)),
+          delivered_conversions: conversions,
         });
       }
     }
   }
   const dates = [...new Set(source.map((row) => row.period_date))].sort().reverse();
-  const fields = ["spend", "impressions", "clicks", "conversions", "revenue"];
+  const fields = Object.keys(PLATFORM_FIELDS);
   const rows: Wire[] = [];
   for (const platform of [null, ...PLATFORMS]) {
     const scoped = source.filter((row) => platform === null || row.platform === platform);

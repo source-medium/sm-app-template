@@ -39,6 +39,8 @@ const identity = (relation: string) =>
   relation.startsWith("experimental.")
     ? [EXPERIMENTAL, relation.slice("experimental.".length)]
     : table(relation).replaceAll("`", "").split(".").slice(-2);
+const installed = (href: string) => appConfig.nav.some((item) => item.href === href);
+const reportTest = (href: string) => it.runIf(installed(href));
 const requirements = appConfig.nav.flatMap((item) => [
   ...(item.requirement ? [item.requirement] : []),
   ...Object.values(item.sections ?? {}).flatMap((source) => [source, ...(source.alsoRequires ?? [])]),
@@ -50,7 +52,7 @@ const allColumns = requirements.flatMap((r) =>
   ["sm_store_id", ...(r.fields ?? [])].map((column_name) => ({ table_name: r.relation, column_name })),
 );
 
-it("uses confirmed store coverage and checks section fields separately", async () => {
+reportTest("/subscriptions")("uses confirmed store coverage and checks section fields separately", async () => {
   const source = "rpt_subscriptions_performance_daily";
   const fields = appConfig.nav.find((item) => item.href === "/subscriptions")?.sections?.subscriptions?.fields ?? [];
   guard.mockResolvedValue(live());
@@ -77,10 +79,11 @@ it("uses confirmed store coverage and checks section fields separately", async (
 it("never waits the warehouse's full deadline for metadata: every metadata read it asks for is bounded", async () => {
   guard.mockResolvedValue(live());
   query.mockResolvedValue({ rows: allColumns });
-  metadata.mockResolvedValue({ sources: [] });
+  metadata.mockClear().mockResolvedValue({ sources: [] });
   await loadModuleAvailability("connected");
   expect(metadata).toHaveBeenCalled();
-  for (const [, , options] of metadata.mock.calls) expect(options).toEqual({ waitMs: METADATA_WAIT_MS });
+  for (const [, , options] of metadata.mock.calls)
+    expect(options).toEqual({ waitMs: METADATA_WAIT_MS, navigation: true });
 });
 it("a report asks for itself alone: the same answer for it, and none of another report's reads", async () => {
   // Org-wide, so the navigation includes the all-stores portfolio report; no dictionary evidence, so every
@@ -112,12 +115,13 @@ it("a report asks for itself alone: the same answer for it, and none of another 
   const overview = appConfig.nav.find((item) => item.href === "/overview")?.requirement;
   assert.isDefined(overview);
   expect(metadata.mock.calls.map(([, relations]) => relations)).toEqual([[relationOf(overview)]]);
+  expect(metadata.mock.calls[0]?.[2]).toEqual({ waitMs: METADATA_WAIT_MS, navigation: false });
 });
 
 it("names an unpublished relation as unpublished and only a missing column as a field problem", async () => {
   guard.mockResolvedValue(live());
   metadata.mockResolvedValue({ sources: [] });
-  const model = appConfig.nav.find((item) => item.href === "/attribution")?.sections?.["model-comparison"];
+  const model = appConfig.nav.find((item) => item.href === "/multi-touch-attribution")?.sections?.["mta-model"];
   assert.isDefined(model);
   query.mockImplementation(async (request) => {
     if (request.name !== "module_columns") return { rows: [] };
@@ -131,15 +135,18 @@ it("names an unpublished relation as unpublished and only a missing column as a 
     };
   });
   const ready = await loadModuleAvailability("store");
-  expect(ready.missing["/attribution#model-comparison"]).toBe(
+  expect(ready.missing["/multi-touch-attribution#mta-model"]).toBe(
     "Customer journey data is not published for this store yet.",
   );
-  expect(ready.missing["/attribution#model-comparison"]).not.toMatch(/access/);
-  expect(ready.missing["/customer-service#service-age"]).toMatch(/^Required fields missing from .*: ticket_status\.$/);
-  expect(ready.absent).toEqual(
-    expect.arrayContaining(["/attribution#model-comparison", "/customer-service#service-age"]),
-  );
-  expect(ready.unconfirmed ?? []).not.toContain("/attribution#model-comparison");
+  expect(ready.missing["/multi-touch-attribution#mta-model"]).not.toMatch(/access/);
+  expect(ready.absent).toContain("/multi-touch-attribution#mta-model");
+  if (installed("/customer-service")) {
+    expect(ready.missing["/customer-service#service-age"]).toMatch(
+      /^Required fields missing from .*: ticket_status\.$/,
+    );
+    expect(ready.absent).toContain("/customer-service#service-age");
+  }
+  expect(ready.unconfirmed ?? []).not.toContain("/multi-touch-attribution#mta-model");
 });
 
 it.each(["no columns", "only the store ID", "all required columns"])(
@@ -185,8 +192,8 @@ it("reads each relation's columns from the dataset its section declares", async 
   expect(reads.find((read) => read.schema === "`project.dataset.INFORMATION_SCHEMA.COLUMNS`")?.relations).not.toContain(
     declared[0]?.relation,
   );
-  expect(ready.missing["/attribution#model-comparison"]).toBeUndefined();
-  expect(ready.unknown).toContain("/attribution#model-comparison");
+  expect(ready.missing["/multi-touch-attribution#mta-model"]).toBeUndefined();
+  expect(ready.unknown).toContain("/multi-touch-attribution#mta-model");
 });
 
 it.each([
@@ -206,11 +213,11 @@ it.each([
       return { rows: request.name === "module_columns" ? allColumns : [] };
     });
     const ready = await loadModuleAvailability("store");
-    expect(ready.missing["/attribution#model-comparison"]).toBe(
+    expect(ready.missing["/multi-touch-attribution#mta-model"]).toBe(
       "Customer journey data is not published for this store yet.",
     );
-    expect(ready.absent).toContain("/attribution#model-comparison");
-    expect(ready.unconfirmed ?? []).not.toContain("/attribution#model-comparison");
+    expect(ready.absent).toContain("/multi-touch-attribution#mta-model");
+    expect(ready.unconfirmed ?? []).not.toContain("/multi-touch-attribution#mta-model");
     // No dataset is guessed: neither the schema, the dictionary evidence nor a row check reads the model.
     expect(reads.join("\n")).not.toContain("obt_purchase_journeys_with_mta_models");
     expect(metadata.mock.calls.flatMap(([, relations]) => relations)).not.toContain(
@@ -226,15 +233,15 @@ it("leaves an experimental model unchecked when the dictionary lookup fails", as
   documented.mockRejectedValue(new WarehouseError("permission_denied"));
   query.mockImplementation(async (request) => ({ rows: request.name === "module_columns" ? allColumns : [] }));
   const ready = await loadModuleAvailability("store");
-  expect(ready.missing["/attribution#model-comparison"]).toBeUndefined();
-  expect(ready.unknown).toContain("/attribution#model-comparison");
+  expect(ready.missing["/multi-touch-attribution#mta-model"]).toBeUndefined();
+  expect(ready.unknown).toContain("/multi-touch-attribution#mta-model");
 });
 
-it("marks a miss the dictionary alone observed as unconfirmed, and a row check's miss as confirmed", async () => {
+reportTest("/fulfillment")("distinguishes dictionary misses from confirmed row checks", async () => {
   guard.mockResolvedValue(live());
   const fulfillment = appConfig.nav.find((item) => item.href === "/fulfillment")?.sections ?? {};
   const relations = new Set(Object.values(fulfillment).map((s) => s.relation));
-  // The dictionary says the store has no fulfillment rows; it observed nothing for subscriptions.
+  // The dictionary observed fulfillment only. A different report must use the row check.
   metadata.mockImplementation(async (_store: string, names: string[]) => ({
     sources: names
       .filter((relation) => relations.has(relation))
@@ -250,8 +257,9 @@ it("marks a miss the dictionary alone observed as unconfirmed, and a row check's
   expect(ready.missing["/fulfillment"]).toBeTruthy();
   expect(ready.unconfirmed).toContain("/fulfillment");
   expect(ready.unconfirmed).toContain("/fulfillment#fulfillment");
-  expect(ready.missing["/subscriptions"]).toBeTruthy();
-  expect(ready.unconfirmed ?? []).not.toContain("/subscriptions");
+  const other = installed("/subscriptions") ? "/subscriptions" : "/overview";
+  expect(ready.missing[other]).toBeTruthy();
+  expect(ready.unconfirmed ?? []).not.toContain(other);
 });
 
 it("leaves a row check's miss unconfirmed while the cache serves it stale, so the report's own queries decide", async () => {
@@ -278,8 +286,12 @@ it("leaves a row check's miss unconfirmed while the cache serves it stale, so th
   for (const href of ["/overview", "/stores"]) expect(fresh.unconfirmed ?? [], href).not.toContain(href);
 });
 
+// The cache tests exercise shared behavior even when the copy removes Subscriptions.
+const daily = installed("/subscriptions")
+  ? { relation: "rpt_subscriptions_performance_daily", href: "/subscriptions#subscriptions" }
+  : { relation: "rpt_ad_performance_daily", href: "/paid-marketing" };
 it("checks each unobserved relation on its own, cached as an observation, so a failed check leaves only its reports unconfirmed", async () => {
-  const failing = "rpt_subscriptions_performance_daily";
+  const failing = daily.relation;
   guard.mockResolvedValue(live());
   metadata.mockResolvedValue({ sources: [] });
   query.mockImplementation(async (request: { name: string; sql: string; params: { value: unknown }[] }) => {
@@ -312,11 +324,11 @@ it("checks each unobserved relation on its own, cached as an observation, so a f
     expect(ready.unknown, href).toContain(href);
     expect(ready.missing[href], href).toBeUndefined();
   }
-  expect(ready.missing["/fulfillment"]).toBeTruthy();
+  expect(ready.missing[installed("/fulfillment") ? "/fulfillment" : "/orders"]).toBeTruthy();
 });
 
 it("checks a partitioned relation's recent partitions first, and all its history only when they have no rows", async () => {
-  const partitioned = "rpt_subscriptions_performance_daily";
+  const partitioned = daily.relation;
   guard.mockResolvedValue(live());
   metadata.mockResolvedValue({ sources: [] });
   const columns = [...allColumns, { table_name: partitioned, column_name: "date", partition_type: "DATE" }];
@@ -338,14 +350,14 @@ it("checks a partitioned relation's recent partitions first, and all its history
     `WHERE sm_store_id = @store_id AND date >= DATE_SUB(CURRENT_DATE(), INTERVAL 92 DAY) LIMIT 1`,
   );
   expect(checks()[0]?.cache).toBe(CACHE_POLICY.observation);
-  expect(active.missing["/subscriptions#subscriptions"]).toBeUndefined();
+  expect(active.missing[daily.href]).toBeUndefined();
   // No recent rows say nothing about older ones, so the whole history decides.
   answer(false);
   query.mockClear();
   const dormant = await loadModuleAvailability("store");
   expect(checks().map((check) => check.name)).toEqual(["module_store_recent_coverage", "module_store_coverage"]);
   expect(checks()[1]?.sql).not.toContain("CURRENT_DATE");
-  expect(dormant.missing["/subscriptions#subscriptions"]).toBeTruthy();
+  expect(dormant.missing[daily.href]).toBeTruthy();
 });
 
 it("hides data only on a confirmed miss", async () => {
@@ -367,7 +379,7 @@ it("hides data only on a confirmed miss", async () => {
   expect(await confirmedMiss(ready, "/fulfillment", async () => true)).toBe("No fulfillment data.");
 });
 
-it("distinguishes store coverage from open orders before the dictionary observes a store", async () => {
+reportTest("/fulfillment")("distinguishes store coverage from open orders", async () => {
   const report = appConfig.nav.find((item) => item.href === "/fulfillment")?.sections?.fulfillment;
   assert.isDefined(report);
   guard.mockResolvedValue(live());
@@ -404,7 +416,6 @@ it("distinguishes store coverage from open orders before the dictionary observes
 });
 
 it("checks every data-backed report for the authorized store and keeps a covered portfolio and subscription list usable", async () => {
-  const reports = appConfig.nav.filter((item) => item.group !== "Reference");
   guard.mockResolvedValue(live());
   metadata.mockImplementation(async (storeId: string, relations: string[]) => ({
     // Dictionary evidence names the dataset a role resolves to, as dictionaryIdentity does.
@@ -431,43 +442,51 @@ it("checks every data-backed report for the authorized store and keeps a covered
   });
   expect((await loadModuleAvailability("full")).missing).toEqual({});
   const empty = await loadModuleAvailability("empty");
-  for (const report of reports.filter((r) => r.scope !== "all-stores"))
-    expect(empty.missing[report.href], report.label).toBeTruthy();
+  for (const report of appConfig.nav.filter((r) => r.scope !== "all-stores")) {
+    if (report.requirement || Object.keys(report.sections ?? {}).length)
+      expect(empty.missing[report.href], report.label).toBeTruthy();
+    else expect(empty.missing[report.href], report.label).toBeUndefined();
+  }
   expect(empty.missing["/stores"]).toBeUndefined();
-  expect(empty.missingSources?.["/subscriptions#billing-queue"]).toBe("Subscription data");
-  const partial = await loadModuleAvailability("partial");
-  expect(partial.missing["/subscriptions"]).toBeUndefined();
-  expect(partial.missing["/subscriptions#subscriptions"]).toBeTruthy();
-  expect(partial.missing["/subscriptions#subscription-list"]).toBeUndefined();
+  if (installed("/subscriptions")) {
+    expect(empty.missingSources?.["/subscriptions#billing-queue"]).toBe("Subscription data");
+    const partial = await loadModuleAvailability("partial");
+    expect(partial.missing["/subscriptions"]).toBeUndefined();
+    expect(partial.missing["/subscriptions#subscriptions"]).toBeTruthy();
+    expect(partial.missing["/subscriptions#subscription-list"]).toBeUndefined();
+  }
   query.mockImplementation(async (request) => ({
     rows: request.name === "module_columns" ? allColumns : [],
   }));
   expect((await loadModuleAvailability("empty-portfolio")).missing["/stores"]).toBeTruthy();
 });
 
-it("keeps inventory totals and location summaries available when the worklist lacks SKU", async () => {
-  const relation = "obt_inventory_positions";
-  const fields = [
-    "sm_store_id",
-    "source_system",
-    "inventory_quantity_available",
-    "inventory_location_type",
-    "is_inventory_default_total_eligible",
-    "is_inventory_quantity_eligible",
-    "inventory_location_name",
-    "inventory_snapshot_at",
-  ];
-  guard.mockResolvedValue(live("shop"));
-  metadata.mockResolvedValue({ sources: [{ dataset: "dataset", relation, hasData: true }] });
-  query.mockResolvedValue({ rows: fields.map((column_name) => ({ table_name: relation, column_name })) });
-  const { missing } = await loadModuleAvailability("shop");
-  expect(missing["/inventory#inventory"]).toContain("sku");
-  for (const href of ["/inventory", "/inventory#inventory-locations", "/inventory#inventory-totals"]) {
-    expect(missing[href], href).toBeUndefined();
-  }
-});
+reportTest("/inventory")(
+  "keeps inventory totals and location summaries available when the worklist lacks SKU",
+  async () => {
+    const relation = "obt_inventory_positions";
+    const fields = [
+      "sm_store_id",
+      "source_system",
+      "inventory_quantity_available",
+      "inventory_location_type",
+      "is_inventory_default_total_eligible",
+      "is_inventory_quantity_eligible",
+      "inventory_location_name",
+      "inventory_snapshot_at",
+    ];
+    guard.mockResolvedValue(live("shop"));
+    metadata.mockResolvedValue({ sources: [{ dataset: "dataset", relation, hasData: true }] });
+    query.mockResolvedValue({ rows: fields.map((column_name) => ({ table_name: relation, column_name })) });
+    const { missing } = await loadModuleAvailability("shop");
+    expect(missing["/inventory#inventory"]).toContain("sku");
+    for (const href of ["/inventory", "/inventory#inventory-locations", "/inventory#inventory-totals"]) {
+      expect(missing[href], href).toBeUndefined();
+    }
+  },
+);
 
-it("checks only the published fields of a relation a section reads without needing its rows", async () => {
+reportTest("/attribution")("checks published fields without requiring rows", async () => {
   const section = appConfig.nav.find((item) => item.href === "/attribution")?.sections?.attribution;
   assert.isDefined(section);
   const signals = section.relation;
@@ -513,7 +532,7 @@ it("checks only the published fields of a relation a section reads without needi
   expect(unpublished.absent).toContain("/attribution#attribution");
 });
 
-it("uses current native Live status, independent of the settled dictionary and cached observations", async () => {
+it("reads Live from the delivered table, independent of the settled dictionary and cached observations", async () => {
   guard.mockResolvedValue(live());
   query.mockResolvedValue({ rows: [{ enabled: "true" }] });
   expect((await loadModuleAvailability("store-live", "/live")).missing["/live"]).toBeUndefined();
@@ -526,17 +545,18 @@ it("uses current native Live status, independent of the settled dictionary and c
   );
   const lastLiveCall = query.mock.calls.at(-1)?.[0] as { sql: string; cache?: unknown };
   expect(lastLiveCall.cache).toBeUndefined();
-  // Checks latest date per family within the past day so midnight rollover does not falsely disable Live.
-  expect(lastLiveCall.sql).toContain("DATE_SUB(");
-  expect(lastLiveCall.sql).toContain("INTERVAL 1 DAY");
-  expect(lastLiveCall.sql).toContain("DENSE_RANK() OVER (PARTITION BY smcid, metric_family ORDER BY date DESC) = 1");
+  // A store in the delivered table has Live whatever date its rows hold, so midnight before
+  // the new day's first build does not disable it.
+  expect(lastLiveCall.sql).toContain("rpt_live_executive_summary_hourly");
+  expect(lastLiveCall.sql).toContain("sm_store_id = @store_id");
+  expect(lastLiveCall.sql).not.toContain("CURRENT_DATE");
   query.mockResolvedValue({ rows: [{ enabled: "false" }] });
   expect((await loadModuleAvailability("store-disabled", "/live")).missing["/live"]).toContain("not enabled");
 });
 
-it("marks Live as unpublished on not_found and unknown on other warehouse errors", async () => {
+it("marks Live as unpublished only for a confirmed missing Live table", async () => {
   guard.mockResolvedValue(live());
-  query.mockRejectedValueOnce(new WarehouseError("not_found"));
+  query.mockRejectedValueOnce(new WarehouseError("not_found", { reason: "relation_not_found" }));
   const unpublished = await loadModuleAvailability("store-no-live", "/live");
   expect(unpublished.missing["/live"]).toContain("not published");
   expect(unpublished.unknown).not.toContain("/live");
@@ -545,6 +565,26 @@ it("marks Live as unpublished on not_found and unknown on other warehouse errors
   const timedOut = await loadModuleAvailability("store-timeout", "/live");
   expect(timedOut.missing["/live"]).toBeUndefined();
   expect(timedOut.unknown).toContain("/live");
+});
+
+it.each([
+  new WarehouseError("not_found"),
+  new WarehouseError("not_found", { job: { projectId: "project", location: "US", jobId: "job" } }),
+  new WarehouseError("not_found", { relation: "project.dataset.dependency" }),
+])("keeps Live availability unknown for an unrelated lookup failure (%#)", async (error) => {
+  guard.mockResolvedValue(live());
+  query.mockRejectedValueOnce(error);
+  const result = await loadModuleAvailability("store-lookup-failed", "/live");
+  expect(result.missing["/live"]).toBeUndefined();
+  expect(result.unknown).toContain("/live");
+});
+
+it("does not attribute a missing portfolio roster to the Live table", async () => {
+  guard.mockResolvedValue(live());
+  stores.mockRejectedValueOnce(new WarehouseError("not_found", { reason: "relation_not_found" }));
+  const result = await loadModuleAvailability("store-no-roster", "/live", true);
+  expect(result.missing["/live"]).toBeUndefined();
+  expect(result.unknown).toContain("/live");
 });
 
 it("runs Live availability in parallel with Core readiness checks and caches sidebar checks on non-Live routes", async () => {

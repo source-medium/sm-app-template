@@ -3,7 +3,7 @@ import { REPORT_FILTER_FORM_ID } from "@/lib/filters";
 import { decimalToNumber, ratio } from "@/lib/data/decimal";
 import { drillDown } from "@/lib/drill-down";
 import { MAX_PRODUCTS, MAX_PRODUCT_ROWS, MAX_PRODUCT_SEARCH, PRODUCT_PAGE_SIZE, PRODUCTS_RELATION } from "./rows";
-import { Download } from "lucide-react";
+import Download from "lucide-react/icons/download";
 import { buttonVariants } from "@/components/ui/button";
 import { SectionHeader } from "@/components/patterns/section-header";
 import { ReportSearch } from "@/components/patterns/report-search";
@@ -76,9 +76,9 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
         q: options.q,
       }}
       agentOmissions={options.entity ? ["Selected product or variant identity"] : []}
-      comparisons
+      comparisons="deferred"
     >
-      {({ filters, dates, plan, timeZone, currency, dataStatus, params: applied }) => {
+      {({ filters, dates, plan, planWithCoverage, timeZone, currency, dataStatus, params: applied }) => {
         const money = formatMoneyIn(currency);
         const format = options.metric === "units" || options.metric === "refunded_units" ? formatMeasure : money;
         const metricLabel = PRODUCT_METRICS.find((item) => item.value === options.metric)?.label ?? "Net revenue";
@@ -208,13 +208,14 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                           : undefined
                 }
               >
-                {(data) => {
+                {async (data) => {
                   const images = getProductImages(
                     { storeId: filters.storeId, dimension: options.dimension },
                     data.rows,
                   );
                   const first = data.rows[0];
-                  const changes = plan ? slotChanges(plan, first) : null;
+                  const covered = await planWithCoverage;
+                  const changes = covered ? slotChanges(covered, first) : null;
                   /** Both comparison rows for a total, in slot order; a slot without changes says why. */
                   const deltas = (
                     metric: (typeof PRODUCT_METRICS)[number]["value"],

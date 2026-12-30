@@ -52,6 +52,7 @@ export const CampaignWireRow = z.object({
   campaign_name: bq.string().nullable(),
   channel: bq.string(),
   ...adMeasures,
+  delivered_spend: bq.numeric().nullable(),
 });
 
 export function toChannelDay(row: z.output<typeof ChannelDayRow>): ChannelDay {
@@ -69,5 +70,6 @@ export function toCampaign(row: z.output<typeof CampaignWireRow>): CampaignRow {
     clicks: row.clicks,
     conversions: row.conversions,
     platformRevenue: row.platform_revenue,
+    deliveredSpend: row.delivered_spend,
   };
 }

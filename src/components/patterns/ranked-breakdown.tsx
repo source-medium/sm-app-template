@@ -44,6 +44,7 @@ export function RankedBreakdown({
     share: number | null;
     href?: string;
     leading?: React.ReactNode;
+    platform?: string | null;
   }[];
   hasMore?: boolean;
   /** Active comparison's short name, only when period totals can be compared. */
@@ -123,7 +124,7 @@ export function RankedBreakdown({
       rows={details.map(({ row, change, delta }) => ({
         id: row.id,
         cells: {
-          name: { display: row.label, href: row.href, leading: row.leading },
+          name: { display: row.label, href: row.href, leading: row.leading, platform: row.platform },
           value: { display: formatValue(row.value) },
           share: { display: formatShare(row.share) },
           ...(change && {

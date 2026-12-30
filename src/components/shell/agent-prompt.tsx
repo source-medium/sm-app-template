@@ -1,7 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Check, Copy, ExternalLink, MousePointer2, Sparkles } from "lucide-react";
+import Check from "lucide-react/icons/check";
+import Copy from "lucide-react/icons/copy";
+import ExternalLink from "lucide-react/icons/external-link";
+import MousePointer2 from "lucide-react/icons/mouse-pointer-2";
+import Sparkles from "lucide-react/icons/sparkles";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Sheet, SheetTrigger, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -14,6 +18,7 @@ import {
   agentTargetLabel,
   composeAgentPrompt,
   type AgentIntentId,
+  type AgentPageContext,
   type AgentPageSnapshot,
   type AgentReportContext,
   type AgentTarget,
@@ -29,18 +34,8 @@ const EMPTY_PAGE: AgentPageSnapshot = { pathname: "/", title: "Page", filters: {
 const targetKey = (target: AgentTarget) => JSON.stringify(target);
 
 /** Compose from declared report context, refreshing as navigation and streamed regions settle. */
-export function AgentPrompt({
-  mode,
-  build,
-  hosting,
-  codeSource,
-}: {
-  mode: "sample" | "live";
-  build: string;
-  hosting?: "sourcemedium";
-  /** A hosted app's code: the standard template, the workspace's own copy, or unknown. */
-  codeSource?: "template" | "repository" | null;
-}) {
+export function AgentPrompt(app: Pick<AgentPageContext, "mode" | "build" | "hosting" | "codeSource" | "appId">) {
+  const { hosting, codeSource } = app;
   const id = useId();
   const [open, setOpen] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -57,16 +52,12 @@ export function AgentPrompt({
   const [contextNotice, setContextNotice] = useState("");
   const [field, setField] = useState<AgentField>();
   const [metric, setMetric] = useState<AgentMetric>();
+  const intent = agentIntent(intentId);
+  const hostedEdit = hosting === "sourcemedium" && intent.changesCode;
+  const personal = hostedEdit && app.appId;
   const { state, copy } = useCopy();
   const target = page.targets.find((item) => targetKey(item) === targetId);
-  const prompt = composeAgentPrompt(
-    intentId,
-    request,
-    { ...page, mode, build, hosting, codeSource },
-    target,
-    field,
-    metric,
-  );
+  const prompt = composeAgentPrompt(intentId, request, { ...page, ...app }, target, field, metric);
   const copyState = state === "copied" && lastCopied !== prompt ? "idle" : state;
 
   const refreshPage = useCallback(() => {
@@ -170,7 +161,7 @@ export function AgentPrompt({
     const latestPrompt = composeAgentPrompt(
       intentId,
       request,
-      { ...snapshot, mode, build, hosting, codeSource },
+      { ...snapshot, ...app },
       selected?.item && !sameScope ? undefined : selected,
       snapshot.filters.store === page.filters.store ? field : undefined,
       metric,
@@ -201,6 +192,14 @@ export function AgentPrompt({
             onCloseAutoFocus={(event) => {
               if (pickingActive.current) event.preventDefault();
             }}
+            onKeyDown={(event) => {
+              // Radix listens for Escape only after the sheet's layer registers, a moment after it
+              // opens; until then nothing has handled the key, so close here. Once registered, or
+              // when a nested layer takes the key, it arrives already handled.
+              if (event.key !== "Escape" || event.defaultPrevented) return;
+              event.preventDefault();
+              show(false);
+            }}
             onOpenAutoFocus={(event) => {
               event.preventDefault();
               requestInput.current?.focus();
@@ -209,15 +208,23 @@ export function AgentPrompt({
             <SheetHeader className="shrink-0">
               <SheetTitle>Vibe code</SheetTitle>
               <SheetDescription>
-                {hosting === "sourcemedium"
-                  ? "Write a request here, then paste it into Claude Code or Codex working in this app's own copy of its code."
-                  : "Prepare a request for Codex, Claude Code, or your coding agent."}
+                {personal
+                  ? "Paste this into a chat or coding agent that supports SourceMedium edits. You’ll get a private preview before anything changes for your team. Approve private editing if asked. If the agent pauses, reply “Continue” in the same chat."
+                  : hostedEdit
+                    ? "Write a request here, then paste it into Claude Code or Codex. With SourceMedium connected, the agent makes a private preview, and you publish it to your team when you like it. It can also work in this app's own copy of its code."
+                    : "Prepare a request for Codex, Claude Code, or your coding agent."}
               </SheetDescription>
             </SheetHeader>
             <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
-              {hosting === "sourcemedium" && codeSource !== "repository" && (
-                <HostedCodeSteps fromTemplate={codeSource === "template"} />
-              )}
+              {hostedEdit &&
+                codeSource !== "repository" &&
+                (personal ? (
+                  <Disclosure summary="Using your own GitHub repository?" variant="note">
+                    <HostedCodeSteps fromTemplate={codeSource === "template"} />
+                  </Disclosure>
+                ) : (
+                  <HostedCodeSteps fromTemplate={codeSource === "template"} />
+                ))}
               {/* The kind of help comes first: it decides whether the prompt asks the agent to change code or only explain. */}
               <div className="flex flex-col gap-1.5">
                 <label htmlFor={`${id}-intent`} className="text-sm font-medium">
@@ -243,7 +250,7 @@ export function AgentPrompt({
                   ref={requestInput}
                   id={`${id}-request`}
                   rows={4}
-                  placeholder={agentIntent(intentId).placeholder}
+                  placeholder={intent.placeholder}
                   value={request}
                   onChange={(event) => setRequest(event.currentTarget.value)}
                   aria-describedby={!request.trim() ? `${id}-copy-help` : undefined}
@@ -396,9 +403,7 @@ function HostedCodeSteps({ fromTemplate }: { fromTemplate: boolean }) {
         {fromTemplate ? "This version runs the standard template" : "No copy of this app's code yet?"}
       </h3>
       <p className="mt-1 text-muted-foreground">
-        {fromTemplate
-          ? "An agent changes this app in its own GitHub copy of SourceMedium's template. If none is connected yet, a workspace admin or editor sets one up once:"
-          : "An agent changes this app in its GitHub copy. A workspace admin or editor sets one up once:"}
+        To keep this app's code in your own GitHub instead, a workspace admin or editor sets it up once:
       </p>
       <ol className="mt-2 list-decimal space-y-1 pl-5">
         <li>

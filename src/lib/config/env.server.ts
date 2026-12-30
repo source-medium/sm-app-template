@@ -11,11 +11,16 @@
  *   no live values,  one valid guard   -> protected sample
  *   APP_REQUIRE_LIVE=true, no live values -> error (hosted previews)
  *   connection or seven live values, one valid guard -> live, protected
+ *   SM_WAREHOUSE_SIGN_IN=cloudflare, six live values (no key), one valid guard
+ *                    -> live, protected, signed in by Cloudflare (docs/connect.md)
  *   some live values, or a bad value   -> error (no query, no sample fallback)
  *   all seven live,  no guard          -> error, including on localhost
  *   partial Access pair, bad Basic, or both guards -> error
  *   SM_HOSTING=managed-dev with the data API address -> managed development,
  *     loopback only, no Google key, guard or store restriction (docs/managed.md)
+ *   SM_HOSTING=local-gcloud with five warehouse coordinates, started by
+ *     `pnpm dev` only -> local preview as your own gcloud login, loopback
+ *     only, no key, guard or store restriction (docs/local-preview.md)
  *   SM_HOSTING=managed with the platform's app and deployment ids -> hosted by
  *     SourceMedium: the gateway's viewer, the data API through the outbound
  *     Worker, no developer token (set only by SourceMedium's deploy)
@@ -33,9 +38,17 @@ export const LIVE_VARIABLES = [
   "SM_METADATA_DATASET_ID",
 ] as const;
 
+/**
+ * Set by cloudflare.config.ts when worker-settings.json names a `warehouseSignIn`:
+ * the Worker's SM_WAREHOUSE binding signs in to Google, and there is no key.
+ */
+const SIGN_IN = "SM_WAREHOUSE_SIGN_IN";
+const KEYLESS_VARIABLES = LIVE_VARIABLES.filter((name) => name !== "SM_APP_KEY");
+
 /** Self-hosted settings a managed app never takes: no key, viewer guard, store restriction or byte cap. */
 export const SELF_HOSTED_VARIABLES = [
   "SM_CONNECTION",
+  SIGN_IN,
   ...LIVE_VARIABLES,
   "APP_BASIC_AUTH",
   "CF_ACCESS_TEAM_DOMAIN",
@@ -70,6 +83,18 @@ export type LiveConfig = {
   maxBytesBilled: bigint;
 };
 
+/**
+ * Local preview (SM_HOSTING=local-gcloud): the live coordinates, read with your
+ * own gcloud login instead of the app's key. Never a deployment's configuration.
+ */
+export type LocalGcloudConfig = Omit<LiveConfig, "key">;
+
+/** Live data with no key: Cloudflare signs this one Worker in to Google (docs/connect.md#connect-without-a-key). */
+export type KeylessConfig = Omit<LiveConfig, "key"> & { signIn: "cloudflare" };
+
+/** The warehouse coordinates the BigQuery client reads, with the app's key when it has one. */
+export type WarehouseConfig = LiveConfig | KeylessConfig | LocalGcloudConfig;
+
 export type ManagedApiConfig = {
   /** The data API root, ending in /api/app-data/v1. */
   dataApiUrl: string;
@@ -103,8 +128,9 @@ export type ConfigProblem = { variable: string; message: string };
 
 export type AppConfig =
   | { status: "ok"; mode: "sample"; guard: GuardConfig | null; storeId: string | null }
-  | { status: "ok"; mode: "live"; guard: GuardConfig; live: LiveConfig; storeId: string | null }
+  | { status: "ok"; mode: "live"; guard: GuardConfig; live: LiveConfig | KeylessConfig; storeId: string | null }
   | { status: "ok"; mode: "managed-dev"; guard: null; managed: ManagedApiConfig; storeId: null }
+  | { status: "ok"; mode: "local-gcloud"; guard: null; live: LocalGcloudConfig; storeId: null }
   | { status: "ok"; mode: "managed"; guard: null; managed: ManagedApiConfig; hosted: HostedConfig; storeId: null }
   | { status: "error"; problems: ConfigProblem[] };
 
@@ -136,6 +162,7 @@ function read(env: Env, name: string): string | undefined {
 
 export function parseConfig(env: Env): AppConfig {
   const hosting = read(env, "SM_HOSTING");
+  if (hosting === LOCAL_GCLOUD) return parseLocalGcloud(env);
   if (hosting !== undefined) return parseManaged(env, hosting);
   const problems: ConfigProblem[] = [];
   for (const name of ["SM_DATA_API_URL", "SM_DEVELOPER_TOKEN"] as const) {
@@ -147,11 +174,23 @@ export function parseConfig(env: Env): AppConfig {
     }
   }
   if (problems.length > 0) return { status: "error", problems };
-  const dataEnv = readLiveValues(env, problems);
+  const signIn = read(env, SIGN_IN);
+  if (signIn !== undefined && signIn !== "cloudflare") {
+    problems.push({
+      variable: SIGN_IN,
+      message: `${SIGN_IN} must be cloudflare, as cloudflare.config.ts sets it (docs/connect.md#connect-without-a-key).`,
+    });
+    return { status: "error", problems };
+  }
+  const keyless = signIn !== undefined;
+  // Keyless is declared in the deployed code, so a key left over from before it
+  // is ignored: switching over never leaves the app with two answers.
+  const dataEnv = keyless ? env : readLiveValues(env, problems);
   if (!dataEnv) return { status: "error", problems };
+  const required: readonly (typeof LIVE_VARIABLES)[number][] = keyless ? KEYLESS_VARIABLES : LIVE_VARIABLES;
   const guard = parseGuard(env, problems);
   const guardProblems = problems.length;
-  const present = LIVE_VARIABLES.filter((name) => read(dataEnv, name) !== undefined);
+  const present = required.filter((name) => read(dataEnv, name) !== undefined);
   const maxBytesBilled = parseMaxBytesBilled(env, problems);
   const storeId = parseStoreId(env, problems);
   const requireLive = read(env, "APP_REQUIRE_LIVE");
@@ -159,7 +198,7 @@ export function parseConfig(env: Env): AppConfig {
     problems.push({ variable: "APP_REQUIRE_LIVE", message: "APP_REQUIRE_LIVE must be true or false." });
   }
 
-  if (present.length === 0) {
+  if (present.length === 0 && !keyless) {
     if (requireLive === "true") {
       problems.push({
         variable: "APP_REQUIRE_LIVE",
@@ -170,12 +209,14 @@ export function parseConfig(env: Env): AppConfig {
     return problems.length > 0 ? { status: "error", problems } : { status: "ok", mode: "sample", guard, storeId };
   }
 
-  if (present.length < LIVE_VARIABLES.length) {
-    for (const name of LIVE_VARIABLES) {
+  if (present.length < required.length) {
+    for (const name of required) {
       if (!present.includes(name)) {
         problems.push({
           variable: name,
-          message: `${name} is missing while other live values are set; paste the complete configuration block${requireLive === "true" ? "." : ", or remove every live value to use sample data."}`,
+          message: keyless
+            ? `${name} is missing; copy every value the connect command printed into worker-settings.json (docs/connect.md#connect-without-a-key).`
+            : `${name} is missing while other live values are set; paste the complete configuration block${requireLive === "true" ? "." : ", or remove every live value to use sample data."}`,
         });
       }
     }
@@ -183,8 +224,8 @@ export function parseConfig(env: Env): AppConfig {
   }
 
   const liveProblems: ConfigProblem[] = [];
-  const live = parseLive(dataEnv, maxBytesBilled, liveProblems);
-  if (read(env, "SM_CONNECTION") && liveProblems.length > 0) {
+  const live = parseLive(dataEnv, maxBytesBilled, liveProblems, keyless);
+  if (!keyless && read(env, "SM_CONNECTION") && liveProblems.length > 0) {
     problems.push(connectionProblem());
   } else {
     problems.push(...liveProblems);
@@ -200,6 +241,86 @@ export function parseConfig(env: Env): AppConfig {
   return { status: "ok", mode: "live", guard, live, storeId };
 }
 
+const LOCAL_GCLOUD = "local-gcloud";
+/** Names a local preview in cache scopes and logs; never a provisioned app id. */
+export const LOCAL_GCLOUD_APPLICATION_ID = "local-gcloud";
+/** What a local preview reads: the live block's coordinates without its app id and key. */
+type LocalGcloudVariable = Exclude<(typeof LIVE_VARIABLES)[number], "SM_APPLICATION_ID" | "SM_APP_KEY">;
+/** A local preview has no app key, viewer guard, store restriction or managed settings. */
+const LOCAL_GCLOUD_REFUSED = [
+  "SM_CONNECTION",
+  SIGN_IN,
+  "SM_APPLICATION_ID",
+  "SM_APP_KEY",
+  "APP_BASIC_AUTH",
+  "CF_ACCESS_TEAM_DOMAIN",
+  "CF_ACCESS_AUD",
+  "APP_STORE_ID",
+  "APP_REQUIRE_LIVE",
+  "SM_DATA_API_URL",
+  "SM_DEVELOPER_TOKEN",
+  "SM_APP_ID",
+  "SM_DEPLOYMENT_ID",
+] as const;
+
+/**
+ * Local preview as your own gcloud login (docs/local-preview.md). A build, a
+ * Worker or a test runner does not run as development, and
+ * scripts/managed-node.mjs sets SM_LOCAL_PREVIEW_STARTED only for a server
+ * bound to this computer, so anything else is refused rather than served
+ * unguarded. Requests are then limited to this computer, as in managed
+ * development.
+ */
+function parseLocalGcloud(env: Env): AppConfig {
+  const problems: ConfigProblem[] = [];
+  if (env.NODE_ENV !== "development" || read(env, "SM_LOCAL_PREVIEW_STARTED") !== "1") {
+    problems.push({
+      variable: "SM_HOSTING",
+      message:
+        "SM_HOSTING=local-gcloud runs only under `pnpm dev`, which serves this computer alone; a build, a deployment or a server started another way never takes it (docs/local-preview.md).",
+    });
+  }
+  for (const name of LOCAL_GCLOUD_REFUSED) {
+    if (read(env, name) !== undefined) {
+      problems.push({
+        variable: name,
+        message: `${name} does not belong to a local preview, which reads as your own gcloud login on this computer only. Remove it (docs/local-preview.md).`,
+      });
+    }
+  }
+  const value = (name: LocalGcloudVariable) => read(env, name) ?? "";
+  const check = (name: LocalGcloudVariable, pattern: RegExp, what: string) => {
+    if (!pattern.test(value(name))) {
+      problems.push({
+        variable: name,
+        message: `${name} must be ${what} for a local preview (docs/local-preview.md).`,
+      });
+    }
+  };
+  check("BIGQUERY_JOB_PROJECT_ID", PROJECT_ID, "a Google Cloud project id where your login can run query jobs");
+  check("BIGQUERY_LOCATION", LOCATION, "the warehouse's BigQuery location, such as US");
+  check("SM_DATA_PROJECT_ID", PROJECT_ID, "the warehouse's Google Cloud project id");
+  check("SM_TRANSFORMED_DATASET_ID", BIGQUERY_IDENTIFIER, "a BigQuery dataset id");
+  check("SM_METADATA_DATASET_ID", BIGQUERY_IDENTIFIER, "a BigQuery dataset id");
+  const maxBytesBilled = parseMaxBytesBilled(env, problems);
+  if (problems.length > 0) return { status: "error", problems };
+  return {
+    status: "ok",
+    mode: "local-gcloud",
+    guard: null,
+    live: {
+      applicationId: LOCAL_GCLOUD_APPLICATION_ID,
+      jobProjectId: value("BIGQUERY_JOB_PROJECT_ID"),
+      location: value("BIGQUERY_LOCATION"),
+      dataProjectId: value("SM_DATA_PROJECT_ID"),
+      transformedDatasetId: value("SM_TRANSFORMED_DATASET_ID"),
+      metadataDatasetId: value("SM_METADATA_DATASET_ID"),
+      maxBytesBilled,
+    },
+    storeId: null,
+  };
+}
+
 /**
  * Apps SourceMedium manages: development with a developer token, or hosting,
  * where the deploy sets the app and deployment ids and the gateway's outbound
@@ -213,7 +334,7 @@ function parseManaged(env: Env, hosting: string): AppConfig {
     problems.push({
       variable: "SM_HOSTING",
       message:
-        "SM_HOSTING must be managed-dev to develop against SourceMedium's data API, or removed for a self-hosted app (docs/managed.md).",
+        "SM_HOSTING must be managed-dev to develop against SourceMedium's data API, local-gcloud for a local preview as your own gcloud login (docs/local-preview.md), or removed for a self-hosted app (docs/managed.md).",
     });
   }
   for (const name of SELF_HOSTED_VARIABLES) {
@@ -458,7 +579,12 @@ function parseMaxBytesBilled(env: Env, problems: ConfigProblem[]): bigint {
   return BigInt(raw);
 }
 
-function parseLive(env: Env, maxBytesBilled: bigint, problems: ConfigProblem[]): LiveConfig | null {
+function parseLive(
+  env: Env,
+  maxBytesBilled: bigint,
+  problems: ConfigProblem[],
+  keyless: boolean,
+): LiveConfig | KeylessConfig | null {
   const value = (name: (typeof LIVE_VARIABLES)[number]) => read(env, name) ?? "";
   const check = (name: (typeof LIVE_VARIABLES)[number], pattern: RegExp, what: string) => {
     if (!pattern.test(value(name))) {
@@ -473,6 +599,17 @@ function parseLive(env: Env, maxBytesBilled: bigint, problems: ConfigProblem[]):
   check("SM_TRANSFORMED_DATASET_ID", BIGQUERY_IDENTIFIER, "a BigQuery dataset id");
   check("SM_METADATA_DATASET_ID", BIGQUERY_IDENTIFIER, "a BigQuery dataset id");
 
+  const coordinates = {
+    applicationId: value("SM_APPLICATION_ID"),
+    jobProjectId: value("BIGQUERY_JOB_PROJECT_ID"),
+    location: value("BIGQUERY_LOCATION"),
+    dataProjectId: value("SM_DATA_PROJECT_ID"),
+    transformedDatasetId: value("SM_TRANSFORMED_DATASET_ID"),
+    metadataDatasetId: value("SM_METADATA_DATASET_ID"),
+    maxBytesBilled,
+  };
+  if (keyless) return problems.length > 0 ? null : { ...coordinates, signIn: "cloudflare" };
+
   const key = parseServiceAccountKey(value("SM_APP_KEY"));
   if (typeof key === "string") {
     problems.push({ variable: "SM_APP_KEY", message: `SM_APP_KEY ${key}; ${RECOPY}.` });
@@ -484,16 +621,7 @@ function parseLive(env: Env, maxBytesBilled: bigint, problems: ConfigProblem[]):
   }
 
   if (problems.length > 0 || typeof key === "string") return null;
-  return {
-    applicationId: value("SM_APPLICATION_ID"),
-    key,
-    jobProjectId: value("BIGQUERY_JOB_PROJECT_ID"),
-    location: value("BIGQUERY_LOCATION"),
-    dataProjectId: value("SM_DATA_PROJECT_ID"),
-    transformedDatasetId: value("SM_TRANSFORMED_DATASET_ID"),
-    metadataDatasetId: value("SM_METADATA_DATASET_ID"),
-    maxBytesBilled,
-  };
+  return { ...coordinates, key };
 }
 
 /** Returns the parsed key, or the reason it is unusable (never key material). */
@@ -552,6 +680,7 @@ export function describeConfig(config: AppConfig): string {
   if (config.status === "error") return "Configuration error";
   if (config.mode === "managed-dev")
     return "Live data through SourceMedium's data API, development on this computer only";
+  if (config.mode === "local-gcloud") return "Live data as your own gcloud login, local preview on this computer only";
   if (config.mode === "managed")
     return config.hosted.authMethod === "probe"
       ? "Live data, hosted by SourceMedium with shared staging probe access"

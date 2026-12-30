@@ -69,10 +69,11 @@ All colors come from `src/styles/tokens.css` through theme classes
 
 ## Layout
 
-- The shell: a sidebar of views grouped by job (Business, Marketing, Sales,
-  Reference) with the theme control and a fixed SourceMedium Admin link at the
-  bottom. The top bar keeps a labeled Admin link when the sidebar is collapsed
-  or closed, alongside the navigation toggle, store, Vibe code, and data chip.
+- The shell: a sidebar of views grouped by job (Business, Marketing,
+  Attribution, Sales, Reference, Operations), with views whose data a store lacks under Needs data,
+  and the theme control and a fixed SourceMedium Admin link at the bottom. The
+  top bar keeps a labeled Admin link when the sidebar is collapsed or closed,
+  alongside the navigation toggle, store, Vibe code, and data chip.
 - A report reads top to bottom: its header (the view's `h1` and its three
   actions: About this data, refresh, Share), the filter bar (dates,
   comparisons, the view's own filters), the comparison switch, KPI cards, then
@@ -88,6 +89,14 @@ All colors come from `src/styles/tokens.css` through theme classes
 - Segmented switches (the comparison switch, Chart / Table) raise the selected
   option on `--segment`, lighter than the muted track in both themes.
 - No nested cards, no floating decorative panels, no empty hero space.
+- Today (Live) has no date controls: it says figures are provisional, states each
+  section's source status, and compares only with a settled day. It leads with
+  one pacing chart (today's value and change set large over it, a menu for any
+  hourly metric), then each family as a compact strip whose hourly sparklines
+  open that metric in the chart. Freshness reads once, under About these numbers.
+- Operations views group sections as Right now, Selected period and Signup
+  cohorts. A worklist filters from its own section header and says how many
+  records match.
 
 ## Components
 
@@ -139,11 +148,15 @@ different behavior, not a different look.
   refresh, Share); add report actions to a section instead.
 - A chip marks a state that could be otherwise and changes how the page reads
   ("Sample data", "New"). A state that cannot change gets no chip.
-- An ad platform's mark sits before its name on creative cards and in tables
-  and rankings, so a row is recognized at a glance: always with the name, never
-  alone, never in menus or chart legends. Marks are SourceMedium's connector
-  marks (`contracts/connector-assets-v1`), copied byte for byte, on a white tile
-  (`--mark-ground`) in both themes.
+- A platform's mark sits before its name wherever a report names one (ad
+  platforms, marketing channels, tracking tools, marketplaces, help desks), so a
+  row is recognized at a glance: always with the name, never alone, never in
+  menus or chart legends. A value that names no single platform, such as
+  `email` or a UTM tag, has none; in a column or list where another name has a
+  mark, it keeps the same space so names line up. In a `DataTable`, set the
+  cell's `platform`; never place a mark in `leading`. Marks are SourceMedium's
+  connector marks (`contracts/connector-assets-v1`), copied byte for byte, on a
+  white tile (`--mark-ground`) in both themes.
 
 ## Motion
 

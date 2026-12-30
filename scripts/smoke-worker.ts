@@ -35,6 +35,8 @@ const live =
     .map(([name, value]) => `${name}=${value}`)
     .join("\n") + "\n";
 
+const keyless = `SM_WAREHOUSE_SIGN_IN=cloudflare\n${live.replace(/^SM_APP_KEY=.*\n/m, "")}`;
+
 type Mode = {
   name: string;
   env: string;
@@ -147,6 +149,17 @@ const modes: Mode[] = [
   },
   { name: "connection Access", env: connection + access, checks: [[FIRST, {}, 403]] },
   {
+    // The Worker's own sign-in exists only once deployed, so here each query stops for that reason.
+    name: "keyless Basic",
+    env: `${connection}${keyless}APP_BASIC_AUTH=viewer:${PASSWORD}\n`,
+    checks: [
+      [FIRST, {}, 401],
+      ["/connection", { headers: signedIn }, 200, "Live data"],
+      ["/connection/check", { method: "POST", sameOrigin: true, headers: signedIn }, 200, "not connected"],
+    ],
+  },
+  { name: "keyless without guard", env: keyless, checks: [[FIRST, {}, 503, "APP_BASIC_AUTH"]] },
+  {
     name: "preview connection Basic",
     workerEnv: "preview",
     env: connection + `APP_BASIC_AUTH=viewer:${PASSWORD}\n`,
@@ -247,10 +260,20 @@ try {
   const configPath = join(project, output, "workers/default/worker.config.json");
   const config = JSON.parse(readFileSync(configPath, "utf8"));
   for (const name of Object.keys(sampleEnvironment)) config.env[name] = { type: "text", value: "" };
+  // A keyless copy's sign-in to Google: only a deployed Worker has it.
+  delete config.env.SM_WAREHOUSE;
   writeFileSync(configPath, JSON.stringify(config));
+  // An owner adds variables to worker-settings.json (live intent, a store restriction, Access
+  // sign-in); a mode sets those up itself. It takes only what makes each Worker that Worker: its
+  // environment name, and a preview's demand for live data.
+  const production: Record<string, string | undefined> = settings.vars;
+  const preview: Record<string, string | undefined> = settings.preview.vars;
   for (const mode of modes) {
-    const defaults = mode.workerEnv === "preview" ? settings.preview.vars : settings.vars;
-    const values = { ...sampleEnvironment, ...defaults, ...parseEnv(mode.env) };
+    const own =
+      mode.workerEnv === "preview"
+        ? { APP_ENVIRONMENT: preview.APP_ENVIRONMENT, APP_REQUIRE_LIVE: preview.APP_REQUIRE_LIVE }
+        : { APP_ENVIRONMENT: production.APP_ENVIRONMENT };
+    const values = { ...sampleEnvironment, ...own, ...parseEnv(mode.env) };
     const envOverrides = Object.fromEntries(
       Object.entries(values).map(([key, value]) => [key, bindings.text(value ?? "")]),
     );
@@ -260,6 +283,14 @@ try {
       if (sameOrigin) init.headers = { ...init.headers, origin: url.origin };
       const response = await worker.fetch(new URL(path, url), init);
       const body = await response.text();
+      if (mode.name === "public sample" && path === FIRST && status === 200) {
+        if (
+          !body.includes('data-sm-report="v1:complete"') ||
+          !body.trimEnd().endsWith("</html>") ||
+          body.includes("data-sm-failure=")
+        )
+          failures.push("The first sample report did not complete its preview check.");
+      }
       const ok =
         response.status === status &&
         (!text || body.includes(text)) &&

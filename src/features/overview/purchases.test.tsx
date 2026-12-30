@@ -9,8 +9,8 @@ it("uses each group's own order count for its ratio", () => {
       current={{
         first: { netRevenue: "300", orders: 3 },
         repeat: { netRevenue: "240", orders: 2 },
+        total: { netRevenue: "510", orders: 7 },
       }}
-      totals={{ netRevenue: "510", orders: 7 }}
       previous={null}
       currency={null}
     />,
@@ -33,6 +33,7 @@ it("keeps exact revenue and missing measures intact; zero orders have no ratio",
       current={{
         first: { netRevenue: "123456789012345678.123456789", orders: 0 },
         repeat: { netRevenue: null, orders: null },
+        total: { netRevenue: null, orders: null },
       }}
       previous={null}
       currency={null}

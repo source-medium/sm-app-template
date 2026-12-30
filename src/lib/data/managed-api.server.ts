@@ -14,6 +14,9 @@
  *     never resent, matching the BigQuery client.
  */
 import "server-only";
+// Types only: workspace-metrics reads page filters, which scripts under react-server conditions cannot load.
+import type { Definitions, MetricRead, WorkspaceInputs } from "./workspace-metrics";
+import { queryRowLimit } from "./query-limits";
 import { z } from "zod";
 import { DeadlineCall } from "./deadline-call.server";
 import { logEvent } from "./log";
@@ -28,8 +31,6 @@ import type {
 import { WarehouseError, supportRequestId, type WarehouseErrorKind } from "./warehouse-error";
 
 const DEFAULT_DEADLINE_MS = 35_000; // The server stops at 30 s; leave room to hear it say so.
-const DEFAULT_MAX_ROWS = 1000;
-const MAX_ROWS_LIMIT = 10_000;
 const MAX_RESPONSE_BYTES = 12 * 1024 * 1024; // 10 MiB of rows plus the envelope.
 const QUERY_NAME = /^[a-z][a-z0-9_-]{0,62}$/;
 const CONTRACT_VERSION = 1;
@@ -47,6 +48,9 @@ export type ManagedApiClient = {
 
 /** What the adapter needs from /context: dataset roles are explicit, never inferred. */
 export type ManagedContext = {
+  /** Active workspace replacements: catalog metric to published revision. */
+  workspaceDefinitions?: Definitions;
+  workspaceInputs?: WorkspaceInputs;
   appId: string;
   projectId: string;
   transformedDatasetId: string;
@@ -80,7 +84,40 @@ const queryResponse = z.object({
   }),
 });
 
+/**
+ * Active workspace replacements by catalog metric. An entry this release
+ * cannot read is dropped rather than failing the whole context, so that number
+ * stays standard.
+ */
+const workspaceDefinitions = z
+  .record(z.string(), z.unknown())
+  .transform((raw): Definitions =>
+    Object.fromEntries(
+      Object.entries(raw).filter(
+        (entry): entry is [string, number] =>
+          /^[a-z][a-z0-9_]{0,127}$/.test(entry[0]) && Number.isSafeInteger(entry[1]) && (entry[1] as number) > 0,
+      ),
+    ),
+  );
+
+const workspaceInput = z.object({ keys: z.array(z.string()).min(1), zero_when_absent: z.boolean() });
+
+/**
+ * What each replacement reads. An unreadable entry is dropped the same way:
+ * that number is then read without pins, and a date with no row stays unknown.
+ */
+const workspaceInputs = z.record(z.string(), z.unknown()).transform((raw): WorkspaceInputs =>
+  Object.fromEntries(
+    Object.entries(raw).flatMap(([metric, entry]) => {
+      const input = workspaceInput.safeParse(entry);
+      return input.success ? [[metric, input.data]] : [];
+    }),
+  ),
+);
+
 const contextResponse = z.object({
+  workspace_definitions: workspaceDefinitions.optional(),
+  workspace_inputs: workspaceInputs.optional(),
   contract_version: z.literal(CONTRACT_VERSION),
   app: z.object({ id: z.string(), name: z.string() }),
   warehouse: z.object({
@@ -221,6 +258,11 @@ export function managedApiError(status: number, body: unknown): WarehouseError {
       return managedError(retryable ? "transient" : "submission_indeterminate", base);
     case "INTERNAL_ERROR":
       return managedError("transient", base);
+    case "WORKSPACE_DEFINITION_CHANGED":
+      return managedError("workspace_definition_changed", base);
+    // The reason (cross_table, missing_inputs, ...) says why; the page keeps its standard value.
+    case "WORKSPACE_DEFINITION_UNAVAILABLE":
+      return managedError("workspace_definition_unavailable", { ...base, reason: reason ?? base.reason });
   }
   return managedError("unknown", base);
 }
@@ -236,21 +278,26 @@ function toWireParameter(parameter: QueryParameter): Record<string, unknown> {
   return { name: parameter.name, type: parameter.type, value: parameter.value };
 }
 
+export type ManagedQuery =
+  QueryRequest | { name: "workspace_metric"; workspace_metric: MetricRead; cache?: QueryRequest["cache"] };
+
 /** The exact /query body for a request; exported for the contract test. */
-export function queryBody(request: QueryRequest): Record<string, unknown> {
+export function queryBody(request: ManagedQuery): Record<string, unknown> {
+  if ("workspace_metric" in request)
+    return { contract_version: CONTRACT_VERSION, name: request.name, workspace_metric: request.workspace_metric };
   return {
     contract_version: CONTRACT_VERSION,
     name: request.name,
     sql: request.sql,
     params: (request.params ?? []).map(toWireParameter),
-    max_rows: Math.min(Math.max(1, request.maxRows ?? DEFAULT_MAX_ROWS), MAX_ROWS_LIMIT),
+    max_rows: queryRowLimit(request.maxRows),
     partial: request.partial ?? false,
   };
 }
 
 export async function runManagedQuery(
   client: ManagedApiClient,
-  request: QueryRequest,
+  request: ManagedQuery,
   options: QueryOptions = {},
 ): Promise<QueryResult> {
   if (!QUERY_NAME.test(request.name)) {
@@ -362,6 +409,10 @@ export async function loadManagedContext(
       const { app, warehouse } = parsed.data;
       return {
         appId: app.id,
+        ...(parsed.data.workspace_inputs ? { workspaceInputs: parsed.data.workspace_inputs } : {}),
+        ...(parsed.data.workspace_definitions && Object.keys(parsed.data.workspace_definitions).length
+          ? { workspaceDefinitions: parsed.data.workspace_definitions }
+          : {}),
         projectId: warehouse.project_id,
         transformedDatasetId: warehouse.transformed_dataset,
         metadataDatasetId: warehouse.metadata_dataset,

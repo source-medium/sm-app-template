@@ -6,7 +6,7 @@
  * requireViewer(); there is no other route from a request to the warehouse.
  */
 import "server-only";
-import { BIGQUERY_IDENTIFIER, buildId, deploymentEnvironment, type LiveConfig } from "@/lib/config/env.server";
+import { BIGQUERY_IDENTIFIER, buildId, deploymentEnvironment, type WarehouseConfig } from "@/lib/config/env.server";
 import {
   runQuery,
   type BigQueryClient,
@@ -15,12 +15,16 @@ import {
   type QueryResult,
 } from "./bigquery-rest.server";
 import { createTokenProvider } from "./google-token.server";
+import { createGcloudTokenProvider } from "./gcloud-token.server";
+import { workerSignInFetch } from "./worker-sign-in.server";
 import { assertStoreAccess, StoreAccessError } from "../auth/store-access";
 import { checkManagedConnection, checkWarehouseConnection } from "./connection.server";
 import { runManagedQuery, type ManagedApiClient, type ManagedContext } from "./managed-api.server";
 import { cachedQuery, type CacheScope } from "./query-cache.server";
 import { newRequestContext, type RequestContext } from "./request-context";
 import type { ConnectionReport } from "./connection-report";
+import { CACHE_POLICY } from "./query-cache";
+import type { Workspace } from "./workspace-metrics";
 import type { WarehouseError } from "./warehouse-error";
 
 /** The deployment boundary a cached result belongs to; the environment keeps previews apart from production. */
@@ -30,6 +34,7 @@ const environment = deploymentEnvironment;
 export type DatasetName = "transformed" | "metadata" | (string & {});
 
 export type Warehouse = {
+  workspace?: Workspace;
   applicationId: string;
   /**
    * Backquoted `project.dataset.table` in your warehouse project, built from
@@ -45,10 +50,14 @@ export type Warehouse = {
 
 const clients = new Map<string, BigQueryClient>();
 
-/** One client per key for the life of the isolate, so the access token is reused. */
-export function bigQueryClientFor(live: LiveConfig): BigQueryClient {
+/**
+ * One client per key for the life of the isolate, so the access token is reused.
+ * A keyless app has no token here: its Worker's binding signs each request in.
+ * A local preview (no key) reads with your own gcloud login (docs/local-preview.md).
+ */
+export function bigQueryClientFor(live: WarehouseConfig): BigQueryClient {
   const cacheKey = [
-    live.key.privateKeyId,
+    "key" in live ? live.key.privateKeyId : "signIn" in live ? live.signIn : "gcloud",
     live.jobProjectId,
     live.location,
     live.maxBytesBilled,
@@ -61,7 +70,9 @@ export function bigQueryClientFor(live: LiveConfig): BigQueryClient {
       jobProjectId: live.jobProjectId,
       location: live.location,
       maxBytesBilled: live.maxBytesBilled,
-      getAccessToken: createTokenProvider(live.key),
+      ...("signIn" in live
+        ? { getAccessToken: null, fetch: workerSignInFetch }
+        : { getAccessToken: "key" in live ? createTokenProvider(live.key) : createGcloudTokenProvider() }),
       buildId: buildId(),
     };
     clients.set(cacheKey, client);
@@ -114,7 +125,7 @@ function forDiagnostics(
  * scripts and tests may omit it and get a fresh one that never bypasses the cache.
  */
 export function warehouseFor(
-  live: LiveConfig,
+  live: WarehouseConfig,
   fixedStoreId: string | null = null,
   request: RequestContext = newRequestContext(),
 ): Warehouse {
@@ -177,6 +188,22 @@ export function managedWarehouse(
   };
   const warehouse: Warehouse = {
     applicationId: context.appId,
+    // Pinned to this authenticated request's context. A restore must not
+    // reuse a cached result from the previously enabled revision.
+    workspace: context.workspaceDefinitions
+      ? {
+          definitions: context.workspaceDefinitions,
+          inputs: context.workspaceInputs,
+          read: (selection) => {
+            const query = {
+              name: "workspace_metric",
+              workspace_metric: selection,
+              cache: CACHE_POLICY.aggregate,
+            } as const;
+            return cachedQuery(scope, request, query, {}, (traced) => runManagedQuery(client, query, traced));
+          },
+        }
+      : undefined,
     table: tableIn(context),
     query: (query, options = {}) =>
       cachedQuery(scope, request, query, options, (traced) => runManagedQuery(client, query, traced)),

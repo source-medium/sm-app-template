@@ -1,5 +1,4 @@
-/** pnpm template:update: bring the template's newer changes into this copy as one commit, keeping yours. */
-import { join } from "node:path";
 import { updateFromTemplate } from "./lib/template-update";
 
-process.exitCode = updateFromTemplate(join(import.meta.dirname, ".."));
+// Older copies can run the pinned release's updater from their own working directory.
+process.exitCode = updateFromTemplate(process.cwd());

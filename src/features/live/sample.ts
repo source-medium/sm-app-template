@@ -1,85 +1,182 @@
-import { LiveRow, PacingRow, MerRow } from "./rows";
+import { LiveHourRow, LiveMetricRow } from "./rows";
 import { calendarDate, calendarDateTime } from "@/lib/format";
 import type { StoreOption } from "@/lib/data/stores.server";
-import type { Family } from "./sql";
 import { sampleHasSource } from "@/lib/sample/stores";
-const stamp = (now: Date) => String(BigInt(now.getTime()) * 1000n);
-export function sampleLiveFamily(stores: StoreOption[], family: Family, now: Date) {
-  return stores
-    .filter((store) => sampleHasSource(store.id, "rpt_live_status"))
-    .map((store) =>
-      LiveRow.parse({
-        smcid: store.id,
-        date: calendarDate(now, store.timeZone ?? "UTC"),
-        reporting_timezone: store.timeZone ?? "UTC",
-        currency_code: store.currency ?? "USD",
-        state: "ready",
-        reason: null,
-        sources: { orders: "shopify", sessions: "ga4_streaming", ads: "Facebook, Google Ads, TikTok" }[family],
-        source_timezones: store.timeZone ?? "UTC",
-        checked_at: stamp(now),
-        available_from: stamp(new Date(now.getTime() - 86400000)),
-        published_capture_started_at: family === "ads" ? stamp(new Date(now.getTime() - 3600000)) : null,
-        last_activity_at: stamp(now),
-        queried_at: stamp(now),
-        basis: "live_provisional",
-        ...{
-          orders: {
-            order_count: "42",
-            order_gross_revenue: "4600",
-            order_discounts: "-400",
-            order_gross_revenue_after_discounts: "4200",
-          },
-          sessions: { website_sessions: "2400" },
-          ads: { ad_spend: "600", ad_impressions: "120000", ad_clicks: "1800" },
-        }[family],
-      }),
-    );
-}
-export function sampleLivePacing(stores: StoreOption[], daysAgo: number, now: Date) {
-  return stores
-    .filter((store) => sampleHasSource(store.id, "rpt_live_status"))
-    .flatMap((store) => {
-      const zone = store.timeZone ?? "UTC";
-      const localToday = calendarDate(now, zone);
-      const cutoffTime = calendarDateTime(now, zone).slice(11, 19);
-      const date = new Date(Date.parse(`${localToday}T12:00:00Z`) - daysAgo * 86400000).toISOString().slice(0, 10);
-      // Enumerate real UTC hours: spring skips an hour; fall preserves both offsets.
-      const hours = Array.from(
-        { length: 60 },
-        (_, index) => new Date(Date.parse(`${date}T00:00:00Z`) + (index - 18) * 3600000),
-      ).filter(
-        (at) =>
-          calendarDate(at, zone) === date &&
-          (daysAgo === 0 ? at <= now : calendarDateTime(at, zone).slice(11, 19) <= cutoffTime),
-      );
-      return hours.map((at, index) =>
-        PacingRow.parse({
-          smcid: store.id,
-          date,
-          hour_start_at: stamp(at),
-          local_hour: calendarDateTime(at, zone),
-          reporting_timezone: zone,
-          currency_code: store.currency ?? "USD",
-          cumulative_order_count: String(Math.round(((index + 1) * (daysAgo === 0 ? 42 : 36)) / hours.length)),
-          cumulative_sales: String(Math.round(((index + 1) * (daysAgo === 0 ? 4200 : 3480)) / hours.length)),
-          basis: daysAgo === 0 ? "live_provisional" : "settled_core",
-          queried_at: stamp(now),
-        }),
-      );
-    });
+import { LIVE_TABLE, PACING_METRICS, liveMetrics, liveReaders, type Family, type LiveMetric } from "./sql";
+
+const stamp = (at: Date) => String(BigInt(at.getTime()) * 1000n);
+const minutesBefore = (now: Date, minutes: number) => new Date(now.getTime() - minutes * 60000);
+
+/** The sample day's totals by delivered column: today so far, and the same hours of each comparison day. */
+const TODAY = {
+  new_customer_order_count: 17,
+  repeat_customer_order_count: 25,
+  order_gross_revenue: 4600,
+  order_discounts: -400,
+  website_sessions: 2400,
+  ad_spend: 600,
+  ad_spend_with_delivery: 600,
+  ad_impressions: 120000,
+  ad_clicks: 1800,
+};
+const PRIOR: Record<"prior_day" | "prior_week", typeof TODAY> = {
+  prior_day: {
+    new_customer_order_count: 15,
+    repeat_customer_order_count: 25,
+    order_gross_revenue: 4380,
+    order_discounts: -380,
+    website_sessions: 2300,
+    ad_spend: 580,
+    ad_spend_with_delivery: 580,
+    ad_impressions: 115000,
+    ad_clicks: 1750,
+  },
+  prior_week: {
+    new_customer_order_count: 14,
+    repeat_customer_order_count: 22,
+    order_gross_revenue: 3840,
+    order_discounts: -360,
+    website_sessions: 2150,
+    ad_spend: 540,
+    ad_spend_with_delivery: 540,
+    ad_impressions: 108000,
+    ad_clicks: 1620,
+  },
+};
+
+// Every sample order, ad and session Live reads is Online DTC's: it reads nothing from Amazon,
+// whose orders the sample executive summary adds.
+function sampleTotals(channels: string[]) {
+  const online = !channels.length || channels.includes("online_dtc");
+  function select(day: typeof TODAY) {
+    const orders = day.new_customer_order_count + day.repeat_customer_order_count;
+    const totals = {
+      ...day,
+      order_count: orders,
+      conversion_order_count: orders,
+      order_gross_revenue_after_discounts: day.order_gross_revenue + day.order_discounts,
+    };
+    return online ? totals : Object.fromEntries(Object.keys(totals).map((column) => [column, 0]));
+  }
+  return [select(TODAY), select(PRIOR.prior_day), select(PRIOR.prior_week)] as const;
 }
 
-export function sampleLiveMer(stores: StoreOption[], now: Date) {
+const familyOfState = new Map(
+  liveReaders.metrics.flatMap((metric) =>
+    metric.type === "simple"
+      ? metric.inputs.map((input) => [input.state_column, metric.family as Family] as const)
+      : [],
+  ),
+);
+
+/** Whether a metric reads a family that has no Live source for any selected channel, as the readers decide it. */
+function outsideLive(metric: LiveMetric, channels: string[]): boolean {
+  return metric.inputs.some((input) => {
+    const family = familyOfState.get(input.state_column);
+    if (!family) throw new Error(`The Live contract gives ${input.state_column} no family`);
+    const outside = liveReaders.policy.channels_outside_live[family];
+    return channels.length > 0 && channels.every((channel) => outside.includes(channel));
+  });
+}
+
+/**
+ * How a sample day's activity spreads over local hours 0 to 23: quiet overnight, building
+ * through the day, peaking in the evening. The comparison days rise a little later, so the
+ * dashed line is not a scaled copy of today's.
+ */
+const TODAY_SHAPE = [2, 1, 1, 1, 1, 2, 3, 5, 6, 7, 7, 8, 8, 7, 7, 7, 8, 9, 10, 11, 10, 8, 5, 3];
+const PRIOR_SHAPE = [2, 1, 1, 1, 1, 1, 2, 3, 5, 6, 7, 7, 8, 8, 8, 8, 9, 10, 11, 11, 10, 8, 6, 3];
+
+/** A metric over sample totals, the way its contract inputs combine; null when an input has no value. */
+function evaluate(metric: LiveMetric, totals: Record<string, number>): string | null {
+  const [numerator, denominator] = metric.inputs.map((input) => {
+    const total = totals[input.column];
+    return total === undefined ? null : total * input.multiplier;
+  });
+  const value =
+    numerator === null || numerator === undefined
+      ? null
+      : metric.type === "simple"
+        ? numerator
+        : denominator
+          ? numerator / denominator
+          : null;
+  return value === null ? null : String(Number(value.toFixed(9)));
+}
+
+export function sampleLiveToday(stores: StoreOption[], now: Date, channels: string[] = []) {
+  const [current, yesterday, lastWeek] = sampleTotals(channels);
   return stores
-    .filter((store) => sampleHasSource(store.id, "rpt_live_status"))
-    .map((store) =>
-      MerRow.parse({
-        smcid: store.id,
-        date: calendarDate(now, store.timeZone ?? "UTC"),
-        currency_code: store.currency ?? "USD",
-        provisional_mer: "7",
-        published_capture_started_at: stamp(new Date(now.getTime() - 3600000)),
+    .filter((store) => sampleHasSource(store.id, LIVE_TABLE))
+    .flatMap((store) =>
+      liveReaders.metrics.map((metric) => {
+        const outside = outsideLive(metric, channels);
+        return LiveMetricRow.parse({
+          sm_store_id: store.id,
+          date: calendarDate(now, store.timeZone ?? "UTC"),
+          store_timezone: store.timeZone ?? "UTC",
+          store_currency_code: store.currency ?? "USD",
+          table_built_at: stamp(minutesBefore(now, 20)),
+          metric_name: metric.name,
+          value: outside ? null : evaluate(metric, current),
+          state: outside ? "unavailable" : "ready",
+          reason: outside ? "channel_outside_live" : null,
+          captured_through: stamp(minutesBefore(now, metric.family === "ads" ? 60 : 25)),
+          prior_day_value: metric.comparisons.length && !outside ? evaluate(metric, yesterday) : null,
+          prior_week_value: metric.comparisons.length && !outside ? evaluate(metric, lastWeek) : null,
+        });
       }),
     );
+}
+
+export function sampleLiveHours(stores: StoreOption[], now: Date, channels: string[] = []) {
+  const [current, yesterday, lastWeek] = sampleTotals(channels);
+  return stores
+    .filter((store) => sampleHasSource(store.id, LIVE_TABLE))
+    .flatMap((store) => {
+      const zone = store.timeZone ?? "UTC";
+      const date = calendarDate(now, zone);
+      // Real UTC hours through now. The table has no row for the skipped spring-forward
+      // hour and one row for both fall-back clock hours, so a repeated local hour folds.
+      const hours = new Map<string, Date>();
+      for (let index = 0; index < 60; index++) {
+        const at = new Date(Date.parse(`${date}T00:00:00Z`) + (index - 18) * 3600000);
+        const local = calendarDateTime(at, zone);
+        if (calendarDate(at, zone) === date && at <= now && !hours.has(local)) hours.set(local, at);
+      }
+      const points = [...hours.entries()].sort(([a], [b]) => a.localeCompare(b));
+      // Each hour's share by the day's shape, so the last hour's running total is the day's so far.
+      const running = (shape: number[]) => {
+        const weights = points.map(([local]) => shape[Number(local.slice(11, 13))] ?? 1);
+        const total = weights.reduce((sum, weight) => sum + weight, 0);
+        let sum = 0;
+        return weights.map((weight) => (sum += weight) / total);
+      };
+      const [todayShare, priorShare] = [running(TODAY_SHAPE), running(PRIOR_SHAPE)];
+      const share = (index: number, total: string | null, shares = todayShare) =>
+        total === null ? 0 : Math.round((shares[index] ?? 1) * Number(total));
+      return PACING_METRICS.flatMap((name) => {
+        const metric = liveMetrics.get(name);
+        if (!metric) throw new Error(`The Live contract has no ${name}`);
+        // The page reads only hours with a running total, which these never have.
+        if (outsideLive(metric, channels)) return [];
+        const [today, day, week] = [current, yesterday, lastWeek].map((totals) => evaluate(metric, totals));
+        return points.map(([local, at], index) =>
+          LiveHourRow.parse({
+            sm_store_id: store.id,
+            date,
+            hour_start_local_datetime: local,
+            hour_start_at: stamp(at),
+            store_timezone: zone,
+            store_currency_code: store.currency ?? "USD",
+            metric_name: name,
+            state: "ready",
+            value: String(share(index, today ?? null) - (index === 0 ? 0 : share(index - 1, today ?? null))),
+            cumulative_value: String(share(index, today ?? null)),
+            prior_day_cumulative_value: String(share(index, day ?? null, priorShare)),
+            prior_week_cumulative_value: String(share(index, week ?? null, priorShare)),
+          }),
+        );
+      });
+    });
 }

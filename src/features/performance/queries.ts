@@ -4,11 +4,12 @@ import type { ReportFilters } from "@/lib/filters";
 import type { TimeGrain } from "@/lib/time-grain";
 import { sampleSummaryChannels } from "@/lib/sample/executive-summary";
 import { queryBusiness, queryPlatforms, queryPerformanceChannels } from "./bigquery";
+import type { BusinessRecord } from "./rows";
 import { sampleBusiness, samplePlatforms } from "./sample";
 import { sellingChannels } from "@/lib/sales-channels";
 
 export type PerformanceFilters = ReportFilters & { grain: TimeGrain; channel: string | null };
-export async function getBusiness(filters: PerformanceFilters) {
+export async function getBusiness(filters: PerformanceFilters): Promise<BusinessRecord[]> {
   const access = await requireViewer({ storeId: filters.storeId });
   return access.mode === "live" ? queryBusiness(filters) : sampleBusiness(filters);
 }

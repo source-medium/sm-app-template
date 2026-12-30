@@ -48,6 +48,14 @@ For live checks, put a test app's configuration block in `.env.local` and run
 `pnpm diagnose` and `pnpm test:live`. They run real (small) BigQuery queries,
 so they never run by default or in CI.
 
+`pnpm --silent numbers` prints the numbers the exports show, with the catalog metric
+each one claims, for SourceMedium's release check to compare with the warehouse's
+published definitions. It judges nothing itself. A new exported measure goes in
+`scripts/lib/numbers.ts`. `scripts/numbers.json` records which metric each one is;
+the release check fails when they differ, and writes the file when the change is
+meant. The output holds real figures: never commit it or paste it in an issue or
+pull request.
+
 `pnpm check:deploy` runs the complete offline release gate without deploying.
 Both deployment commands run it before uploading, so Cloudflare Builds owns
 release validation even without GitHub. The GitHub workflow provides optional
@@ -56,24 +64,16 @@ never run in CI; use only SourceMedium's demo tenant for template validation.
 
 ## README screenshots
 
-Capture the running app with **Sample data** visible. Never use warehouse data
-in public screenshots. Keep the light and dark Overview images on the same
-store and dates; the current set uses Sample Store A, September 1–28, 2026,
-with the previous-period comparison.
+After a visible change, run `pnpm readme-images` and look at what it wrote to
+`docs/images/` before committing. It builds the app and reads only sample data,
+so never replace a shot with warehouse data. Name one or more images to retake
+only those. Shots live in `scripts/readme-images.ts`; when you add or remove
+one, update the README's image and alt text with it.
 
-The other images show the All stores picker, Creatives filtered by campaign
-name containing `[retargeting]`, and Retention through September 2026.
-
-The README opens with an actual customization: replacing Impressions with
-Cost / conversion on Delivery cards. Capture the first creative on Sample
-Store A for the dates above, without a name filter. Use the same crop before
-and after applying the README's code change, and capture its request in Vibe
-code with Card 1 selected. Restore the default source after capturing the
-example; the screenshots must not imply that the customized card ships by default.
-
-Save captures in `docs/images/`, check the README image links and alt text,
-and remove any images no longer referenced. Keep close-ups readable at GitHub's
-README width and check that the before/after images stack on a narrow screen.
+The tours end on a change a coding agent made. To show it running, they also
+build a throwaway copy of the app with `scripts/lib/readme-tour-change.patch`
+applied. If the patch no longer applies, redo that change against the current
+Overview and save its `git diff` there.
 
 ## Rules for changes
 
@@ -82,7 +82,7 @@ README width and check that the before/after images stack on a narrow screen.
   `request-scope.ts`, `google-token.server.ts`, `bigquery-rest.server.ts`,
   `managed-api.server.ts`, `deadline-call.server.ts`, `warehouse.server.ts`,
   `query-cache.server.ts`, `warehouse-error.ts`, `log.ts`) are where customers
-  look first when `pnpm template:update` reports a conflict.
+  look first when applying a [template update](docs/updating.md) reports a conflict.
   Headers currently identify the unreleased 0.1.0 template. When publishing a
   release, align changed headers with that release and describe the changes
   in its notes; a header alone is not evidence of a published tag.
@@ -104,5 +104,6 @@ list every changed file that carries a "Template version" header, any change
 to configuration or the deploy flow, and the tested versions of Node.js,
 Next.js, vinext, cf, and the Workers compatibility date.
 Before a release: `pnpm check`, `pnpm test:e2e`, `pnpm test:secrets`,
-`pnpm build:cloudflare && pnpm smoke:worker`, and a scan of the repository for
+`pnpm build:cloudflare && pnpm smoke:worker`, a review of `pnpm audit` for
+anything that reaches the Worker bundle, and a scan of the repository for
 private URLs, customer identifiers, values, and credentials.

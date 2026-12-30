@@ -1,7 +1,7 @@
 import "server-only";
-import { overviewBindings } from "./metrics";
+import { loadedRevisions, overviewMetrics } from "./metrics";
 import { MetricDefinition } from "@/components/patterns/metric-definition";
-import { Download } from "lucide-react";
+import Download from "lucide-react/icons/download";
 import { DataTable, type DataTableRow } from "@/components/patterns/data-table";
 import { SelectFilter } from "@/components/patterns/select-filter";
 import { buttonVariants } from "@/components/ui/button";
@@ -18,6 +18,9 @@ function cells(label: string, measures: OverviewMeasures, currency: string | nul
   return {
     period: { display: label },
     revenue: { display: presented.revenue.display, sort: presented.revenue.sort },
+    ...(measures.conversionRate !== undefined
+      ? { conversion_rate: { display: presented.conversion_rate.display, sort: presented.conversion_rate.sort } }
+      : {}),
     orders: { display: presented.orders.display, sort: presented.orders.sort },
     average: { display: presented.average.display, sort: presented.average.sort },
     spend: { display: presented.spend.display, sort: presented.spend.sort },
@@ -40,6 +43,7 @@ export function OverviewSummary({
   currency: string | null;
   timeZone: string;
 }) {
+  const bindings = overviewMetrics(loadedRevisions(data.workspace?.status), data.workspace?.standard);
   const records = overviewSummaryRows(data, filters);
   const rows = records
     .filter((row) => row.rowType === "period")
@@ -82,13 +86,16 @@ export function OverviewSummary({
             { key: "period", header: "Period", sortable: false },
             { key: "revenue", header: "Net revenue", align: "right" },
             { key: "orders", header: "Orders", align: "right" },
-            { key: "average", header: "Revenue / order", align: "right" },
+            { key: "average", header: "AOV", align: "right" },
             { key: "spend", header: "Ad spend", align: "right" },
             { key: "mer", header: "MER", align: "right" },
             { key: "sessions", header: "Sessions", align: "right" },
+            ...(data.workspace?.replaced.includes("conversionRate")
+              ? [{ key: "conversion_rate", header: "Conversion rate", align: "right" } as const]
+              : []),
           ] as const
         ).map((column) => {
-          const binding = overviewBindings.find((binding) => binding.id === column.key);
+          const binding = bindings.find((binding) => binding.id === column.key);
           return {
             ...column,
             ...(binding

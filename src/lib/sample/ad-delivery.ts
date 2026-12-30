@@ -71,7 +71,7 @@ const CAMPAIGNS = [
     type: "Shopping",
     tactic: "Prospecting",
     name: SAMPLE_CAMPAIGN_NAMES["cmp-4001"],
-    source_system: "pinterest_ads",
+    source_system: "pinterest",
     reach: 0.25,
     cpm: 640,
   },

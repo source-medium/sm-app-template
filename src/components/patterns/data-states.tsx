@@ -3,7 +3,9 @@
  * loading, empty, error (with the doctor's remedy), and incompatible schema
  * (naming the relation and column). Use DataRegion to get all four.
  */
-import { AlertTriangle, FileWarning, Inbox } from "lucide-react";
+import AlertTriangle from "lucide-react/icons/triangle-exclamation-point";
+import FileWarning from "lucide-react/icons/file-exclamation-point";
+import Inbox from "lucide-react/icons/inbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cardGridStyles } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
@@ -138,7 +140,7 @@ export function ErrorState({
   tone?: Exclude<Tone, "neutral">;
 }) {
   return (
-    <div role="alert" data-slot="data-error">
+    <div role="alert" data-slot="data-error" data-sm-failure="v1:section">
       <StateFrame icon={<AlertTriangle className="size-4" aria-hidden />} title={title} tone={tone}>
         <p>{remedy}</p>
         <SupportCode requestId={requestId} />
@@ -163,7 +165,7 @@ export function WarehouseErrorState({ error }: { error: WarehouseError }) {
 
 function IncompatibleState({ relation, column }: { relation: string; column: string }) {
   return (
-    <div role="alert" data-slot="data-error">
+    <div role="alert" data-slot="data-error" data-sm-failure="v1:schema">
       <StateFrame
         icon={<FileWarning className="size-4" aria-hidden />}
         title="The data no longer matches this view"

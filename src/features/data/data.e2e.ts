@@ -13,8 +13,8 @@ test("explore your data: find a metric, understand it, and open its report in th
   requests.length = 0;
   // 1. Search filters the loaded catalog locally and records the search in the URL.
   await page.getByLabel("Search metrics", { exact: true }).pressSequentially("net revenue");
-  // Revenue before and after refunds, the executive summary, and MER mention net revenue.
-  await expect(list.getByRole("listitem")).toHaveCount(4);
+  // Revenue before and after refunds, the executive summary, average order value, and MER mention net revenue.
+  await expect(list.getByRole("listitem")).toHaveCount(5);
   await expect(page).toHaveURL(/q=net\+revenue/);
   // 2. Open the metric: plain meaning first, technical details on request.
   await list.getByRole("button", { name: /Net Revenue \(Executive Summary\)/ }).click();
@@ -32,7 +32,7 @@ test("explore your data: find a metric, understand it, and open its report in th
 });
 
 for (const { name, query, category, chip, count } of [
-  { name: "search", query: "order count", category: "", chip: "All categories", count: 4 },
+  { name: "search", query: "order count", category: "", chip: "All categories", count: 5 },
   { name: "category", query: "revenue", category: "obt_orders", chip: "Orders", count: 2 },
 ]) {
   test(`explore your data: Back restores the URL's ${name} and matching results`, async ({ page }) => {
@@ -50,7 +50,9 @@ for (const { name, query, category, chip, count } of [
     await expect(items).toHaveCount(count);
     expect(requests).toEqual([]);
     await page.getByRole("link", { name: "Overview", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
+    await expect(page).toHaveURL((url) => url.pathname === "/overview");
+    await expect(search).toBeHidden();
+    await expect(page.getByRole("heading", { level: 1, name: /\S/ })).toBeVisible();
     await page.goBack();
     await expect(page).toHaveURL(
       (url) => url.searchParams.get("q") === query && (url.searchParams.get("category") ?? "") === category,
@@ -99,4 +101,27 @@ test("explore your data: categories, aliases, Vibe code, fields and health stay 
   // An unknown tab, such as the old metrics tab, opens Explore.
   await page.goto("/data?store=sample-store-a&tab=metrics&q=sessions");
   await expect(list.getByRole("listitem")).toHaveCount(1);
+});
+
+test("one Escape closes Vibe code however soon it follows Use in Vibe code", async ({ page }) => {
+  // The metric drawer closes as Vibe code opens; a closing drawer must not swallow the next Escape.
+  const HANDOFFS = 5;
+  await page.goto("/data?store=sample-store-a&q=ctr");
+  const metric = page
+    .getByRole("list", { name: "Published metrics" })
+    .getByRole("button", { name: /Click-Through Rate/ });
+  const composer = page.getByRole("dialog", { name: "Vibe code" });
+  for (let handoff = 0; handoff < HANDOFFS; handoff += 1) {
+    await metric.click();
+    await page
+      .getByRole("dialog", { name: "Click-Through Rate (CTR)" })
+      .getByRole("button", { name: "Use in Vibe code" })
+      .click();
+    await expect(composer.getByText("Selected metric:")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(composer).toBeHidden();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    // Focus returns to the Vibe code button, as when Vibe code opens from the top bar.
+    await expect(page.getByRole("button", { name: "Vibe code", exact: true })).toBeFocused();
+  }
 });

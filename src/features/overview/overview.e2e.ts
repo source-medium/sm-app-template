@@ -209,6 +209,18 @@ test("overview: full money values and comparison text stay inside their cards", 
   await expect(page.locator('[data-slot="kpi-value"]').first()).toHaveText("$12,345,678,901,234,567,890.12");
 });
 
+test("overview: a revenue driver amount never breaks across lines", async ({ page }) => {
+  // At laptop width the column is narrow enough that a number once broke mid-digit and read as two.
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/overview?store=sample-store-a&from=2026-09-01&to=2026-09-28");
+  const amounts = page.getByRole("region", { name: "Revenue drivers" }).locator("dd > span:last-child");
+  await expect(amounts).toHaveCount(3);
+  for (const amount of await amounts.all()) {
+    const lines = await amount.evaluate((node) => node.clientHeight / parseFloat(getComputedStyle(node).lineHeight));
+    expect(lines).toBeLessThan(1.5);
+  }
+});
+
 test("overview: a chart tooltip separates its label and formatted money", async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 900 });
   await page.goto("/overview");
@@ -331,7 +343,7 @@ test("overview: the trend exposes daily values and purchase measures follow filt
   await expect(daily).toBeVisible();
   await expect(daily.getByRole("row")).toHaveCount(9);
   await expect(daily.getByRole("cell", { name: "Sep 1, 2026", exact: true })).toBeVisible();
-  await expect(daily.getByRole("columnheader", { name: "Revenue / order", exact: true })).toBeVisible();
+  await expect(daily.getByRole("columnheader", { name: "AOV", exact: true })).toBeVisible();
   await page.getByText("More metrics", { exact: true }).click();
   const purchases = page.getByRole("table", { name: "New vs repeat purchases", exact: true });
   await expect(purchases.getByRole("columnheader", { name: "Revenue change", exact: true })).toBeVisible();

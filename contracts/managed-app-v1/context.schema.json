@@ -65,6 +65,43 @@
         }
       ]
     },
+    "workspace_inputs": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^(?!workspace)[a-z][a-z0-9_]{0,127}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(?!workspace)[a-z][a-z0-9_]{0,127}$"
+            }
+          },
+          "zero_when_absent": {
+            "type": "boolean"
+          }
+        },
+        "required": ["keys", "zero_when_absent"],
+        "additionalProperties": false
+      }
+    },
+    "workspace_definitions": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^(?!workspace)[a-z][a-z0-9_]{0,127}$"
+      },
+      "additionalProperties": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991
+      }
+    },
     "warehouse": {
       "type": "object",
       "properties": {

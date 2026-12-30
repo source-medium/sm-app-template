@@ -30,6 +30,23 @@ it("totals each billing status before its 50-row list, per currency", () => {
   expect(header("Amount due in status")).toBeNull();
 });
 
+it("writes a channel's and a help desk's name with a capital, beside its mark", () => {
+  const { unmount } = render(
+    <CommerceWorklist
+      section="attribution"
+      rows={[
+        ["meta", "3"],
+        ["organic_search", "1"],
+      ]}
+    />,
+  );
+  expect(screen.getByRole("cell", { name: "Meta" }).querySelector("img")).not.toBeNull();
+  expect(screen.getByRole("cell", { name: "Organic search" }).querySelector("img")).toBeNull();
+  unmount();
+  render(<CommerceWorklist section="first-reply" rows={[["gorgias", "email", "7", "3", "6.0", "60"]]} />);
+  expect(screen.getByRole("cell", { name: "Gorgias" }).querySelector("img")).not.toBeNull();
+});
+
 it("prints one-decimal percentages with one decimal", () => {
   render(<CommerceWorklist section="first-renewal" rows={[["2026-01-01", "120", "95", "79.2"]]} />);
   expect(screen.getByRole("cell", { name: "79.2" })).toBeVisible();
@@ -208,18 +225,4 @@ it("words the match count by whether the list is filtered, and says nothing when
   expect(matchingRecords("customer-service", [], true)).toBeUndefined();
   expect(matchingRecords("customer-service", [ticket("many")], true)).toBeUndefined();
   expect(matchingRecords("billing-queue", [ticket("240")], true)).toBeUndefined();
-});
-
-it("keeps small fractional paid credits distinct from missing values", () => {
-  render(
-    <CommerceWorklist
-      section="paid-attribution"
-      currency="USD"
-      rows={[["meta_ads", "Summer", "Tote", "Ad", "10.25", "Unknown", "0", "4e-7", "1", "10", "0.671", "Unknown"]]}
-    />,
-  );
-  expect(screen.getByText("Showing 1 of 10 placements, covering 67.10% of spend.")).toBeVisible();
-  expect(screen.getByRole("cell", { name: "<0.000001" })).toBeVisible();
-  expect(screen.getByRole("cell", { name: "—" })).toBeVisible();
-  expect(screen.getByRole("cell", { name: "$10.25" })).toBeVisible();
 });

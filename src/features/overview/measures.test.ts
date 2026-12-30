@@ -48,6 +48,12 @@ describe("overview measure presentation", () => {
     });
   });
 
+  it("preserves fractional workspace sessions in the headline and comparison", () => {
+    const { sessions } = presentOverviewMeasures({ ...measures, sessions: 1.5 }, null);
+    expect(sessions.display).toBe("1.5");
+    expect(sessions.format(0.25)).toBe("0.25");
+  });
+
   it("sorts an unsafe session count as missing and formats an empty period as empty", () => {
     const huge = 9_007_199_254_740_993n;
     const presentedHuge = presentOverviewMeasures({ ...measures, sessions: huge }, null);
@@ -70,7 +76,7 @@ it("decomposes revenue using prior order value and requires both denominators", 
 });
 
 it("summarizes offsetting revenue effects without inferring order growth from their sign", () => {
-  expect(revenueExplanation({ volume: "-40", value: "80" })).toMatch(/Revenue per order outweighed the drag/);
+  expect(revenueExplanation({ volume: "-40", value: "80" })).toMatch(/Average order value outweighed the drag/);
   expect(revenueExplanation({ volume: "-41", value: "40" })).toMatch(/Order volume outweighed the gain/);
   expect(revenueExplanation({ volume: "-40", value: "40" })).toMatch(/canceled out/);
   expect(revenueExplanation({ volume: "0", value: "0" })).toMatch(/Neither/);

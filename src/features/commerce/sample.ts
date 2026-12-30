@@ -417,7 +417,7 @@ export function sampleCommerceRows(
         const count = Number(n);
         const responses = Math.floor(count * Number(responded));
         return [
-          "Gorgias",
+          "gorgias",
           String(team),
           String(channel),
           String(count),
@@ -436,8 +436,8 @@ export function sampleCommerceRows(
       const opened = days.reduce((sum, d) => sum + arrivals(storeId, d), 0),
         email = Math.floor(opened * 0.65);
       return [
-        ["Gorgias", "email", String(email), String(Math.floor(email * 0.9)), "2.4", "93.5"],
-        ["Gorgias", "chat", String(opened - email), String(Math.floor((opened - email) * 0.95)), "0.2", "98.8"],
+        ["gorgias", "email", String(email), String(Math.floor(email * 0.9)), "2.4", "93.5"],
+        ["gorgias", "chat", String(opened - email), String(Math.floor((opened - email) * 0.95)), "0.2", "98.8"],
       ];
     }
     case "journeys": {
@@ -450,9 +450,11 @@ export function sampleCommerceRows(
             order.sm_order_type === "first" ? "First purchase" : random() < 0.4 ? "Repeat recurring" : "Repeat other";
           const { primary, survey, code } = sampleOrderSignals(order);
           const measured = random() < (cohort === "Repeat recurring" ? 0.18 : 0.72);
-          const first = random() < 0.5 ? "paid_social" : "organic_search";
+          const first = random() < 0.5 ? "meta" : "organic_search";
           const last = random() < 0.25 ? "affiliate" : first;
-          const path = measured ? [...new Set([first, ...(random() < 0.24 ? ["influencer"] : []), last])] : ["Unknown"];
+          const path = measured
+            ? [...new Set([first, ...(random() < 0.24 ? ["influencers"] : []), last])]
+            : ["Unknown"];
           const lag = random();
           for (const [i, channel] of path.entries()) {
             const counted = i === 0;
@@ -482,26 +484,6 @@ export function sampleCommerceRows(
           }
         }
       return rows;
-    }
-    case "paid-attribution":
-      return days.length
-        ? [
-            ["meta_ads", "Everyday collection", "Tote in motion", "Ad", "94", "12", "6", "5.5", "5"],
-            ["google_ads", "Branded search", "Store name", "Brand", "42", "8", "0", "0", "0"],
-          ].map((row) => [...row.map((v, i) => (i >= 4 ? String(Number(v) * days.length) : v)), "2", "1", "1"])
-        : [];
-    case "model-comparison": {
-      if (!days.length) return [];
-      const totals = new Map<string, number[]>();
-      for (const row of sampleCommerceRows("journeys", filters, today)) {
-        if (row[1] !== "Comparable") continue;
-        const channel = row[4] ?? "Unknown";
-        const [first = 0, last = 0] = totals.get(channel) ?? [];
-        totals.set(channel, [first + Number(row[7]), last + Number(row[9])]);
-      }
-      return [...totals].flatMap(([channel, [first, last]]) =>
-        first || last ? [[channel, String(first), String(last)]] : [],
-      );
     }
     case "shipping-speed": {
       const weeks = new Map<string, number>();

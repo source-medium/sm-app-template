@@ -1,6 +1,6 @@
 /** Privileged, bounded diagnostics. Requests reach this only through a guarded Warehouse. */
 import "server-only";
-import type { LiveConfig } from "@/lib/config/env.server";
+import type { WarehouseConfig } from "@/lib/config/env.server";
 import type { Warehouse } from "./warehouse.server";
 import type { ConnectionCheck, ConnectionReport } from "./connection-report";
 import { dryRunQuery, getDatasetMetadata, type BigQueryClient } from "./bigquery-rest.server";
@@ -37,10 +37,12 @@ function queryCacheCheck(): ConnectionCheck {
  */
 function checkRunner(checks: ConnectionCheck[], signal: AbortSignal, keepCopy = false) {
   return async <T>(name: string, run: () => Promise<T>, message: string): Promise<T | null> => {
+    // Reserve the position before awaiting so concurrent checks keep the report in declaration order.
+    const index = checks.length++;
     try {
       signal.throwIfAborted();
       const result = await run();
-      checks.push({ name, status: "pass", message });
+      checks[index] = { name, status: "pass", message };
       return result;
     } catch (error) {
       // Do not serialize provider messages, SQL, configured values, or custom remedies.
@@ -53,12 +55,12 @@ function checkRunner(checks: ConnectionCheck[], signal: AbortSignal, keepCopy = 
           : (error as WarehouseError).kind,
       );
       const shown = keepCopy && !signal.aborted ? (error as WarehouseError) : safe;
-      checks.push({
+      checks[index] = {
         name,
         status: "fail",
         message: `${shown.title}. ${shown.remedy}`,
         ...(shown.requestId ? { requestId: shown.requestId } : {}),
-      });
+      };
       return null;
     }
   };
@@ -101,17 +103,19 @@ async function metadataChecks(
   warehouse: Warehouse,
   firstStore: string,
 ): Promise<void> {
-  await step(
-    "Data dictionary",
-    () => readDictionary(warehouse, firstStore, ROSTER_RELATION),
-    "The data dictionary is readable.",
-  );
-  await step("Metric catalog", () => readMetricCatalog(warehouse, 1), "The metric catalog is readable.");
+  await Promise.all([
+    step(
+      "Data dictionary",
+      () => readDictionary(warehouse, firstStore, ROSTER_RELATION),
+      "The data dictionary is readable.",
+    ),
+    step("Metric catalog", () => readMetricCatalog(warehouse, 1), "The metric catalog is readable."),
+  ]);
   checks.push(queryCacheCheck());
 }
 
 export async function checkWarehouseConnection(
-  live: LiveConfig,
+  live: WarehouseConfig,
   client: BigQueryClient,
   warehouse: Warehouse,
   storeId: string | null,
@@ -120,8 +124,11 @@ export async function checkWarehouseConnection(
   const checks: ConnectionCheck[] = [];
   const report: ConnectionReport = { mode: "live", checks };
   const step = checkRunner(checks, signal);
+  const { getAccessToken } = client;
+  // A keyless Worker has nothing to exchange; the dataset check below is its first sign-in.
   if (
-    (await step("App credential", () => client.getAccessToken(signal), "Google accepted the app credential.")) === null
+    getAccessToken &&
+    (await step("App credential", () => getAccessToken(signal), "Google accepted the app credential.")) === null
   )
     return report;
 

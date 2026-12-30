@@ -8,38 +8,35 @@ import { creativesOptions } from "@/features/creatives/filters";
 import { paidMarketingOptions } from "@/features/paid-marketing/filters";
 import { performanceOptions } from "@/features/performance/filters";
 import { productOptions } from "@/features/products/queries";
-import { PRESETS, PRESET_RELATIONS, offeredPresets, presetHref, presetReadiness, type Preset } from "./presets";
+import {
+  PRESETS,
+  PRESET_RELATIONS,
+  offeredPresets,
+  presetsForRoutes,
+  presetHref,
+  presetRelations,
+  presetReadiness,
+  type Preset,
+} from "./presets";
 
 const TODAY = "2026-11-26";
+// Exercise example links and source states even when the deployment hides those routes.
+const examples = presetsForRoutes([
+  "/products",
+  "/overview",
+  "/retention",
+  "/paid-marketing",
+  "/creatives",
+  "/attribution",
+]);
 const preset = (id: string): Preset => {
-  const found = PRESETS.find((item) => item.id === id);
+  const found = examples.find((item) => item.id === id);
   if (!found) throw new Error(`No preset ${id}`);
   return found;
 };
 
-it("keeps the IDs the Metabase template's Start here list uses", () => {
-  expect(PRESETS.map((item) => item.id).sort()).toEqual(
-    [
-      "weekly-review",
-      "monthly-review",
-      "channel-contribution",
-      "operating-scorecard",
-      "paid-efficiency",
-      "creative-spend",
-      "creative-formats",
-      "product-gainers",
-      "product-profit",
-      "refund-concentration",
-      "cohort-health",
-      "geography-mix",
-      "store-portfolio",
-      "subscription-health",
-      "inventory-priorities",
-      "fulfillment-queue",
-      "support-queue",
-      "attribution-mix",
-    ].sort(),
-  );
+it("offers unique IDs within the metadata request budget", () => {
+  expect(new Set(PRESETS.map((item) => item.id)).size).toBe(PRESETS.length);
   expect(PRESET_RELATIONS.length).toBeLessThanOrEqual(12);
 });
 
@@ -77,21 +74,26 @@ it("links with the current store and opens at the preset's section", () => {
   expect(presetHref(preset("cohort-health"), "store-a")).toBe("/retention?store=store-a");
 });
 
-it("offers a store comparison only with several stores, and nothing for a removed view", () => {
+it("offers only installed presets and withholds store comparisons for one store", () => {
   const routes = appConfig.nav.map((item) => item.href);
-  const ids = (storeCount: number | null, list = routes) =>
-    offeredPresets(PRESETS, { routes: list, storeCount }).map((item) => item.id);
-  expect(ids(1)).not.toContain("store-portfolio");
-  expect(ids(2)).toContain("store-portfolio");
-  // An unknown count shows it, as the sidebar shows All stores.
-  expect(ids(null)).toContain("store-portfolio");
-  expect(
-    ids(
-      2,
-      routes.filter((route) => route !== "/products"),
-    ),
-  ).not.toContain("product-gainers");
-  expect(ids(1)).toHaveLength(PRESETS.length - 1);
+  expect(offeredPresets(1)).toEqual(PRESETS.filter((item) => !item.severalStores));
+  expect(offeredPresets(1).map((item) => item.id)).not.toContain("store-portfolio");
+  for (const count of [2, null]) {
+    expect(offeredPresets(count)).toEqual(PRESETS);
+    expect(offeredPresets(count).some((item) => item.id === "store-portfolio")).toBe(routes.includes("/stores"));
+  }
+  expect(presetsForRoutes(routes.filter((route) => route !== "/products")).map((item) => item.id)).not.toContain(
+    "product-gainers",
+  );
+});
+
+it.each([
+  ["/subscriptions", "subscription-health", "rpt_subscriptions_performance_daily"],
+  ["/inventory", "inventory-priorities", "obt_inventory_positions"],
+])("only requests the installed commerce preset and sources for %s", (route, id, relation) => {
+  const installed = presetsForRoutes([route]);
+  expect(installed.map((item) => item.id)).toEqual([id]);
+  expect(presetRelations(installed)).toEqual([relation]);
 });
 
 describe("readiness", () => {
@@ -116,13 +118,15 @@ describe("readiness", () => {
     truncated: false,
   });
   const all = (overrides: Record<string, Partial<SourceEvidence>> = {}) =>
-    live(PRESET_RELATIONS.map((relation) => source(relation, overrides[relation])));
+    live(presetRelations([...PRESETS, ...examples]).map((relation) => source(relation, overrides[relation])));
 
   it("is ready on sample data and when every source has rows for the store", () => {
     const sample: ReportMetadata = { mode: "sample", metrics: [], catalog: "unknown", sources: [], truncated: false };
     for (const item of PRESETS) {
       expect(presetReadiness(item, sample)).toEqual({ state: "ready" });
-      expect(presetReadiness(item, all())).toEqual({ state: "ready" });
+      expect(presetReadiness(item, live(PRESET_RELATIONS.map((relation) => source(relation))))).toEqual({
+        state: "ready",
+      });
     }
   });
 

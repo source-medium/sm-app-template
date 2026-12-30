@@ -1,6 +1,14 @@
 import { expect, test } from "@playwright/test";
 import { appConfig } from "../app.config";
-import { appearanceControl, watchConsole, expectNoSeriousA11yViolations, choose, openFilters } from "./helpers";
+import {
+  appearanceControl,
+  watchConsole,
+  expectNoSeriousA11yViolations,
+  expectTextContained,
+  choose,
+  openFilters,
+  fullReport,
+} from "./helpers";
 
 test("Overview fits a 320px viewport before chart hydration", async ({ page }) => {
   test.skip(!appConfig.nav.some((item) => item.href === "/overview"), "Example view removed");
@@ -84,7 +92,7 @@ for (const route of ["overview", "performance"]) {
 
 test("the data dictionary and field handoff fit a small phone", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
-  await page.goto(appConfig.nav[0]?.href ?? "/");
+  await page.goto(fullReport);
   const about = page.getByRole("button", { name: "About this data", exact: true });
   test.skip((await about.count()) === 0, "No report sources remain");
   await about.click();
@@ -197,7 +205,7 @@ test("store switching is visible and usable on a small touch screen", async ({ p
 
 test("report fields have room for their values on the smallest phones", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
-  await page.goto(`${appConfig.nav[0]?.href ?? "/"}?from=2026-09-01&to=2026-09-28`);
+  await page.goto(`${fullReport}?from=2026-09-01&to=2026-09-28`);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   const form = page.getByRole("form", { name: "Report filters" });
   await expect(form).toBeVisible();
@@ -212,6 +220,38 @@ test("report fields have room for their values on the smallest phones", async ({
     expect((await control.boundingBox())?.width).toBeGreaterThanOrEqual(240);
   }
 });
+
+for (const path of ["/multi-touch-attribution", "/creatives", "/paid-marketing"]) {
+  test(`${path}: a total in the millions stays on one line in its card`, async ({ page }) => {
+    test.skip(!appConfig.nav.some((item) => item.href === path), `No ${path} view`);
+    await page.goto(path);
+    const values = page.locator('[data-slot="kpi-value"]');
+    await expect(values.first()).toBeVisible();
+    // System fonts differ by device, so every machine checks a wide one.
+    await page.addStyleTag({
+      content: '[data-slot="kpi-value"] { font-family: Verdana, "DejaVu Sans", sans-serif !important; }',
+    });
+    await values.evaluateAll((nodes) => {
+      const total = "$12,220,088.05";
+      for (const node of nodes as HTMLElement[]) {
+        node.textContent = total;
+        node.style.setProperty("--kpi-chars", String(total.length));
+      }
+    });
+    for (const width of [320, 360, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expectTextContained(values);
+      const lines = await values.evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+        }),
+      );
+      expect(Math.max(...lines), `${width}px`).toBe(1);
+    }
+  });
+}
 
 test("the retention month and its apply action fit a small phone", async ({ page }) => {
   test.skip(!appConfig.nav.some((item) => item.href === "/retention"), "Retention was removed");
@@ -364,6 +404,7 @@ test("phone: name filters fit and the element picker selects by touch", async ({
 });
 
 test("mobile navigation groups subscriptions for a store without subscription data", async ({ page }) => {
+  test.skip(!appConfig.nav.some((item) => item.href === "/subscriptions"), "No Subscriptions view");
   await page.goto("/subscriptions?store=sample-store-b");
   await expect(page.getByRole("heading", { name: "Subscription data is missing" })).toBeVisible();
   await page.getByRole("button", { name: "Toggle navigation" }).click();

@@ -31,6 +31,7 @@ const CAMPAIGN_FIELDS = [
   { name: "clicks", type: "INTEGER" },
   { name: "conversions", type: "FLOAT" },
   { name: "platform_revenue", type: "FLOAT" },
+  { name: "delivered_spend", type: "NUMERIC" },
 ];
 const SERIES_ROW = {
   channel: "meta_ads",
@@ -138,6 +139,24 @@ describe("paid marketing, live", () => {
       "not signed in",
     );
     expect(fake.calls.filter((call) => call.kind === "submit" && !isStoreList(call))).toHaveLength(1);
+  });
+
+  it("prices a click on the spend that came with impressions or clicks", async () => {
+    const fake = await goLive({
+      submit: withStores(() =>
+        rowsResponse(CAMPAIGN_FIELDS, [
+          { ...CAMPAIGN_ROW, spend: "12", delivered_spend: "10", clicks: "5", platform_revenue: "24" },
+        ]),
+      ),
+    });
+    const { campaignRatios, getPaidCampaigns } = await import("./queries");
+    const [campaign] = (await getPaidCampaigns(FILTERS)).campaigns;
+    if (!campaign) throw new Error("No campaign decoded");
+    expect(campaignRatios(campaign)).toMatchObject({ cpc: 2, roas: 2 });
+    const submitted = fake.calls.find((call) => call.kind === "submit" && !isStoreList(call));
+    expect((submitted?.body as SubmittedQuery).query).toContain(
+      "SUM(IF(ad_impressions IS NOT NULL OR ad_clicks IS NOT NULL, ad_spend, NULL)) AS delivered_spend",
+    );
   });
 
   it("marks a bounded CSV as partial and returns actionable failures", async () => {

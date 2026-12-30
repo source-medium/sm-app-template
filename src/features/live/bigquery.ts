@@ -3,151 +3,117 @@ import { cache } from "react";
 import { requireViewer } from "@/lib/auth/require-viewer";
 import { StoreAccessError, assertStoreAccess } from "@/lib/auth/store-access";
 import { loadStores } from "@/lib/data/stores.server";
+import { MAX_ROWS_LIMIT } from "@/lib/data/query-limits";
 import { MAX_STORES } from "@/lib/data/store-roster.server";
 import { decodeRows } from "@/lib/data/decode";
 import { WarehouseError } from "@/lib/data/warehouse-error";
-import { LiveRow, PacingRow, MerRow, StatusRow } from "./rows";
-import { reader, relations, liveContract, type Family } from "./sql";
+import type { Warehouse } from "@/lib/data/warehouse.server";
+import { LiveHourRow, LiveMetricRow, ScopeRow } from "./rows";
+import { LIVE_TABLE, PACING_METRICS, liveReaders, reader } from "./sql";
 import { CACHE_POLICY } from "@/lib/data/query-cache";
 
-// Request-local status is deliberately uncached across requests. It fences the
-// 60-second data cache with current publication/configuration and store scope.
-// requireViewer's "live" selects a warehouse connection. The publication
-// itself determines which of the viewer's stores have Live enabled.
+// Request-local scope is deliberately uncached across requests: the stores in
+// the delivered table are the stores with Live, and each store's build time
+// fences the 60-second data cache, so no read outlives the build it came from.
+// requireViewer's "live" selects a warehouse connection.
 const scope = cache(async (storeId: string | null) => {
   const access = await requireViewer({ live: true, ...(storeId === null ? {} : { storeId }) });
   if (storeId === null && access.storeId !== null) throw new StoreAccessError();
   const stores = (await loadStores()).filter((store) => storeId === null || store.id === storeId);
-  const params = [
-    { name: "store_ids", type: "STRING" as const, value: JSON.stringify(stores.map((store) => store.id)) },
+  const params = (batch: typeof stores) => [
+    { name: "store_ids", type: "STRING" as const, value: JSON.stringify(batch.map((store) => store.id)) },
     ...(storeId === null ? [] : [{ name: "store_id", type: "STRING" as const, value: storeId }]),
   ];
   const { warehouse } = access;
-  let rows: StatusRow[] = [];
+  let rows: ScopeRow[] = [];
   if (stores.length > 0) {
+    const table = warehouse.table(LIVE_TABLE);
     try {
-      const status = await warehouse.query({
+      const built = await warehouse.query({
         name: "live_scope",
         maxRows: MAX_STORES,
-        params,
-        sql: `SELECT smcid, IF(COUNTIF(state != 'disabled') > 0, 'enabled', 'disabled') AS state,
-      TO_HEX(SHA256(STRING_AGG(DISTINCT revision ORDER BY revision))) AS scope_revision
-      FROM (
-        SELECT smcid, state, TO_JSON_STRING(STRUCT(publication_version, configuration_revision,
-          metric_family, source_system, source_account_id, date, state, CURRENT_DATE(reporting_timezone) AS store_date,
-          source_timezone, IF(metric_family = 'ads', CURRENT_DATE(source_timezone), NULL) AS source_date)) AS revision
-        FROM ${warehouse.table("rpt_live_status")}
-        WHERE smcid IN UNNEST(JSON_VALUE_ARRAY(@store_ids))
-          AND date >= DATE_SUB(CURRENT_DATE(IF(metric_family = 'ads', COALESCE(source_timezone, reporting_timezone), reporting_timezone)), INTERVAL 1 DAY)
-        QUALIFY DENSE_RANK() OVER (PARTITION BY smcid, metric_family, source_system, source_account_id ORDER BY date DESC) = 1
-      ) GROUP BY smcid`,
+        params: params(stores),
+        sql: `SELECT sm_store_id, MAX(table_built_at) AS built_at FROM ${table}
+        WHERE sm_store_id IN UNNEST(JSON_VALUE_ARRAY(@store_ids)) GROUP BY sm_store_id`,
       });
-      rows = decodeRows(StatusRow, status.rows, "rpt_live_status");
+      rows = decodeRows(ScopeRow, built.rows, LIVE_TABLE);
     } catch (error) {
-      if (!(error instanceof WarehouseError) || error.kind !== "not_found") throw error;
+      if (!WarehouseError.isMissingTable(error, table)) throw error;
     }
   }
-  const included = new Set(rows.filter((row) => row.state !== "disabled").map((row) => row.smcid));
-  const version = JSON.stringify(rows.map((row) => [row.smcid, row.state, row.scope_revision]).sort());
-  const cacheRevision = liveContract.digest + version;
+  const included = new Set(rows.map((row) => row.sm_store_id));
+  const builds = JSON.stringify(rows.map((row) => [row.sm_store_id, row.built_at.iso]).sort());
   const enabledStores = stores.filter((store) => included.has(store.id));
-  const scopedParams = params.map((param) =>
-    param.name === "store_ids" ? { ...param, value: JSON.stringify(enabledStores.map((store) => store.id)) } : param,
-  );
   return {
     warehouse,
     stores: enabledStores,
-    params: scopedParams,
-    cacheRevision,
+    params,
+    cacheRevision: liveReaders.digest + builds,
     excluded: stores.filter((store) => !included.has(store.id)),
   };
 });
 
-function todayReader(family: Family, status: string, metrics: string) {
-  const daily = reader(`reader_${family}`, { status, metrics });
-  return family === "ads" ? reader("reader_today_ads", { daily: `(${daily})` }) : daily;
-}
+/** The delivered table, narrowed to the stores in scope. */
+const live = (warehouse: Warehouse) =>
+  `(SELECT * FROM ${warehouse.table(LIVE_TABLE)} WHERE sm_store_id IN UNNEST(JSON_VALUE_ARRAY(@store_ids)))`;
 
-export async function queryLiveFamily(storeId: string | null, family: Family, channels: string[]) {
+/** Each store's published metrics for its local today, with their comparisons. */
+export async function queryLiveToday(storeId: string | null, channels: string[]) {
   const access = await requireViewer({ live: true });
   if (storeId !== null) assertStoreAccess(access.storeId, storeId);
   const selected = await scope(storeId);
   if (selected.stores.length === 0) {
     return { rows: [], stores: selected.stores, excluded: selected.excluded };
   }
-  const { warehouse } = selected;
-  const status = `(SELECT * FROM ${warehouse.table("rpt_live_status")} WHERE smcid IN UNNEST(JSON_VALUE_ARRAY(@store_ids)))`;
-  const metrics = `(SELECT * FROM ${warehouse.table(relations[family])} WHERE smcid IN UNNEST(JSON_VALUE_ARRAY(@store_ids)))`;
-  const daily = todayReader(family, status, metrics);
-  const summary = reader(`reader_summary_${family}`, { daily: "daily" });
-  const result = await warehouse.query({
-    name: `live_${family}`,
+  const result = await selected.warehouse.query({
+    name: "live_today",
     cache: CACHE_POLICY.live,
     cacheRevision: selected.cacheRevision,
-    maxRows: MAX_STORES,
-    sql: `WITH daily AS (${daily}) SELECT * FROM (${summary}) WHERE date = CURRENT_DATE(reporting_timezone)`,
-    params: [...selected.params, { name: "channels", type: "STRING", value: JSON.stringify(channels) }],
+    maxRows: MAX_STORES * liveReaders.metrics.length,
+    sql: reader("reader_today", live(selected.warehouse)),
+    params: [
+      ...selected.params(selected.stores),
+      { name: "channels", type: "STRING", value: JSON.stringify(channels) },
+    ],
   });
   return {
-    rows: decodeRows(LiveRow, result.rows, relations[family]),
+    rows: decodeRows(LiveMetricRow, result.rows, LIVE_TABLE),
     stores: selected.stores,
     excluded: selected.excluded,
   };
 }
 
-export async function queryLivePacing(storeId: string | null, channels: string[], daysAgo: number) {
+/** Each store's values and running totals by local hour today, for the pacing metrics. */
+export async function queryLiveHours(storeId: string | null, channels: string[]) {
   const access = await requireViewer({ live: true });
   if (storeId !== null) assertStoreAccess(access.storeId, storeId);
   const selected = await scope(storeId);
   if (selected.stores.length === 0) {
     return { rows: [], stores: selected.stores };
   }
-  const { warehouse } = selected;
-  const status = `(SELECT * FROM ${warehouse.table("rpt_live_status")} WHERE smcid IN UNNEST(JSON_VALUE_ARRAY(@store_ids)))`;
-  const orders =
-    daysAgo === 0
-      ? `(SELECT * FROM ${warehouse.table("rpt_live_orders_hourly")} WHERE smcid IN UNNEST(JSON_VALUE_ARRAY(@store_ids)))`
-      : `(SELECT * FROM ${warehouse.table("obt_orders")} WHERE sm_store_id IN UNNEST(JSON_VALUE_ARRAY(@store_ids)))`;
-  const sql = reader(daysAgo === 0 ? "reader_pacing_live_hourly" : "reader_pacing_core_hourly", { status, orders });
-  const result = await warehouse.query({
-    name: daysAgo === 0 ? "live_pacing" : "live_settled_pacing",
-    cache: CACHE_POLICY.live,
-    cacheRevision: selected.cacheRevision,
-    maxRows: MAX_STORES * 25,
-    sql,
-    params: [
-      ...selected.params,
-      { name: "channels", type: "STRING", value: JSON.stringify(channels) },
-      { name: "days_ago", type: "INT64", value: daysAgo },
-    ],
-  });
+  // Keep every store's full curve together. At the roster limit a full day
+  // exceeds the row cap, but still fits in two requests.
+  const rowsPerStore = 25 * PACING_METRICS.length;
+  const batchSize = Math.floor(MAX_ROWS_LIMIT / rowsPerStore);
+  const batches = Array.from({ length: Math.ceil(selected.stores.length / batchSize) }, (_, i) =>
+    selected.stores.slice(i * batchSize, (i + 1) * batchSize),
+  );
+  const results = await Promise.all(
+    batches.map((stores) =>
+      selected.warehouse.query({
+        name: "live_hours",
+        cache: CACHE_POLICY.live,
+        cacheRevision: selected.cacheRevision,
+        maxRows: stores.length * rowsPerStore,
+        sql: `SELECT * FROM (${reader("reader_hourly", live(selected.warehouse))})
+    WHERE metric_name IN (${PACING_METRICS.map((metric) => `'${metric}'`).join(", ")})
+      AND cumulative_value IS NOT NULL`,
+        params: [...selected.params(stores), { name: "channels", type: "STRING", value: JSON.stringify(channels) }],
+      }),
+    ),
+  );
   return {
-    rows: decodeRows(PacingRow, result.rows, daysAgo === 0 ? relations.orders : "obt_orders"),
+    rows: results.flatMap((result) => decodeRows(LiveHourRow, result.rows, LIVE_TABLE)),
     stores: selected.stores,
   };
-}
-
-export async function queryLiveMer(storeId: string | null, channels: string[]) {
-  const access = await requireViewer({ live: true });
-  if (storeId !== null) assertStoreAccess(access.storeId, storeId);
-  const selected = await scope(storeId);
-  if (selected.stores.length === 0) {
-    return { rows: [], stores: selected.stores };
-  }
-  const { warehouse } = selected;
-  const status = `(SELECT * FROM ${warehouse.table("rpt_live_status")} WHERE smcid IN UNNEST(JSON_VALUE_ARRAY(@store_ids)))`;
-  const orders = `(SELECT * FROM ${warehouse.table(relations.orders)} WHERE smcid IN UNNEST(JSON_VALUE_ARRAY(@store_ids)))`;
-  const ads = `(SELECT * FROM ${warehouse.table(relations.ads)} WHERE smcid IN UNNEST(JSON_VALUE_ARRAY(@store_ids)))`;
-  const sql = `WITH sales AS (${reader("reader_orders", { status, metrics: orders })}),
-    ads AS (${todayReader("ads", status, ads)}), ratios AS (${reader("reader_mer", { sales: "sales", ads: "ads" })})
-    SELECT ratios.* FROM ratios JOIN sales USING(smcid,date) WHERE ratios.date = CURRENT_DATE(sales.reporting_timezone)`;
-  const result = await warehouse.query({
-    name: "live_mer",
-    cache: CACHE_POLICY.live,
-    cacheRevision: selected.cacheRevision,
-    maxRows: MAX_STORES,
-    sql,
-    params: [...selected.params, { name: "channels", type: "STRING", value: JSON.stringify(channels) }],
-  });
-  return { rows: decodeRows(MerRow, result.rows, "rpt_live_status"), stores: selected.stores };
 }

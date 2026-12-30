@@ -1,5 +1,5 @@
 import "server-only";
-import { journeySql, paidAttributionSql } from "./attribution-sql";
+import { journeySql } from "./attribution-sql";
 import { requireViewer } from "@/lib/auth/require-viewer";
 import { experimentalDataset } from "@/lib/data/catalog.server";
 import { orderSearchSql } from "@/lib/data/order-search-sql";
@@ -29,35 +29,41 @@ const ageBand = `CASE WHEN age_hours IS NULL THEN '${AGE_UNKNOWN.label}' ${AGE_B
 function queueAgeBands(table: string, queue: "fulfillment" | "customer-service") {
   const shipping = queue === "fulfillment";
   const createdAt = shipping ? "order_created_at" : "ticket_created_at";
-  const fields = shipping ? "fulfillable_quantity, order_fulfillment_status" : "ticket_assignee_team_name";
-  return `WITH store_records AS (
-  SELECT * FROM ${table} WHERE sm_store_id = @store_id
-), queue AS (
-  SELECT ${ageHours(createdAt)} AS age_hours, ${fields} FROM store_records WHERE ${shipping ? openOrder : openTicket}
+  const fields = shipping
+    ? "fulfillable_quantity, order_fulfillment_status, orders_synced_at"
+    : "ticket_assignee_team_name";
+  return `WITH queue AS (
+  SELECT ${ageHours(createdAt)} AS age_hours, ${fields} FROM ${table} WHERE sm_store_id = @store_id AND ${shipping ? openOrder : openTicket}
 )
 SELECT ${ageBand} AS age_band,
-  COUNT(*) AS queue_records, SUM(COUNT(*)) OVER () AS backlog_total${shipping ? ", ANY_VALUE(synced_utc) AS synced_utc" : ""},
+  COUNT(*) AS queue_records, SUM(COUNT(*)) OVER () AS backlog_total${shipping ? `, ${syncedUtc("MAX(MAX(orders_synced_at))")}` : ""},
   MAX(MAX(age_hours)) OVER () AS oldest_hours,
   ${
     shipping
       ? "SUM(SUM(fulfillable_quantity)) OVER () AS known_units, SUM(COUNTIF(order_fulfillment_status='partial')) OVER () AS partial_orders"
       : "SUM(COUNTIF(NULLIF(TRIM(ticket_assignee_team_name), '') IS NULL)) OVER () AS unassigned_tickets"
   }
-FROM queue${shipping ? " CROSS JOIN (SELECT CAST(MAX(orders_synced_at) AS STRING) AS synced_utc FROM store_records)" : ""}
+FROM queue
 GROUP BY age_band ORDER BY MIN(age_hours) NULLS LAST`;
 }
+// The fulfillment table is clustered by status, so the open orders are read alone.
 const openOrder =
   "order_fulfillment_status IN ('unfulfilled', 'partial') AND (fulfillable_quantity > 0 OR fulfillable_quantity IS NULL)";
+// Every record of a store carries the store's latest order sync, so the open orders hold it.
+const syncedUtc = (latest: string) => `CAST(${latest} OVER () AS STRING) AS synced_utc`;
 // Spam is never support work: no ticket section counts it.
 const notSpam = "NOT COALESCE(is_ticket_spam, FALSE)";
 const openTicket = `LOWER(ticket_status) = 'open' AND ${notSpam}`;
 const closedTicket = "LOWER(ticket_status) = 'closed' AND ticket_closed_at IS NOT NULL";
 /**
- * Tickets are partitioned by creation time. A local creation date is within a day of the UTC one, so
- * this bound keeps every ticket a local date range can hold and lets the warehouse skip older months.
+ * History tables are partitioned by a UTC time (creation, or an order's processing). A local date is within a
+ * day of the UTC one, so these bounds keep every record whose time falls on the period's days widened by
+ * `before` and `after` days, and let the warehouse skip other months. The Metabase template's local_day_cover
+ * widens its Date filter the same way.
  */
-const createdSince = "ticket_created_at >= TIMESTAMP_SUB(TIMESTAMP(@from), INTERVAL 1 DAY)";
-const createdNear = `${createdSince} AND ticket_created_at < TIMESTAMP_ADD(TIMESTAMP(@to), INTERVAL 2 DAY)`;
+const utcSince = (column: string, before = 1) => `${column} >= TIMESTAMP_SUB(TIMESTAMP(@from), INTERVAL ${before} DAY)`;
+const utcNear = (column: string, before = 1, after = 1) =>
+  `${utcSince(column, before)} AND ${column} < TIMESTAMP_ADD(TIMESTAMP(@to), INTERVAL ${after + 1} DAY)`;
 // A closed ticket without a close time has no close date, so closed-ticket sections say how many were created in the period.
 function supportTickets(table: string) {
   return `tickets AS (
@@ -92,11 +98,11 @@ function observedUntil(start: string, ...others: string[]) {
  * observedUntil(). Each counted record's outcome is final, so unlike runningMedian() the share does not
  * move as records finish. A record started less than `target` hours before the cutoff is left out, finished
  * or not: counting its fast neighbours alone would overstate the share. So is any record without `hours`,
- * which runningMedian() leaves out. A running record's age can equal the target, so `finished` decides.
+ * which runningMedian() leaves out. Compare the exact finish time, since the duration drops fractional units.
  */
-function shareWithin(target: number, start: string, hours: string, finished: string) {
+function shareWithin(target: number, start: string, hours: string, finish: string) {
   const due = `${start} <= TIMESTAMP_SUB(observed_until, INTERVAL ${target} HOUR)`;
-  return `ROUND(100 * SAFE_DIVIDE(COUNTIF(${due} AND ${finished} AND ${hours} <= ${target}), COUNTIF(${due} AND ${hours} IS NOT NULL)), 1)`;
+  return `ROUND(100 * SAFE_DIVIDE(COUNTIF(${due} AND ${finish} BETWEEN ${start} AND TIMESTAMP_ADD(${start}, INTERVAL ${target} HOUR)), COUNTIF(${due} AND ${hours} IS NOT NULL)), 1)`;
 }
 /** Hours a still-running record has run, from `start` to observedUntil(); none for one that starts after it. */
 function hoursSoFar(start: string, unit: "SECOND" | "MINUTE") {
@@ -220,7 +226,6 @@ export async function queryCommerceRows(
       access.warehouse.table("obt_orders"),
       access.warehouse.table("fct_order_attribution_signals"),
     ),
-    "paid-attribution": paidAttributionSql(table),
     "subscriber-movement": `SELECT date AS day, SUM(subscribers_active) AS active_people, SUM(subscribers_first_time) AS first_time_people,
   SUM(subscribers_returning) AS returning_people, SUM(churn_active) AS active_losses, SUM(churn_passive) AS passive_losses
 FROM ${access.warehouse.table("rpt_subscriptions_performance_daily")} WHERE sm_store_id = @store_id AND date BETWEEN @from AND @to GROUP BY day ORDER BY day DESC`,
@@ -365,31 +370,22 @@ GROUP BY day HAVING COUNT(sm_ticket_key)>0 OR ANY_VALUE(close_gaps.closed_withou
     "first-reply": `WITH recent AS (
  SELECT sm_store_id,sm_ticket_key,source_system,ticket_created_at,ticket_created_at_local_datetime,ticket_communication_channel,ticket_status,is_ticket_from_agent,is_ticket_spam,
   ${observedUntil("ticket_created_at", "ticket_updated_at", "ticket_closed_at", "ticket_last_message_at")} AS observed_until
- FROM ${table} WHERE sm_store_id = @store_id AND ${createdSince}
+ FROM ${table} WHERE sm_store_id = @store_id AND ${utcSince("ticket_created_at")}
 ), opened AS (SELECT * FROM recent WHERE DATE(ticket_created_at_local_datetime) BETWEEN @from AND @to AND is_ticket_from_agent IS FALSE AND ${notSpam}),
 replies AS (SELECT t.sm_store_id,t.sm_ticket_key,t.ticket_communication_channel,t.ticket_created_at,t.source_system,t.ticket_status,t.observed_until,MIN(m.message_sent_at) AS first_reply
-FROM opened t LEFT JOIN ${access.warehouse.table("obt_customer_support_ticket_messages")} m ON t.sm_store_id=m.sm_store_id AND t.sm_ticket_key=m.sm_ticket_key
- AND m.sm_store_id = @store_id AND m.is_message_from_agent AND m.is_message_public AND m.message_sent_at>=t.ticket_created_at GROUP BY 1,2,3,4,5,6,7),
+FROM opened t LEFT JOIN (
+ SELECT sm_store_id, sm_ticket_key, message_sent_at FROM ${access.warehouse.table("obt_customer_support_ticket_messages")}
+ WHERE sm_store_id = @store_id AND is_message_from_agent AND is_message_public
+  AND (${utcSince("message_created_at", 2)} OR message_created_at IS NULL)
+) m ON t.sm_store_id=m.sm_store_id AND t.sm_ticket_key=m.sm_ticket_key AND m.message_sent_at>=t.ticket_created_at GROUP BY 1,2,3,4,5,6,7),
 waits AS (SELECT *,
  CASE WHEN first_reply IS NOT NULL THEN TIMESTAMP_DIFF(first_reply,ticket_created_at,SECOND)/3600
   WHEN IFNULL(LOWER(ticket_status),'')!='closed' THEN ${hoursSoFar("ticket_created_at", "SECOND")} END AS reply_hours
 FROM replies)
 SELECT source_system, COALESCE(ticket_communication_channel,'Unknown') AS channel,COUNT(*) AS opened_count,COUNT(first_reply) AS replied_count,
  ${runningMedian("reply_hours")} AS first_reply_hours,
- ${shareWithin(TARGET_HOURS.reply, "ticket_created_at", "reply_hours", "first_reply IS NOT NULL")} AS replied_within_target_pct
+ ${shareWithin(TARGET_HOURS.reply, "ticket_created_at", "reply_hours", "first_reply")} AS replied_within_target_pct
 FROM waits GROUP BY source_system,channel ORDER BY opened_count DESC,source_system,channel`,
-    "model-comparison": `WITH channels AS (
-SELECT COALESCE(dimension_value.marketing_channel,'Unknown') AS channel,
- SUM(first_touch_conversion_impact.marketing_channel) AS first_credit, SUM(last_touch_conversion_impact.marketing_channel) AS last_credit
-FROM ${table} WHERE sm_store_id = @store_id AND DATE(purchase_local_datetime) BETWEEN @from AND @to
-GROUP BY channel HAVING first_credit>0 OR last_credit>0
-), ranked AS (
- SELECT *, ROW_NUMBER() OVER(ORDER BY COALESCE(first_credit,0)+COALESCE(last_credit,0) DESC, channel) AS channel_rank, COUNT(*) OVER() AS channel_count FROM channels
-), kept AS (
- SELECT IF(channel_count > 100 AND channel_rank > 99, NULL, channel) AS kept_channel, channel_rank, first_credit, last_credit FROM ranked
-)
-SELECT COALESCE(kept_channel, ${allOtherChannels}) AS channel, SUM(first_credit) AS first_credit, SUM(last_credit) AS last_credit
-FROM kept GROUP BY kept_channel ORDER BY MIN(channel_rank)`,
     "fulfillment-history": `SELECT snapshot_date, SUM(open_count) AS open_count, CAST(MAX(observed_at) AS STRING) AS observed_utc
 FROM ${table} WHERE sm_store_id = @store_id AND snapshot_date BETWEEN @from AND @to GROUP BY snapshot_date ORDER BY snapshot_date DESC`,
     "support-history": `WITH observations AS (
@@ -402,13 +398,16 @@ FROM observations GROUP BY snapshot_date ORDER BY snapshot_date DESC`,
     // runningMedian() explains the rule. An order still waits for its first shipment while it has none
     // and is open in the fulfillment queue; any other order without one (fulfilled with no time, or with
     // nothing left to ship) has no duration, and a shipment before creation is invalid, so they leave it.
+    // The cutoff reads orders created since the day before the period, as first reply does with tickets: the
+    // table is clustered by creation time within each status, so older orders are skipped. The Metabase
+    // template reads every order the store has.
     "shipping-speed": `WITH store_orders AS (
  SELECT order_created_at, first_fulfilled_at, first_in_transit_at, first_delivered_at, order_fulfillment_status, fulfillable_quantity,
   ${observedUntil("order_created_at", "first_fulfilled_at", "first_in_transit_at", "first_delivered_at")} AS observed_until
- FROM ${access.warehouse.table("rpt_shopify_order_fulfillment")} WHERE sm_store_id = @store_id
+ FROM ${access.warehouse.table("rpt_shopify_order_fulfillment")} WHERE sm_store_id = @store_id AND ${utcSince("order_created_at")}
 ), timed AS (
  SELECT DATE_TRUNC(DATE(order_created_at,@zone), WEEK(MONDAY)) AS created_week, order_created_at, observed_until,
-  first_fulfilled_at>=order_created_at AS shipped,
+  first_fulfilled_at,
   first_delivered_at>=first_in_transit_at AS delivered,
   CASE WHEN first_fulfilled_at>=order_created_at THEN TIMESTAMP_DIFF(first_fulfilled_at,order_created_at,MINUTE)/60
    WHEN first_fulfilled_at IS NULL AND ${openOrder} THEN ${hoursSoFar("order_created_at", "MINUTE")} END AS ship_hours,
@@ -416,30 +415,28 @@ FROM observations GROUP BY snapshot_date ORDER BY snapshot_date DESC`,
    WHEN first_in_transit_at IS NOT NULL AND first_delivered_at IS NULL THEN ${hoursSoFar("first_in_transit_at", "MINUTE")} END AS transit_hours
  FROM store_orders WHERE DATE(order_created_at, @zone) BETWEEN @from AND @to
 )
-SELECT created_week, COUNT(*) AS eligible_orders, COUNTIF(shipped) AS observed_ships, ${runningMedian("ship_hours")} AS fulfill_hours,
+SELECT created_week, COUNT(*) AS eligible_orders, COUNTIF(first_fulfilled_at >= order_created_at) AS observed_ships, ${runningMedian("ship_hours")} AS fulfill_hours,
  COUNTIF(delivered) AS observed_deliveries, ${runningMedian("transit_hours")} AS transit_hours,
- ${shareWithin(TARGET_HOURS.ship, "order_created_at", "ship_hours", "shipped")} AS shipped_within_target_pct
+ ${shareWithin(TARGET_HOURS.ship, "order_created_at", "ship_hours", "first_fulfilled_at")} AS shipped_within_target_pct
 FROM timed GROUP BY created_week ORDER BY created_week DESC`,
     "fulfillment-age": queueAgeBands(table, "fulfillment"),
     "service-age": queueAgeBands(table, "customer-service"),
-    "ticket-arrivals": `SELECT DATE(ticket_created_at_local_datetime) AS day, COUNT(DISTINCT sm_ticket_key) AS tickets_received FROM ${table} WHERE sm_store_id = @store_id AND ${notSpam} AND ${createdNear} AND DATE(ticket_created_at_local_datetime) BETWEEN @from AND @to GROUP BY day ORDER BY day DESC`,
-    "subscription-list": `SELECT subscription_id, subscription_status, CAST(subscription_created_at AS STRING) AS created_utc FROM ${table} WHERE sm_store_id = @store_id AND subscription_created_date BETWEEN @from AND @to ORDER BY subscription_created_at DESC, subscription_id ${listLimit}`,
+    "ticket-arrivals": `SELECT DATE(ticket_created_at_local_datetime) AS day, COUNT(DISTINCT sm_ticket_key) AS tickets_received FROM ${table} WHERE sm_store_id = @store_id AND ${notSpam} AND ${utcNear("ticket_created_at")} AND DATE(ticket_created_at_local_datetime) BETWEEN @from AND @to GROUP BY day ORDER BY day DESC`,
+    "subscription-list": `SELECT subscription_id, subscription_status, CAST(subscription_created_at AS STRING) AS created_utc FROM ${table} WHERE sm_store_id = @store_id AND ${utcNear("subscription_created_at")} AND subscription_created_date BETWEEN @from AND @to ORDER BY subscription_created_at DESC, subscription_id ${listLimit}`,
     subscriptions: `SELECT date, SUM(subscriptions_active) AS active, SUM(subscriptions_new) AS starts, SUM(subscriptions_cancelled) AS cancellations, SUM(subscriptions_cancelled_passive) AS passive,
  MAX(SUM(subscriptions_active)) OVER (ORDER BY UNIX_DATE(date) RANGE BETWEEN 1 PRECEDING AND 1 PRECEDING) AS opening_active
 FROM ${table}
 WHERE sm_store_id = @store_id AND date BETWEEN DATE_SUB(@from, INTERVAL 1 DAY) AND @to
 GROUP BY date QUALIFY date >= @from ORDER BY date DESC`,
     // The filters narrow the open orders before the limit; the match count covers all of them.
-    fulfillment: `WITH store_records AS (
-  SELECT * FROM ${table} WHERE sm_store_id = @store_id
-), open_orders AS (
-  SELECT *, ${ageHours("order_created_at")} AS age_hours FROM store_records WHERE ${openOrder}
+    fulfillment: `WITH open_orders AS (
+  SELECT *, ${ageHours("order_created_at")} AS age_hours FROM ${table} WHERE sm_store_id = @store_id AND ${openOrder}
 )
 SELECT COALESCE(NULLIF(order_name, ''), order_id) AS order_reference,
   order_product_titles_csv,
   IF(order_fulfillment_status = 'partial', 'Partially fulfilled', 'Unfulfilled') AS fulfillment_status,
-  fulfillable_quantity, age_hours, synced_utc, COUNT(*) OVER () AS matching_records, order_admin_url
-FROM open_orders CROSS JOIN (SELECT CAST(MAX(orders_synced_at) AS STRING) AS synced_utc FROM store_records)
+  fulfillable_quantity, age_hours, ${syncedUtc("MAX(orders_synced_at)")}, COUNT(*) OVER () AS matching_records, order_admin_url
+FROM open_orders
 WHERE TRUE${worklist.sql}
 ORDER BY order_created_at ASC NULLS LAST, order_id
 ${listLimit}`,
@@ -475,8 +472,11 @@ ${listLimit}`,
  CASE WHEN COUNT(s.sm_order_key)=0 THEN 'No signals'
       WHEN COUNT(DISTINCT IF(s.sm_utm_final_source_priority=1,s.sm_marketing_channel,NULL))>1 THEN 'Conflicting primary channels'
       ELSE COALESCE(MAX(IF(s.sm_utm_final_source_priority=1,s.sm_marketing_channel,NULL)), 'No primary channel') END AS marketing_channel
- FROM eligible o LEFT JOIN ${access.warehouse.table("fct_order_attribution_signals")} s ON s.sm_store_id = @store_id AND o.sm_store_id=s.sm_store_id AND o.sm_order_key=s.sm_order_key
-  AND s.order_processed_at BETWEEN TIMESTAMP_SUB(TIMESTAMP(@from), INTERVAL 1 DAY) AND TIMESTAMP_ADD(TIMESTAMP(@to), INTERVAL 2 DAY)
+ FROM eligible o LEFT JOIN (
+  SELECT sm_store_id, sm_order_key, sm_utm_final_source_priority, sm_marketing_channel
+  FROM ${access.warehouse.table("fct_order_attribution_signals")}
+  WHERE sm_store_id = @store_id AND ${utcNear("order_processed_at")}
+ ) s ON o.sm_store_id=s.sm_store_id AND o.sm_order_key=s.sm_order_key
  GROUP BY o.sm_store_id,o.sm_order_key
 ), channels AS (
  SELECT marketing_channel,COUNT(*) AS attributed_orders FROM assignments GROUP BY marketing_channel

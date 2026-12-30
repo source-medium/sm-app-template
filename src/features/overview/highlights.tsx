@@ -1,5 +1,6 @@
 import "server-only";
 import { DataTable, type DataTableCell } from "@/components/patterns/data-table";
+import { alignedPlatformMarks } from "@/components/patterns/platform-mark";
 import { changeTone, type Baseline, type Polarity } from "@/lib/comparison";
 import type { revenueContributions } from "./contributions";
 import { largestRevenueChanges } from "./revenue-changes";
@@ -44,6 +45,7 @@ export function ChannelChanges({
   const rows = contributions.rows.filter((row) => row.difference !== null).slice(0, 3);
   if (!rows.length) return null;
   const largest = Math.max(...rows.map((row) => Math.abs(Number(row.difference))));
+  const mark = alignedPlatformMarks(rows.map((row) => row.channel));
   return (
     <section aria-label="Revenue change by channel" className="min-w-0 p-5">
       <h2 className="font-semibold">Revenue change by channel</h2>
@@ -62,17 +64,20 @@ export function ChannelChanges({
             : undefined;
           return (
             <li key={row.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-1.5 text-sm">
-              {href ? (
-                <Link
-                  prefetch={false}
-                  className="min-w-0 font-medium wrap-anywhere text-primary underline decoration-primary/40 underline-offset-4"
-                  href={href}
-                >
-                  {row.label}
-                </Link>
-              ) : (
-                <span className="min-w-0 wrap-anywhere">{row.label}</span>
-              )}
+              <span className="flex min-w-0 items-baseline gap-2">
+                {mark(row.channel)}
+                {href ? (
+                  <Link
+                    prefetch={false}
+                    className="min-w-0 font-medium wrap-anywhere text-primary underline decoration-primary/40 underline-offset-4"
+                    href={href}
+                  >
+                    {row.label}
+                  </Link>
+                ) : (
+                  <span className="min-w-0 wrap-anywhere">{row.label}</span>
+                )}
+              </span>
               <span
                 className={`font-medium wrap-anywhere tabular-nums ${change.tone ? CHANGE_TONE_CLASS[change.tone] : ""}`}
               >
@@ -162,7 +167,7 @@ export function OverviewHighlights({
                 rows={contributions.rows.map((row) => ({
                   id: row.id,
                   cells: {
-                    group: { display: row.label },
+                    group: { display: row.label, platform: row.channel },
                     current: revenueCell(row.current, currency),
                     previous: revenueCell(row.previous, currency),
                     change: revenueChange(row.difference, currency, row.id === "residual" ? "neutral" : "higher"),

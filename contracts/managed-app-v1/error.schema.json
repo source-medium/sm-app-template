@@ -19,7 +19,9 @@
             "SOURCE_UNAVAILABLE",
             "PROVIDER_ERROR",
             "QUERY_TIMEOUT",
-            "INTERNAL_ERROR"
+            "INTERNAL_ERROR",
+            "WORKSPACE_DEFINITION_CHANGED",
+            "WORKSPACE_DEFINITION_UNAVAILABLE"
           ]
         },
         "message": {
@@ -35,7 +37,13 @@
         },
         "reason": {
           "type": "string",
-          "const": "relation_not_found"
+          "enum": [
+            "relation_not_found",
+            "cross_table",
+            "missing_inputs",
+            "beyond_confirmed_history",
+            "invalid_definition"
+          ]
         },
         "retry_after_seconds": {
           "type": "integer",

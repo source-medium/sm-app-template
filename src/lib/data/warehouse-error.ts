@@ -8,6 +8,7 @@
 
 export type WarehouseErrorKind =
   | "credential_invalid"
+  | "worker_not_connected"
   | "permission_denied"
   | "quota_exceeded"
   | "bytes_limit_exceeded"
@@ -21,6 +22,8 @@ export type WarehouseErrorKind =
   | "incompatible_schema"
   | "result_too_large"
   | "time_zone_unknown"
+  | "workspace_definition_changed"
+  | "workspace_definition_unavailable"
   | "unknown";
 
 const COPY: Record<WarehouseErrorKind, { title: string; remedy: string }> = {
@@ -28,6 +31,11 @@ const COPY: Record<WarehouseErrorKind, { title: string; remedy: string }> = {
     title: "The app key was rejected",
     remedy:
       "Google rejected the app data credential: it may have been replaced, paused, or revoked. Ask your SourceMedium admin for an app-specific replacement key.",
+  },
+  worker_not_connected: {
+    title: "This Worker is not connected to SourceMedium",
+    remedy:
+      "Google did not recognize this Cloudflare Worker. A new approval takes a few minutes to start working. After that, its access was revoked or it is a different Worker: connect it again (docs/connect.md#connect-without-a-key).",
   },
   permission_denied: {
     title: "The app cannot read this data",
@@ -87,6 +95,14 @@ const COPY: Record<WarehouseErrorKind, { title: string; remedy: string }> = {
     remedy:
       "Report dates follow each store's SourceMedium time zone. This store has none in dim_stores and no recent orders to read it from. Ask your SourceMedium admin to set the store's time zone.",
   },
+  workspace_definition_changed: {
+    title: "A workspace definition changed",
+    remedy: "Someone published a new revision of a workspace metric while this page loaded. Reload the page.",
+  },
+  workspace_definition_unavailable: {
+    title: "A workspace definition cannot answer this view",
+    remedy: "The page shows the standard definition for this number instead.",
+  },
   unknown: {
     title: "Something went wrong",
     remedy:
@@ -140,6 +156,16 @@ export class WarehouseError extends Error {
     this.column = details.column ?? null;
   }
 
+  /** The managed API confirms absence. Direct BigQuery must name the requested table, not a job or dependency. */
+  static isMissingTable(error: unknown, quotedTable: string): boolean {
+    return (
+      error instanceof WarehouseError &&
+      error.kind === "not_found" &&
+      !error.job &&
+      (error.reason === "relation_not_found" || (error.relation !== null && `\`${error.relation}\`` === quotedTable))
+    );
+  }
+
   static incompatible(relation: string, column: string): WarehouseError {
     return new WarehouseError("incompatible_schema", { relation, column, reason: "row_schema" });
   }
@@ -180,8 +206,14 @@ export function classifyBigQueryError(status: number, body: unknown, job: Detail
     case "accessDenied":
     case "billingNotEnabled":
       return new WarehouseError("permission_denied", base);
-    case "notFound":
-      return new WarehouseError("not_found", base);
+    case "notFound": {
+      // Only retain the qualified table identifier. A job or dataset can also be missing.
+      const table =
+        /^Not found: Table ((?:[A-Za-z0-9.-]+:)?[A-Za-z0-9_-]+):([A-Za-z0-9_]+)\.([A-Za-z0-9_-]+) was not found(?: in location [A-Za-z0-9_-]+)?$/.exec(
+          message,
+        );
+      return new WarehouseError("not_found", { ...base, relation: table?.slice(1).join(".") });
+    }
     case "invalidQuery":
       return new WarehouseError("invalid_query", { ...base, detail: message.slice(0, 500) });
     case "backendError":

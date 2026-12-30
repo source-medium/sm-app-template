@@ -6,7 +6,7 @@ import { calendarDate } from "@/lib/format";
 import { overviewOptions } from "./filters";
 import { parseComparisonPlan, planRanges } from "@/lib/comparison";
 import { getOverviewReport } from "./queries";
-import { overviewBindings } from "./metrics";
+import { loadedRevisions, overviewMetrics } from "./metrics";
 /** The response's results and provenance are built from this request's one report load. */
 export async function GET(request: Request): Promise<Response> {
   const access = await requireViewer();
@@ -40,20 +40,24 @@ export async function GET(request: Request): Promise<Response> {
           rangeIntent: plan.intent,
           timeZone,
           reportingCurrency: { value: currency, verified: currency !== null, conversion: "none" },
-          population: "Published Executive Summary rows in the applied sales-channel scope",
+          population: report.current.workspace?.replaced.length
+            ? "Workspace definitions for the replaced measures and published Executive Summary rows for the rest, in the applied sales-channel scope"
+            : "Published Executive Summary rows in the applied sales-channel scope",
           attribution: "Summary reporting; MER is not platform-reported ROAS",
-          metrics: overviewBindings.map(
-            ({ id, canonical, calculation, source, fields, dateBasis, format }: MetricBinding) => ({
-              id,
-              canonicalMetric: canonical?.metric_name ?? null,
-              identity: canonical ? "canonical binding" : "report-specific",
-              calculation,
-              source,
-              fields,
-              dateBasis,
-              unit: format,
-            }),
-          ),
+          ...(report.current.workspace ? { workspace: report.current.workspace.status } : {}),
+          metrics: overviewMetrics(
+            loadedRevisions(report.current.workspace?.status),
+            report.current.workspace?.standard,
+          ).map(({ id, canonical, calculation, source, fields, dateBasis, format }: MetricBinding) => ({
+            id,
+            canonicalMetric: canonical?.metric_name ?? null,
+            identity: canonical ? "canonical binding" : "report-specific",
+            calculation,
+            source,
+            fields,
+            dateBasis,
+            unit: format,
+          })),
           query: {
             startedAt,
             queriedAt,

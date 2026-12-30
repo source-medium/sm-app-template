@@ -3,6 +3,7 @@ import { cache } from "react";
 import { appConfig } from "@/app.config";
 import { requireViewer } from "@/lib/auth/require-viewer";
 import { sampleHasSource, SAMPLE_STORES } from "@/lib/sample/stores";
+import type { QueryResult } from "./bigquery-rest.server";
 import { dictionaryIdentity } from "./catalog.server";
 import { bq } from "./decode";
 import { METADATA_WAIT_MS } from "./evidence";
@@ -10,6 +11,18 @@ import { CACHE_POLICY } from "./query-cache";
 import { loadReportMetadata } from "./report-metadata.server";
 import { loadStores } from "./stores.server";
 import { WarehouseError } from "./warehouse-error";
+import liveReaders from "../../../contracts/live-hourly-v1/readers.json";
+
+function columnsFor(rows: QueryResult["rows"], table: string) {
+  return new Set(rows.filter((row) => row.table_name === table).map((row) => String(row.column_name)));
+}
+
+function missingColumns(columns: Set<string>, fields: readonly string[] = []) {
+  return ["sm_store_id", ...fields].filter((field) => !columns.has(field));
+}
+
+/** The delivered Live table: a store in it has Live. */
+const LIVE_TABLE = liveReaders.relation;
 
 /**
  * Keys are a report's href, or `href#section`. Navigation and the template
@@ -84,9 +97,9 @@ export type LiveAvailability = { status: "enabled" } | { status: "disabled"; rea
 
 /**
  * Live availability shared per request across navigation (`href === undefined`)
- * and the Live page (`href === "/live"`). Uses the latest status date per
- * family within the past day so midnight rollover before the first new-day
- * status row does not falsely disable Live.
+ * and the Live page (`href === "/live"`). A store in the delivered table has
+ * Live, whatever date its rows hold, so midnight before the first build of the
+ * new day does not disable it.
  */
 export const loadLiveAvailability = cache(
   async (storeId: string, allStores = false, cached = false): Promise<LiveAvailability> => {
@@ -94,30 +107,28 @@ export const loadLiveAvailability = cache(
     const effectiveAllStores = allStores && access.storeId === null;
     if (access.mode === "sample") {
       const covered = effectiveAllStores
-        ? SAMPLE_STORES.some((store) => sampleHasSource(store.id, "rpt_live_status"))
-        : sampleHasSource(storeId, "rpt_live_status");
+        ? SAMPLE_STORES.some((store) => sampleHasSource(store.id, LIVE_TABLE))
+        : sampleHasSource(storeId, LIVE_TABLE);
       return covered
         ? { status: "enabled" }
         : { status: "disabled", reason: "Live data is not available for this store yet." };
     }
     const warehouse = access.warehouse;
     const unpublished = { status: "disabled", reason: "Live is not published for this store yet." } as const;
+    let table: string | undefined;
     try {
       const roster = effectiveAllStores ? await loadStores() : null;
       if (roster && roster.length === 0) {
-        return { status: "disabled", reason: "Live is not enabled or publication is not available for this store." };
+        return { status: "disabled", reason: "Live is not enabled for this store." };
       }
+      table = warehouse.table(LIVE_TABLE);
       const status = await warehouse.query(
         {
           name: "live_availability",
           ...(cached ? { cache: CACHE_POLICY.liveStatus } : {}),
           maxRows: 1,
-          sql: `SELECT COUNTIF(state != 'disabled') > 0 AS enabled FROM (
-          SELECT state FROM ${warehouse.table("rpt_live_status")}
-          WHERE ${roster ? "smcid IN UNNEST(JSON_VALUE_ARRAY(@store_ids))" : "smcid = @store_id"}
-            AND date >= DATE_SUB(CURRENT_DATE(IF(metric_family = 'ads', COALESCE(source_timezone, reporting_timezone), reporting_timezone)), INTERVAL 1 DAY)
-          QUALIFY DENSE_RANK() OVER (PARTITION BY smcid, metric_family ORDER BY date DESC) = 1
-        )`,
+          sql: `SELECT COUNT(*) > 0 AS enabled FROM ${table}
+          WHERE ${roster ? "sm_store_id IN UNNEST(JSON_VALUE_ARRAY(@store_ids))" : "sm_store_id = @store_id"}`,
           params: roster
             ? [{ name: "store_ids", type: "STRING", value: JSON.stringify(roster.map((store) => store.id)) }]
             : [{ name: "store_id", type: "STRING", value: storeId }],
@@ -128,12 +139,11 @@ export const loadLiveAvailability = cache(
       if (cached && status.rows.length === 0) return unpublished;
       const enabled = bq.bool().safeParse(status.rows[0]?.enabled);
       if (!enabled.success) return { status: "unknown" };
-      if (!enabled.data)
-        return { status: "disabled", reason: "Live is not enabled or publication is not available for this store." };
+      if (!enabled.data) return { status: "disabled", reason: "Live is not enabled for this store." };
       return { status: "enabled" };
     } catch (error) {
       if (!(error instanceof WarehouseError)) throw error;
-      if (error.kind === "not_found") return unpublished;
+      if (table && WarehouseError.isMissingTable(error, table)) return unpublished;
       return { status: "unknown" };
     }
   },
@@ -185,8 +195,8 @@ export const loadModuleAvailability = cache(
         })),
       ),
     ]);
-    const liveRequirements = requirements.filter((r) => r.relation === "rpt_live_status");
-    const coreRequirements = requirements.filter((r) => r.relation !== "rpt_live_status");
+    const liveRequirements = requirements.filter((r) => r.relation === LIVE_TABLE);
+    const coreRequirements = requirements.filter((r) => r.relation !== LIVE_TABLE);
     const relations = [...new Set(coreRequirements.map((r) => r.relation))];
     const missing = new Map<string, string>();
     const unknown: string[] = [];
@@ -224,7 +234,7 @@ export const loadModuleAvailability = cache(
     if (access.mode === "sample") {
       for (const report of requirements) {
         const covered =
-          report.portfolio || (report.relation === "rpt_live_status" && effectiveAllStores)
+          report.portfolio || (report.relation === LIVE_TABLE && effectiveAllStores)
             ? SAMPLE_STORES.some((store) => sampleHasSource(store.id, tableName(report.relation)))
             : sampleHasSource(storeId, tableName(report.relation));
         if (!covered && !report.mayBeEmpty) markMissing(report, emptyReason(report));
@@ -276,6 +286,17 @@ export const loadModuleAvailability = cache(
           return [relation, { dataset: name.slice(0, dot), table: name.slice(dot + 1, -1) }] as const;
         }),
       );
+      // Reuse only positive evidence. A missing table or field always gets the report's own lookup.
+      function coversColumns(dataset: string, rows: QueryResult["rows"]) {
+        if (!rows.every((row) => typeof row?.table_name === "string" && typeof row.column_name === "string"))
+          return false;
+        return resolved.every((report) => {
+          const place = located.get(report.relation);
+          if (!place) return false;
+          if (place.dataset !== dataset) return true;
+          return missingColumns(columnsFor(rows, place.table), report.fields).length === 0;
+        });
+      }
       const fieldNames = JSON.stringify([...new Set(["sm_store_id", ...resolved.flatMap((r) => r.fields ?? [])])]);
       const [metadata, schemaReads] = await Promise.all([
         Promise.all(
@@ -283,6 +304,7 @@ export const loadModuleAvailability = cache(
             // Readiness gates navigation on every report page, so it never waits the warehouse's full deadline.
             loadReportMetadata(storeId, resolvedRelations.slice(index * 12, index * 12 + 12), {
               waitMs: METADATA_WAIT_MS,
+              navigation: href === undefined,
             }),
           ),
         ),
@@ -310,7 +332,13 @@ export const loadModuleAvailability = cache(
                     { name: "fields", type: "STRING", value: fieldNames },
                   ],
                 },
-                { signal: AbortSignal.timeout(METADATA_WAIT_MS) },
+                {
+                  signal: AbortSignal.timeout(METADATA_WAIT_MS),
+                  navigationInventory: {
+                    members: [dataset],
+                    check: href === undefined ? undefined : (rows) => coversColumns(dataset, rows),
+                  },
+                },
               )
               .then(
                 (result) => [dataset, result] as const,
@@ -341,9 +369,8 @@ export const loadModuleAvailability = cache(
         const evidence = sources.find((s) => s.dataset === dataset && s.relation === table);
         const place = located.get(report.relation);
         const schema = place && schemas.get(place.dataset);
-        const fields =
-          schema && new Set(schema.rows.filter((c) => c.table_name === place.table).map((c) => String(c.column_name)));
-        const missingFields = fields && ["sm_store_id", ...(report.fields ?? [])].filter((f) => !fields.has(f));
+        const fields = schema && columnsFor(schema.rows, place.table);
+        const missingFields = fields && missingColumns(fields, report.fields);
         if (missingFields?.length) {
           // The table or field may have been delivered after this schema was cached.
           if (schema?.stale) {

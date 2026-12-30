@@ -9,6 +9,7 @@ import {
   chooseAppearance,
   copyReportLink,
   expectNoSeriousA11yViolations,
+  fullReport,
   openDates,
   switchStore,
   watchConsole,
@@ -41,7 +42,7 @@ test("report documentation loads on demand and hands a field to the existing age
   page.on("request", (request) => {
     if (request.url().includes("/data-dictionary?")) requests.push(request.url());
   });
-  await page.goto(home);
+  await page.goto(fullReport);
   const about = page.getByRole("button", { name: "About this data", exact: true });
   test.skip((await about.count()) === 0, "No report sources remain");
   await expect(page.getByRole("status")).toHaveCount(0);
@@ -106,7 +107,7 @@ test("dictionary failure and missing documentation leave the report usable", asy
       ),
     });
   });
-  await page.goto(home);
+  await page.goto(fullReport);
   const about = page.getByRole("button", { name: "About this data", exact: true });
   test.skip((await about.count()) === 0, "No report sources remain");
   await expect(page.getByRole("status")).toHaveCount(0);
@@ -147,7 +148,7 @@ for (const width of [320, 1280])
         });
       });
       try {
-        await page.goto(home);
+        await page.goto(fullReport);
         const about = page.getByRole("button", { name: "About this data", exact: true });
         test.skip((await about.count()) === 0, "No report sources remain");
         await chooseAppearance(page, theme);
@@ -708,6 +709,14 @@ test("connection checks reject cross-origin requests", async ({ request }) => {
   expect(response.headers()["cache-control"]).toContain("no-store");
 });
 
+test("sample mode offers both ways to connect your data", async ({ page }) => {
+  await page.goto("/connection");
+  const connect = page.getByRole("region", { name: "Connect this app" });
+  await expect(connect).toContainText("pnpm signin");
+  await expect(connect).toContainText("Host it yourself on the Reporting App");
+  await expect(connect).toContainText("SM_CONNECTION");
+});
+
 test("connection failures can be retried without leaving stale success on screen", async ({ page }) => {
   await page.goto("/connection");
   await page.route("**/connection/check", (route) => route.fulfill({ status: 503, body: "Unavailable" }), { times: 1 });
@@ -766,4 +775,66 @@ test("Vibe code opens and focuses a manual preview when clipboard access fails",
       .getByLabel("Prompt")
       .evaluate((element: HTMLTextAreaElement) => element.selectionEnd - element.selectionStart),
   ).toBeGreaterThan(100);
+});
+
+test("preview CSP nonce allows shell menus and sheets without style violations", async ({ page }) => {
+  const nonce = "previewE2eNonce0123456789ab";
+  const policy = [
+    "default-src 'none'",
+    `script-src 'self' 'nonce-${nonce}'`,
+    "script-src-attr 'none'",
+    `style-src 'self' 'nonce-${nonce}'`,
+    "style-src-attr 'unsafe-inline'",
+    "connect-src 'self'",
+    "img-src 'self'",
+    "media-src 'self'",
+    "font-src 'self'",
+    "manifest-src 'self'",
+    "form-action 'self'",
+    "base-uri 'none'",
+    "frame-ancestors 'none'",
+    "object-src 'none'",
+    "frame-src 'none'",
+    "worker-src 'none'",
+  ].join("; ");
+  const violations: string[] = [];
+  const pageErrors: string[] = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+  await page.exposeFunction("recordCspViolation", (detail: string) => violations.push(detail));
+  await page.addInitScript(() => {
+    document.addEventListener("securitypolicyviolation", (event) => {
+      const record = (window as unknown as { recordCspViolation?: (detail: string) => void }).recordCspViolation;
+      record?.(`${event.effectiveDirective}: ${event.blockedURI || "inline"}`);
+    });
+  });
+  await page.route("**/*", async (route) => {
+    const request = route.request();
+    if (request.resourceType() !== "document") {
+      await route.continue();
+      return;
+    }
+    const headers = { ...request.headers(), "content-security-policy": policy };
+    const response = await route.fetch({ headers });
+    const responseHeaders = { ...response.headers(), "content-security-policy": policy };
+    await route.fulfill({ response, headers: responseHeaders });
+  });
+
+  await page.goto(home);
+  const scriptNonces = await page.evaluate(() =>
+    Array.from(document.querySelectorAll<HTMLScriptElement>("script[nonce]"), (el) => el.nonce),
+  );
+  expect(scriptNonces).toContain(nonce);
+
+  await page.getByRole("button", { name: /^Appearance/ }).click();
+  await expect(page.getByRole("menu", { name: "Appearance" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: "Vibe code" }).click();
+  await expect(page.getByRole("dialog", { name: "Vibe code" })).toBeVisible();
+  const styleNonces = await page.evaluate(() =>
+    Array.from(document.head.querySelectorAll<HTMLStyleElement>("style[nonce]"), (el) => el.nonce),
+  );
+  expect(styleNonces).toContain(nonce);
+  expect(violations).toEqual([]);
+  expect(pageErrors).toEqual([]);
 });

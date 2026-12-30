@@ -3,7 +3,9 @@
  * configuration error replaces the whole app with its explanation, and the
  * mode chip and viewer email come from the same decision the data reads use.
  */
+import { headers } from "next/headers";
 import { ConfigErrorScreen, DataAccessErrorScreen } from "@/components/shell/config-error";
+import { FollowPreview } from "@/components/shell/follow-preview";
 import { TopBar } from "@/components/shell/top-bar";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -39,6 +41,9 @@ export default async function AppLayout({
   return (
     <TooltipProvider>
       <SidebarProvider>
+        {access.viewer.kind === "sourcemedium" &&
+          access.viewer.access === "member" &&
+          (await headers()).get("x-sm-follow-preview") === "1" && <FollowPreview />}
         {/* The first focusable element: keyboard users skip the navigation and top bar. */}
         <a
           href="#report"
@@ -52,6 +57,8 @@ export default async function AppLayout({
           {/* scroll-mt keeps the report title below the sticky top bar when the skip link scrolls to it. */}
           <div id="report" tabIndex={-1} className="mx-auto w-full max-w-7xl scroll-mt-16 p-4 outline-none sm:p-6">
             {children}
+            {/* The hosted verifier accepts this shell only after the full HTML stream ends without a section failure. */}
+            <span hidden data-sm-report="v1:complete" />
           </div>
         </SidebarInset>
       </SidebarProvider>

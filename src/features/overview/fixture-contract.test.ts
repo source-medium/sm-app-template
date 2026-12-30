@@ -220,6 +220,7 @@ describe("overview fixture contract", () => {
       expect(data.purchases).toEqual({
         first: { netRevenue: "0.3", orders: 3 },
         repeat: { netRevenue: "-0.4", orders: 0 },
+        total: { netRevenue: data.totals?.netRevenue, orders: 220 },
       });
       expect(data.totals?.orders).toBe(220);
     }
@@ -229,6 +230,7 @@ describe("overview fixture contract", () => {
     expect(missing.purchases).toEqual({
       first: { netRevenue: null, orders: null },
       repeat: { netRevenue: null, orders: null },
+      total: { netRevenue: missing.totals?.netRevenue, orders: missing.totals?.orders },
     });
   });
 

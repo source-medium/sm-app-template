@@ -242,37 +242,6 @@ export const modules = {
       "Example time",
     ],
   },
-  "paid-attribution": {
-    title: "Paid attribution",
-    heading: "Creative performance by touch date",
-    table: "rpt_ad_attribution_performance_daily",
-    dataset: "experimental",
-    date: "date",
-    cached: true,
-    headers: [
-      "Platform",
-      "Campaign",
-      "Creative",
-      "Scope",
-      "Spend",
-      "Platform conversions",
-      "First",
-      "Linear",
-      "Last",
-      "Total placements",
-      "Listed spend share",
-      "Listed last-touch share",
-    ],
-  },
-  "model-comparison": {
-    title: "First-touch and last-touch attribution",
-    heading: "First-touch and last-touch attribution",
-    table: "obt_purchase_journeys_with_mta_models",
-    dataset: "experimental",
-    date: "purchase_local_datetime",
-    cached: true,
-    headers: ["Channel", "First-touch orders", "Last-touch orders"],
-  },
   "shipping-speed": {
     title: "Fulfillment and delivery times",
     heading: "Fulfillment and delivery times",
@@ -416,15 +385,43 @@ export const modules = {
     ],
   },
   attribution: {
-    title: "Attribution",
+    title: "Order journeys",
     heading: "Orders by published primary attribution channel",
     table: "obt_orders",
     date: "order_processed_at_local_datetime",
     cached: true,
-    headers: ["Primary marketing channel", "Eligible orders"],
+    headers: ["Primary marketing channel", "Orders"],
   },
 } as const;
 export type CommerceModule = keyof typeof modules;
+
+/** The section keys each report renders, in page order. */
+export const sections = {
+  subscriptions: [
+    "subscriptions",
+    "subscriber-movement",
+    "subscriber-cohorts",
+    "first-renewal",
+    "cancel-reasons",
+    "mrr-exposure",
+    "collections",
+    "billing-queue",
+    "cohort-value",
+    "subscription-list",
+  ],
+  inventory: ["inventory-totals", "renewal-stock", "inventory", "stock-cover", "inventory-locations"],
+  "customer-service": [
+    "service-age",
+    "customer-service",
+    "ticket-arrivals",
+    "closed-tickets",
+    "support-history",
+    "service-quality",
+    "first-reply",
+  ],
+  fulfillment: ["fulfillment-age", "fulfillment", "fulfillment-history", "shipping-speed"],
+  attribution: ["journeys", "attribution"],
+} as const satisfies Record<string, readonly CommerceModule[]>;
 
 /**
  * What a section's records cover: the selected dates (a module with a `date`), the current

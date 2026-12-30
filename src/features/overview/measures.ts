@@ -1,6 +1,6 @@
 import { toUnits, fromUnits } from "@/lib/data/decimal";
 /**
- * The six overview measures, formatted once for the KPI cards and the summary
+ * The overview measures, formatted once for the KPI cards and the summary
  * table. Descriptions and sparklines stay with the card. CSV export stays raw.
  */
 import "server-only";
@@ -8,10 +8,18 @@ import { overviewBindings } from "./metrics";
 import type { MetricValue, Polarity } from "@/lib/comparison";
 import { toChartNumber } from "@/lib/data/decode";
 import { decimalToNumber, ratio } from "@/lib/data/decimal";
-import { formatCount, formatMeasure, formatMetricValue, formatMoney, formatMultiple } from "@/lib/format";
+import { formatPercent, formatMetricValue, formatMoney, formatMultiple } from "@/lib/format";
 import type { OverviewMeasures } from "./queries";
 
-export const OVERVIEW_MEASURE_KEYS = ["revenue", "orders", "average", "spend", "mer", "sessions"] as const;
+export const OVERVIEW_MEASURE_KEYS = [
+  "revenue",
+  "orders",
+  "average",
+  "spend",
+  "mer",
+  "sessions",
+  "conversion_rate",
+] as const;
 export type OverviewMeasureKey = (typeof OVERVIEW_MEASURE_KEYS)[number];
 
 export type PresentedMeasure = {
@@ -23,16 +31,14 @@ export type PresentedMeasure = {
   format: (value: MetricValue | null) => string;
   /** Which way is good; see Polarity. Spend is neither on its own; MER says whether it paid off. */
   better: Polarity;
-  /** Adds up across days. A ratio (revenue per order, MER) does not; it divides its own totals. */
+  /** Adds up across days. A ratio (average order value, MER) does not; it divides its own totals. */
   additive: boolean;
 };
 
 export type OverviewPresentation = Record<OverviewMeasureKey, PresentedMeasure>;
 
-const measure = (value: MetricValue | null) => formatMeasure(typeof value === "bigint" ? null : value);
 const multiple = (value: MetricValue | null) => formatMultiple(typeof value === "number" ? value : null);
-const count = (value: MetricValue | null) =>
-  formatCount(typeof value === "bigint" || typeof value === "number" ? value : null);
+const count = (value: MetricValue | null) => formatMetricValue(value, "count", undefined, null);
 
 /** `measures` is null when the period has no rows. `currency` is the store's reporting currency (ReportContext.currency). */
 export function presentOverviewMeasures(
@@ -44,8 +50,9 @@ export function presentOverviewMeasures(
   const orders = measures?.orders ?? null;
   const spend = decimalToNumber(measures?.adSpend ?? null);
   const sessions = measures?.sessions ?? null;
-  const average = ratio(revenue, orders);
-  const mer = ratio(revenue, spend);
+  // A workspace that replaces a ratio itself supplies it; otherwise it divides the (possibly replaced) inputs.
+  const average = measures?.average !== undefined ? measures.average : ratio(revenue, orders);
+  const mer = measures?.mer !== undefined ? measures.mer : ratio(revenue, spend);
   return {
     revenue: {
       display: formatMetricValue(
@@ -64,7 +71,7 @@ export function presentOverviewMeasures(
       display: formatMetricValue(orders, "count", overviewBindings[1].canonical.value_format, currency),
       sort: orders,
       amount: orders,
-      format: measure,
+      format: count,
       better: "higher",
       additive: true,
     },
@@ -92,8 +99,16 @@ export function presentOverviewMeasures(
       better: "higher",
       additive: false,
     },
+    conversion_rate: {
+      display: formatPercent(measures?.conversionRate ?? null),
+      sort: measures?.conversionRate ?? null,
+      amount: measures?.conversionRate ?? null,
+      format: (value) => formatPercent(typeof value === "number" ? value : null),
+      better: "higher",
+      additive: false,
+    },
     sessions: {
-      display: formatCount(sessions),
+      display: count(sessions),
       sort: sessions === null ? null : toChartNumber(sessions),
       amount: sessions,
       format: count,
@@ -127,16 +142,16 @@ export function revenueExplanation(bridge: NonNullable<ReturnType<typeof revenue
     value = toUnits(bridge.value);
   if (!volume && !value) return "Neither factor changed net revenue";
   if (!volume)
-    return value > 0n ? "Higher revenue per order drove the gain" : "Lower revenue per order drove the decline";
+    return value > 0n ? "Higher average order value drove the gain" : "Lower average order value drove the decline";
   if (!value) return volume > 0n ? "Order volume drove the gain" : "Order volume drove the decline";
   if (volume > 0n && value > 0n) return "Both factors lifted revenue";
   if (volume < 0n && value < 0n) return "Both factors reduced revenue";
   if (volume + value === 0n) return "The two effects canceled out";
   const volumeDominates = volume + value > 0n === volume > 0n;
-  const factor = volumeDominates ? "Order volume" : "Revenue per order";
+  const factor = volumeDominates ? "Order volume" : "Average order value";
   return (
     factor +
     (volume + value > 0n ? " outweighed the drag from " : " outweighed the gain from ") +
-    (volumeDominates ? "revenue per order" : "order volume")
+    (volumeDominates ? "average order value" : "order volume")
   );
 }

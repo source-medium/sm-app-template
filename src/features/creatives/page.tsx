@@ -1,9 +1,10 @@
-import { assetHref } from "./assets";
+import { assetHref, humanize } from "./assets";
 import { AssetGallery } from "./asset-gallery";
 import { creativeBindings, creativeBinding, type CreativeMeasure } from "./metrics";
 import { creativeChange } from "./change";
 import { MetricDefinition } from "@/components/patterns/metric-definition";
-import { Check, Plus } from "lucide-react";
+import Check from "lucide-react/icons/check";
+import Plus from "lucide-react/icons/plus";
 import { LinkPending } from "@/components/shell/pending";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -130,7 +131,7 @@ export default async function CreativesPage({ searchParams }: { searchParams: Pr
       description="Which creatives earn their spend, what is new, and what changed."
       pathname={PATHNAME}
       params={params}
-      comparisons
+      comparisons="deferred"
       comparisonLabel="Compare creatives with"
       agentFilters={{
         channel,
@@ -147,7 +148,7 @@ export default async function CreativesPage({ searchParams }: { searchParams: Pr
         ...(single(params, "selection") ? ["Selected creative identities"] : []),
       ]}
     >
-      {({ filters, plan, timeZone, currency, params: applied, dataStatus }) => {
+      {({ filters, plan, planWithCoverage, timeZone, currency, params: applied, dataStatus }) => {
         const scope: CreativesFilters = {
           ...filters,
           sort,
@@ -354,11 +355,11 @@ export default async function CreativesPage({ searchParams }: { searchParams: Pr
                       isEmpty={() => false}
                       emptyMessage="No ad creatives match this store, ad platform, and date range."
                     >
-                      {(summary) => (
+                      {async (summary) => (
                         <CreativeSummaryView
                           formatFiltered={!!format}
                           summary={summary}
-                          plan={plan}
+                          plan={await planWithCoverage}
                           range={filters.range}
                           currency={currency}
                         />
@@ -399,10 +400,10 @@ export default async function CreativesPage({ searchParams }: { searchParams: Pr
                               : undefined
                       }
                     >
-                      {(data) => (
+                      {async (data) => (
                         <CreativesView
                           data={data}
-                          plan={plan}
+                          plan={await planWithCoverage}
                           currency={currency}
                           timeZone={timeZone}
                           view={view}
@@ -451,7 +452,7 @@ export default async function CreativesPage({ searchParams }: { searchParams: Pr
                           isEmpty={(data) => data.creatives.length === 0}
                           emptyMessage="None of the selected creatives match the applied scope and thresholds."
                         >
-                          {(data) => (
+                          {async (data) => (
                             <>
                               <p className="text-sm">
                                 {data.creatives.length} of {selection.items.length} selected creatives match. Missing
@@ -459,7 +460,7 @@ export default async function CreativesPage({ searchParams }: { searchParams: Pr
                               </p>
                               <CreativesView
                                 data={data}
-                                plan={plan}
+                                plan={await planWithCoverage}
                                 currency={currency}
                                 timeZone={timeZone}
                                 view="returns"
@@ -485,11 +486,11 @@ export default async function CreativesPage({ searchParams }: { searchParams: Pr
                     isEmpty={() => false}
                     emptyMessage="No ad creatives match this store, ad platform, and date range."
                   >
-                    {(summary) =>
+                    {async (summary) =>
                       summary && (
                         <CreativeBreakdowns
                           summary={summary}
-                          plan={plan}
+                          plan={await planWithCoverage}
                           range={filters.range}
                           format={format}
                           params={applied}
@@ -568,10 +569,10 @@ function firstSpendLabel(first: FirstSpend | null): string | null {
   return `${first.when === "launched" ? "Launched" : "Running since"} ${formatDate(first.date)}`;
 }
 
-function assetAction(params: SearchParams, creative: Creative) {
+function assetAction(params: SearchParams, creative: Creative, anchor: string) {
   switch (creative.assets) {
     case "available":
-      return { display: "View assets", href: assetHref(params, creative.channel, creative.creativeId) };
+      return { display: "View assets", href: assetHref(params, creative.channel, creative.creativeId, anchor) };
     case "no_match":
       return { display: "No current assets" };
     case "no_platform_inventory":
@@ -693,7 +694,7 @@ function CreativesView({
           ]}
           preservePageOnDataChange
           rows={data.creatives.map((c, index) => {
-            const action = assetAction(params, c);
+            const action = assetAction(params, c, GALLERY_HEADING);
             const change = <M extends CreativeMeasure>(measure: M, format: (value: Creative[M]) => string) => {
               const delta = creativeChange(c, shown, measure, format);
               return delta ? changeCell(delta) : { display: "" };
@@ -714,7 +715,7 @@ function CreativesView({
                   ),
                 },
                 assets: { display: action.href ? "Available" : action.display },
-                channel: { display: adPlatformLabel(c.channel), leading: <PlatformMark platform={c.channel} /> },
+                channel: { display: adPlatformLabel(c.channel), platform: c.channel },
                 format: { display: creativeFormatLabel(c.format) },
                 // An older creative sorts before every dated one.
                 first: {
@@ -739,7 +740,7 @@ function CreativesView({
       ? selection.flatMap((identity) => data.creatives.filter((c) => matchesCreative(c, identity)))
       : data.creatives;
     const cards = creatives.map((creative, index) => {
-      const action = assetAction(params, creative);
+      const action = assetAction(params, creative, comparison ? COMPARISON_HEADING : rankedActionId(index));
       const metric = <M extends CreativeMeasure>(
         label: string,
         measure: M,
@@ -881,10 +882,4 @@ function CreativesView({
         ))}
     </div>
   );
-}
-
-/** SHOP_NOW -> Shop now. */
-function humanize(value: string): string {
-  const text = value.toLowerCase().replace(/_/g, " ");
-  return text.charAt(0).toUpperCase() + text.slice(1);
 }

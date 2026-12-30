@@ -10,6 +10,7 @@ const row = (campaignId: string, spend: string | null, platformRevenue: number |
   conversions: null,
   impressions: null,
   clicks: null,
+  deliveredSpend: null,
 });
 it("keeps exact spend differences and excludes credits and undefined returns in either period", () => {
   const current = { spend: "9007199254740992.01", roas: 1 };

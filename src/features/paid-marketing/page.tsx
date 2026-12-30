@@ -5,7 +5,7 @@ import { drillDown } from "@/lib/drill-down";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { appConfig } from "@/app.config";
-import { Download } from "lucide-react";
+import Download from "lucide-react/icons/download";
 import { buttonVariants } from "@/components/ui/button";
 import { MetricChart } from "@/components/charts/metric-chart";
 import { buildChartData, type PointValue } from "@/components/charts/chart-data";
@@ -18,14 +18,13 @@ import { AdNameFilter } from "@/components/patterns/ad-name-filter";
 import { AdNameMatchesRegion } from "@/components/patterns/ad-name-matches";
 import { serializeAdNameFilters } from "@/lib/ad-name-filters";
 import { adPlatformLabel } from "@/lib/ad-platforms";
-import { PlatformMark } from "@/components/patterns/platform-mark";
 import { ReportControls } from "@/components/shell/report-controls";
 import { ReportPage } from "@/components/shell/report-page";
 import { toChartNumber } from "@/lib/data/decode";
 import { decimalToNumber, fromUnits } from "@/lib/data/decimal";
 import { periodStart, periodRange, TIME_GRAINS, type TimeGrain } from "@/lib/time-grain";
 import { planRanges, slotChanges, type ComparisonPlan } from "@/lib/comparison";
-import { kpiStrip } from "@/components/patterns/kpi-card";
+import { kpiPhonePairs, kpiStrip } from "@/components/patterns/kpi-card";
 import { AdKpis } from "@/components/patterns/ad-kpis";
 import { ComparisonCaption } from "@/components/patterns/comparison-caption";
 import { datesInRange, withParams, type ReportDates, type SearchParams } from "@/lib/filters";
@@ -104,11 +103,11 @@ export default async function PaidMarketingPage({ searchParams }: { searchParams
         names: nameKey,
         movement,
       }}
-      comparisons
+      comparisons="deferred"
       agentOmissions={names.error ? ["Invalid name filters prevented this report from loading."] : []}
       comparisonLabel="Compare paid marketing with"
     >
-      {({ filters, plan, params: applied, dates, timeZone, currency, dataStatus }) => {
+      {({ filters, plan, planWithCoverage, params: applied, dates, timeZone, currency, dataStatus }) => {
         const paidFilters: PaidMarketingFilters = { ...filters, channel, names: names.rules };
         const priorRange = plan?.slots[0].range;
         const creativeLink = (campaign: CampaignRow) => creativeHref(campaign, paidFilters, dates, plan);
@@ -120,10 +119,10 @@ export default async function PaidMarketingPage({ searchParams }: { searchParams
         for (const read of [trend, campaigns, totals, spend]) read?.catch(() => undefined);
         // The two primary regions own their errors. Only request a baseline when we can use it.
         const prior =
-          plan && priorRange && campaigns && totals
-            ? Promise.all([campaigns, totals]).then(
-                ([data, summary]) =>
-                  data.campaigns.length && slotChanges(plan, summary.coverage)[0].show
+          planWithCoverage && priorRange && campaigns && totals
+            ? Promise.all([campaigns, totals, planWithCoverage]).then(
+                ([data, summary, covered]) =>
+                  data.campaigns.length && slotChanges(covered, summary.coverage)[0].show
                     ? getPaidCampaigns({ ...paidFilters, range: priorRange })
                     : null,
                 () => null,
@@ -182,7 +181,9 @@ export default async function PaidMarketingPage({ searchParams }: { searchParams
                     isEmpty={() => false}
                     emptyMessage="This store has no ad delivery in the selected dates."
                   >
-                    {(summary) => <PaidTotals summary={summary} plan={plan} currency={currency} />}
+                    {async (summary) => (
+                      <PaidTotals summary={summary} plan={await planWithCoverage} currency={currency} />
+                    )}
                   </DataRegion>
                 </Suspense>
                 <Suspense
@@ -294,12 +295,12 @@ export default async function PaidMarketingPage({ searchParams }: { searchParams
                       isEmpty={(data) => data.rows.length === 0}
                       emptyMessage="No spend rows match these filters."
                     >
-                      {(data) => (
+                      {async (data) => (
                         <SpendBreakdownView
                           data={data}
                           filters={paidFilters}
                           dimension={breakdown}
-                          plan={plan}
+                          plan={await planWithCoverage}
                           params={applied}
                           currency={currency}
                         />
@@ -331,7 +332,7 @@ function PaidTotals({
   return (
     <div className="flex flex-col gap-4">
       {plan && <ComparisonCaption plan={plan} issues={changes?.map((change) => change.issue)} switchable={false} />}
-      <section aria-label="Paid marketing totals" className={kpiStrip + " grid-cols-2 xl:grid-cols-4"}>
+      <section aria-label="Paid marketing totals" className={`${kpiStrip} ${kpiPhonePairs} xl:grid-cols-4`}>
         <AdKpis totals={summary.totals} plan={plan} changes={changes} money={formatMoneyIn(currency)} />
       </section>
     </div>
@@ -461,7 +462,7 @@ function CampaignReview({
             cells: {
               campaign: {
                 display: row.campaignName ?? row.campaignId,
-                leading: <PlatformMark platform={row.channel} />,
+                platform: row.channel,
                 secondary: adPlatformLabel(row.channel),
                 href: creativeLink(row),
               },
@@ -646,7 +647,7 @@ function CampaignTable({
               channel: {
                 display: adPlatformLabel(campaign.channel),
                 href: withParams(PATHNAME, params, { channel: campaign.channel }),
-                leading: <PlatformMark platform={campaign.channel} />,
+                platform: campaign.channel,
               },
               spend: { display: money(campaign.spend), sort: spend },
               impressions: { display: formatCount(campaign.impressions), sort: impressions },
@@ -666,8 +667,9 @@ function CampaignTable({
         <div data-metric-definition="Paid marketing metrics" className="max-w-prose space-y-2">
           <p>
             Platform attribution can overlap across ad platforms. ROAS is attributed revenue / spend; cost per
-            conversion is spend / platform conversions. Ratios use summed inputs within each interval, including Other.
-            Missing or zero denominators stay unavailable.
+            conversion is spend / platform conversions; CPC is spend / clicks and leaves out spend reported without
+            impressions or clicks. Ratios use summed inputs within each interval, including Other. Missing or zero
+            denominators stay unavailable.
           </p>
           <p>
             Weekly intervals start on Monday and monthly intervals follow the calendar. Boundary intervals include only

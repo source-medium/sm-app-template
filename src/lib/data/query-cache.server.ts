@@ -34,9 +34,10 @@
  * they may see run before this code.
  */
 import "server-only";
-import type { BigQueryField, JobReference, QueryOptions, QueryRequest, QueryResult } from "./bigquery-rest.server";
+import type { ManagedQuery } from "./managed-api.server";
+import type { BigQueryField, JobReference, QueryOptions, QueryResult } from "./bigquery-rest.server";
 import { logEvent, type LogEvent } from "./log";
-import { CACHE_MAX_ENTRY_BYTES } from "./query-cache";
+import { CACHE_MAX_ENTRY_BYTES, CACHE_POLICY } from "./query-cache";
 import { recordCachedResult, type RequestContext } from "./request-context";
 import { WarehouseError } from "./warehouse-error";
 
@@ -75,6 +76,8 @@ type Entry = {
   staleUntil: number;
 };
 
+type Cached = { entry: Entry; bytes: number };
+
 type Runtime = {
   store: CacheStore | null;
   /** Workers' waitUntil: work passed to it finishes even after the response or a client disconnect. */
@@ -86,7 +89,8 @@ const MEMORY_MAX_ENTRIES = 200;
 const MEMORY_MAX_BYTES = 8 * 1024 * 1024;
 export const QUERY_CACHE_BINDING = "APP_QUERY_CACHE";
 
-const memory = new Map<string, { entry: Entry; bytes: number }>();
+type Inventory = { group: string; members: ReadonlySet<string> };
+const memory = new Map<string, Cached & { inventory?: Inventory }>();
 let memoryBytes = 0;
 // A failed attempt belongs to this exact cached result. Replacement or eviction drops the warning.
 const failedRefreshes = new WeakSet<Entry>();
@@ -153,7 +157,7 @@ export function queryCacheTiers(): CacheTier[] {
 }
 
 /** A digest of everything that makes two results interchangeable. Never logged whole. */
-export async function cacheKey(scope: CacheScope, request: QueryRequest): Promise<string> {
+export async function cacheKey(scope: CacheScope, request: ManagedQuery): Promise<string> {
   const identity = JSON.stringify([
     ENTRY_CONTRACT,
     scope.source,
@@ -164,21 +168,27 @@ export async function cacheKey(scope: CacheScope, request: QueryRequest): Promis
     scope.metadataDatasetId,
     scope.allowedDatasets ? [...scope.allowedDatasets].sort() : null,
     request.name,
-    request.sql,
-    // Only the parameters the SQL reads: a store-free read that carries the store for the fixed-store
-    // check is one entry for every store.
-    (request.params ?? [])
-      .filter((parameter) => readsParameter(request.sql, parameter.name))
-      .map((parameter) => [
-        parameter.name,
-        parameter.type,
-        typeof parameter.value === "bigint" ? parameter.value.toString() : parameter.value,
-      ]),
-    request.maxRows ?? null,
-    request.partial ?? false,
-    // Keep policy flags structurally distinct from caller-supplied revision strings.
-    ...(request.cache?.missingRelationIsEmpty ? [{ missingRelationIsEmpty: true }] : []),
-    ...(request.cacheRevision === undefined ? [] : [request.cacheRevision]),
+    // Separate old entries that pinned the effective name alone from
+    // reads that pin the publisher of an inherited definition.
+    ...("workspace_metric" in request
+      ? [{ publication: request.workspace_metric }]
+      : [
+          request.sql,
+          // Only the parameters the SQL reads: a store-free read that carries the store for the fixed-store
+          // check is one entry for every store.
+          (request.params ?? [])
+            .filter((parameter) => readsParameter(request.sql, parameter.name))
+            .map((parameter) => [
+              parameter.name,
+              parameter.type,
+              typeof parameter.value === "bigint" ? parameter.value.toString() : parameter.value,
+            ]),
+          request.maxRows ?? null,
+          request.partial ?? false,
+          // Keep policy flags structurally distinct from caller-supplied revision strings.
+          ...(request.cache?.missingRelationIsEmpty ? [{ missingRelationIsEmpty: true }] : []),
+          ...(request.cacheRevision === undefined ? [] : [request.cacheRevision]),
+        ]),
   ]);
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(identity));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -187,6 +197,19 @@ export async function cacheKey(scope: CacheScope, request: QueryRequest): Promis
 function readsParameter(sql: string, name: string): boolean {
   // Matched without case, so a parameter is never wrongly left out; an extra one only narrows the key.
   return new RegExp(`@${name.replace(/[^\w]/g, "\\$&")}\\b`, "i").test(sql);
+}
+
+// An in-memory hint, never a storage key. Only the requested subset can vary.
+// Keep the deployment, SQL, store predicate and all other inputs in the key.
+function inventoryKey(scope: CacheScope, request: ManagedQuery) {
+  if (!("sql" in request)) return undefined;
+  if (request.cache === CACHE_POLICY.schema && request.name === "module_columns")
+    return cacheKey(scope, {
+      ...request,
+      params: request.params?.filter((p) => p.name !== "relations" && p.name !== "fields"),
+    });
+  if (request.cache === CACHE_POLICY.observation && request.name === "report_metadata_sources")
+    return cacheKey(scope, { ...request, params: request.params?.filter((p) => p.name !== "sources") });
 }
 
 function fromEntry(entry: Entry): QueryResult {
@@ -218,20 +241,27 @@ function isEntry(value: unknown): value is Entry {
   );
 }
 
-function remember(key: string, entry: Entry, bytes: number): void {
-  const existing = memory.get(key);
-  if (existing) {
-    memory.delete(key);
-    memoryBytes -= existing.bytes;
+function remember(key: string, entry: Entry, bytes: number, inventory?: Inventory): boolean {
+  forget(key);
+  if (inventory) {
+    // A source may move between batches as the available tables change. Retire every
+    // overlapping hint by the requested members, even for an empty or oversized answer.
+    const { group, members } = inventory;
+    for (const previous of memory.values()) {
+      if (previous.inventory?.group !== group || members.isDisjointFrom(previous.inventory.members)) continue;
+      if (previous.entry.queriedAt > entry.queriedAt) inventory = undefined;
+      else previous.inventory = undefined;
+    }
   }
-  memory.set(key, { entry, bytes });
+  if (bytes > CACHE_MAX_ENTRY_BYTES) return false;
+  memory.set(key, { entry, bytes, inventory });
   memoryBytes += bytes;
-  // Insertion order is recency: a hit re-inserts, so the first key is the least recently used.
-  for (const [oldest, value] of memory) {
+  // A hit moves to the end, so the first key is the least recently used.
+  for (const oldest of memory.keys()) {
     if (memory.size <= MEMORY_MAX_ENTRIES && memoryBytes <= MEMORY_MAX_BYTES) break;
-    memory.delete(oldest);
-    memoryBytes -= value.bytes;
+    forget(oldest);
   }
+  return true;
 }
 
 function forget(key: string): void {
@@ -241,14 +271,15 @@ function forget(key: string): void {
   memoryBytes -= found.bytes;
 }
 
-function recall(key: string, now: number): { entry: Entry; bytes: number } | null {
+function recall(key: string, now: number): Cached | null {
   const found = memory.get(key);
   if (!found) return null;
   if (found.entry.staleUntil <= now) {
     forget(key);
     return null;
   }
-  remember(key, found.entry, found.bytes);
+  memory.delete(key);
+  memory.set(key, found);
   return found;
 }
 
@@ -260,7 +291,7 @@ function recall(key: string, now: number): { entry: Entry; bytes: number } | nul
 export async function cachedQuery(
   scope: CacheScope,
   context: RequestContext,
-  request: QueryRequest,
+  request: ManagedQuery,
   options: QueryOptions,
   run: (options: QueryOptions) => Promise<QueryResult>,
   now: () => number = Date.now,
@@ -269,6 +300,12 @@ export async function cachedQuery(
   if (!request.cache || !enabled) return run(traced);
   const policy = request.cache;
   const key = await cacheKey(scope, request);
+  const navigation = options.navigationInventory;
+  // Finish both keys before checking for an in-flight job. On a miss no await may
+  // separate that check from registering our own run.
+  const group = navigation ? await inventoryKey(scope, request) : undefined;
+  const inventory =
+    group && navigation && !navigation.check ? { group, members: new Set(navigation.members) } : undefined;
   const started = now();
   const { store, waitUntil } = resolveRuntime();
   const logCache = (fields: Partial<LogEvent> & Pick<LogEvent, "level" | "app_cache">) =>
@@ -297,7 +334,7 @@ export async function cachedQuery(
   };
 
   /** The shared tier's entry while it may still be served, or null; a failed read logs and counts as none. */
-  const readShared = async (): Promise<{ entry: Entry; bytes: number } | null> => {
+  const readShared = async (): Promise<Cached | null> => {
     if (!store) return null;
     try {
       const raw = await store.get(key);
@@ -308,6 +345,17 @@ export async function cachedQuery(
       logCache({ level: "warn", app_cache: "error", cache_tier: store.name, error_reason: "read_failed" });
       return null;
     }
+  };
+
+  // A refresh or another request can finish while the shared read is in flight.
+  // Prefer its fresh exact result over a late miss or an older shared entry.
+  const afterSharedRead = (shared: Cached | null, mode: "read" | "revalidate") => {
+    const local = memory.get(key)?.entry;
+    if (local && local.freshUntil > now() && (!shared || local.queriedAt >= shared.entry.queriedAt))
+      return { entry: local, tier: "memory" };
+    if (!shared || (mode === "revalidate" && shared.entry.freshUntil <= now())) return null;
+    remember(key, shared.entry, shared.bytes, inventory);
+    return { entry: shared.entry, tier: store?.name ?? "kv" };
   };
 
   /**
@@ -323,11 +371,10 @@ export async function cachedQuery(
     const execution = (async (): Promise<QueryResult> => {
       if (appCache === "revalidate" && !sharedRead) {
         // Another isolate may already have replaced the entry: take its result instead of a new job.
-        const shared = await readShared();
-        if (shared && shared.entry.freshUntil > now()) {
-          remember(key, shared.entry, shared.bytes);
-          logCache({ level: "info", app_cache: "revalidate", cache_tier: store?.name });
-          return fromEntry(shared.entry);
+        const hit = afterSharedRead(await readShared(), "revalidate");
+        if (hit) {
+          logCache({ level: "info", app_cache: "revalidate", cache_tier: hit.tier });
+          return fromEntry(hit.entry);
         }
       }
       const result = await run({ requestId: context.id, appCache, deadlineMs }).catch((error: unknown) => {
@@ -357,11 +404,10 @@ export async function cachedQuery(
         staleUntil: completed + (policy.maxAgeSeconds + policy.staleSeconds) * 1000,
       };
       const serialized = JSON.stringify(entry);
-      if (serialized.length > CACHE_MAX_ENTRY_BYTES) {
+      if (!remember(key, entry, serialized.length, inventory)) {
         logCache({ level: "info", app_cache: "skip", rows: result.rows.length });
         // The entry this result replaces is now known to be out of date, so no later request
         // may be served it: without it, the next request runs the query as an uncached one does.
-        forget(key);
         if (store) {
           const removal = store
             .delete(key)
@@ -373,7 +419,6 @@ export async function cachedQuery(
         }
         return fresh;
       }
-      remember(key, entry, serialized.length);
       if (store) {
         const write = store
           .put(key, serialized, policy.maxAgeSeconds + policy.staleSeconds)
@@ -398,19 +443,19 @@ export async function cachedQuery(
   };
 
   /**
-   * A run's result, waited for only within this caller's own signal. A caller that stops waiting
+   * Wait for a shared cache lookup or run only within this caller's signal. A caller that stops waiting
    * logs why and fails as an uncached query would; the run goes on for the next request.
    */
-  const wait = (execution: Promise<QueryResult>): Promise<QueryResult> => {
+  const wait = <T>(execution: Promise<T>, tier: CacheTier = "inflight"): Promise<T> => {
     const { signal } = options;
     if (!signal) return execution;
-    return new Promise<QueryResult>((resolve, reject) => {
+    return new Promise<T>((resolve, reject) => {
       const stop = () => {
         const failure = WarehouseError.fromTransport(signal.reason, "query");
         logCache({
           level: "warn",
           app_cache: "miss",
-          cache_tier: "inflight",
+          cache_tier: tier,
           error_kind: failure.kind,
           error_reason: "wait_ended",
           duration_ms: now() - started,
@@ -439,11 +484,8 @@ export async function cachedQuery(
   if (!context.bypassCache) {
     const held = recall(key, started);
     if (held) return answer(held.entry, "memory");
-    const shared = await readShared();
-    if (shared) {
-      remember(key, shared.entry, shared.bytes);
-      return answer(shared.entry, store?.name ?? "kv");
-    }
+    const hit = store && afterSharedRead(await wait(readShared(), store.name), "read");
+    if (hit) return answer(hit.entry, hit.tier);
   }
   if (context.bypassCache) {
     const runs = refreshRuns.get(context) ?? new Map<string, Promise<QueryResult>>();
@@ -456,5 +498,13 @@ export async function cachedQuery(
   }
   const pending = inflight.get(key);
   if (pending) return serve(await wait(pending), "inflight");
+  // Never wait for navigation, start a broader read, or extend its lifetime.
+  if (group && navigation?.check) {
+    for (const { inventory, entry } of memory.values()) {
+      if (inventory?.group !== group || entry.truncated || entry.freshUntil <= now()) continue;
+      if (navigation.members.every((member) => inventory.members.has(member)) && navigation.check(entry.rows))
+        return serve(fromEntry(entry), "navigation");
+    }
+  }
   return wait(execute("miss", { deadlineMs: options.deadlineMs }));
 }

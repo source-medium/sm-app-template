@@ -2,7 +2,7 @@ import { CardImage } from "@/components/patterns/card-image";
 import type { GridCard } from "@/components/patterns/card-grid";
 import { CHANGE_TONE_CLASS } from "@/components/patterns/change-tone";
 import { MediaPreview } from "@/components/patterns/media-preview";
-import { Expand } from "lucide-react";
+import Expand from "lucide-react/icons/expand";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 

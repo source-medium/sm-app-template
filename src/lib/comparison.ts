@@ -77,6 +77,8 @@ export type ComparisonPlan = {
   active: 0 | 1;
   /** The store's first date with data, when known; a comparison that begins earlier hides its changes. */
   dataStart?: DataStart | null;
+  /** A slow history lookup may still reveal a partial baseline. Keep totals but withhold changes. */
+  historyTimedOut?: boolean;
 };
 
 const MODES = COMPARISON_OPTIONS.map((option) => option.value);
@@ -374,6 +376,7 @@ export function coverageIssue(
   alignment: Alignment,
   today: string,
   dataStart: DataStart | null = null,
+  rows = "rows",
 ): string | null {
   const length = rangeLength(range);
   const baselineLength = rangeLength(baseline);
@@ -386,7 +389,7 @@ export function coverageIssue(
   const missing = trailingDays(range, latest);
   const baselineMissing = trailingDays(baseline, baselineLatest);
   if (missing <= baselineMissing) return null;
-  return `Changes are hidden because the selected period has no rows for its last ${dayCount(missing)}, ${baselineMissing ? `and the comparison for only its last ${dayCount(baselineMissing)}` : "while the comparison has rows through its end"}. Days missing at the end are often ones that have not loaded yet, not zeros.`;
+  return `Changes are hidden because the selected period has no ${rows} for its last ${dayCount(missing)}, ${baselineMissing ? `and the comparison for only its last ${dayCount(baselineMissing)}` : `while the comparison has ${rows} through its end`}. Days missing at the end are often ones that have not loaded yet, not zeros.`;
 }
 
 /** Each period's latest date with rows, as period-sql's PERIOD_COVERAGE selects them. */
@@ -394,6 +397,8 @@ export type PeriodCoverage = {
   latest_date: string | null;
   previous_latest_date: string | null;
   second_latest_date?: string | null;
+  /** What the dates are of, for the reason changes are hidden, when a view reads more than one: "tracked orders". */
+  rows?: string;
 };
 
 export type PeriodChanges = { show: boolean; issue: string | null };
@@ -421,6 +426,7 @@ export function periodChanges(
     alignment,
     today,
     dataStart,
+    coverage.rows,
   );
   return { show: issue === null, issue };
 }
@@ -431,15 +437,22 @@ export function slotChanges(
   coverage: PeriodCoverage | null | undefined,
 ): [PeriodChanges, PeriodChanges] {
   const [a, b] = plan.slots;
+  if (plan.historyTimedOut && coverage) {
+    const hidden = (slot: Baseline) => ({
+      show: false,
+      issue: slot.range
+        ? "Changes are hidden because the store’s history took too long to load. Try again shortly."
+        : null,
+    });
+    return [hidden(a), hidden(b)];
+  }
   const dataStart = plan.dataStart ?? null;
   return [
     periodChanges(plan.range, a.range, coverage, a.alignment, plan.today, dataStart),
     periodChanges(
       plan.range,
       b.range,
-      coverage
-        ? { latest_date: coverage.latest_date, previous_latest_date: coverage.second_latest_date ?? null }
-        : coverage,
+      coverage ? { ...coverage, previous_latest_date: coverage.second_latest_date ?? null } : coverage,
       b.alignment,
       plan.today,
       dataStart,

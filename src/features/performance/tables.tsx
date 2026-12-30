@@ -1,4 +1,11 @@
+import {
+  standardSectionNote,
+  workspaceProblem,
+  workspaceStandardNote,
+  workspaceSummary,
+} from "@/lib/data/workspace-metrics";
 import "server-only";
+import { ErrorState } from "@/components/patterns/data-states";
 import { DataTable, type DataTableCell, type DataTableRow } from "@/components/patterns/data-table";
 import { Disclosure } from "@/components/ui/disclosure";
 import { SelectFilter } from "@/components/patterns/select-filter";
@@ -10,10 +17,15 @@ import { periodRange, periodStart } from "@/lib/time-grain";
 import { toChartNumber } from "@/lib/data/decode";
 import { decimalToNumber } from "@/lib/data/decimal";
 import type { PerformanceFilters } from "./queries";
-import { scopePlatformRecords, type BusinessRecord, type PlatformRecord } from "./rows";
+import {
+  BUSINESS_WORKSPACE,
+  scopePlatformRecords,
+  workspaceFields,
+  type BusinessRecord,
+  type PlatformRecord,
+} from "./rows";
 import { businessRatios, platformRatios } from "./measures";
 import { adPlatformLabel } from "@/lib/ad-platforms";
-import { PlatformMark } from "@/components/patterns/platform-mark";
 
 export const METRIC_GROUPS = [
   { value: "revenue", label: "Revenue and orders" },
@@ -26,7 +38,7 @@ const BUSINESS_COLUMNS: Record<MetricGroup, readonly Metric[]> = {
   revenue: [
     ["revenue", "Net revenue"],
     ["orders", "Orders"],
-    ["average", "Net revenue / order"],
+    ["average", "AOV"],
     ["sessions", "Sessions"],
     ["gross", "Gross revenue"],
     ["discounts", "Discounts"],
@@ -44,10 +56,10 @@ const BUSINESS_COLUMNS: Record<MetricGroup, readonly Metric[]> = {
   purchases: [
     ["first_revenue", "New purchase revenue"],
     ["first_orders", "New purchase orders"],
-    ["first_average", "New revenue / order"],
+    ["first_average", "New purchase AOV"],
     ["repeat_revenue", "Repeat purchase revenue"],
     ["repeat_orders", "Repeat purchase orders"],
-    ["repeat_average", "Repeat revenue / order"],
+    ["repeat_average", "Repeat purchase AOV"],
     ["repeat_share", "Repeat / net revenue"],
   ],
 };
@@ -121,7 +133,26 @@ export function BusinessTable({
   currency: string | null;
   actions?: React.ReactNode;
 }) {
-  const columns = BUSINESS_COLUMNS[group];
+  const workspace = records[0]?.workspace;
+  const workspaceWarning = workspaceProblem(workspace);
+  // Ratios divide the numbers on screen, so they follow any workspace definition they read. Repeat revenue is a
+  // part of standard net revenue, so its share is the exception.
+  const { revenue } = BUSINESS_WORKSPACE;
+  const replacedRevenue = workspace?.find((item) => item.metric === revenue.metric && item.state !== "standard");
+  const purchasesNote =
+    group === "purchases" && replacedRevenue
+      ? standardSectionNote(
+          { [revenue.metric]: replacedRevenue.revision },
+          "New and repeat revenue, including Repeat / net revenue,",
+          [revenue],
+        )
+      : null;
+  const workspaceNotes = [workspaceSummary(workspace), workspaceStandardNote(workspace), purchasesNote]
+    .filter(Boolean)
+    .join(" ");
+  const columns: Metric[] = [...BUSINESS_COLUMNS[group]];
+  if (workspaceFields(workspace).has("conversion_rate") && group === "revenue")
+    columns.push(["conversion_rate", "Conversion rate"]);
   const byPeriod = new Map(records.filter((row) => !row.is_total).map((row) => [row.period_date, row]));
   const movement = (row: BusinessRecord) => {
     const day = row.period_date;
@@ -140,6 +171,8 @@ export function BusinessTable({
         actions={actions}
         description="Revenue change compares adjacent calendar periods within the selection. Partial periods and missing rows have no comparison. Channel filters apply to summary measures."
       />
+      {workspaceNotes && <p className="text-sm text-muted-foreground">{workspaceNotes}</p>}
+      {workspaceWarning && <ErrorState title={workspaceWarning.title} remedy={workspaceWarning.remedy} />}
       <DataTable
         totalsFirst
         caption={label}
@@ -161,7 +194,7 @@ export function BusinessTable({
                     ? "count"
                     : key === "mer"
                       ? "multiple"
-                      : ["spend_share", "repeat_share"].includes(key)
+                      : ["spend_share", "repeat_share", "conversion_rate"].includes(key)
                         ? "percent"
                         : "money",
                   currency,
@@ -176,8 +209,10 @@ export function BusinessTable({
           Newest periods first. Weeks start Monday; edge weeks and months include only the selected dates. Totals cover
           the full selection. Demand is the published gross revenue after discounts, before returns. Refunds and
           discounts retain their published signs. Orders are published order measures across every selected sales
-          channel. New and repeat figures are order measures, not unique customers; classification may not cover every
-          order. MER uses net revenue. Ratios use period sums; missing or zero denominators stay blank.
+          channel. AOV is net revenue divided by orders. New and repeat figures are order measures, not unique
+          customers; classification may not cover every order. MER uses net revenue. Ratios use period sums; missing or
+          zero denominators stay blank. A number with a workspace definition is read whole for each period, and ratios
+          divide the numbers shown.
         </p>
       </Disclosure>
     </section>
@@ -222,7 +257,7 @@ export function PlatformTables({
     cells: {
       platform: {
         display: row.combined ? "Combined platforms" : adPlatformLabel(row.platform ?? "(unknown platform)"),
-        leading: row.combined || !row.platform ? undefined : <PlatformMark platform={row.platform} />,
+        platform: row.combined ? null : row.platform,
       },
       spend: cell(row.spend, "money", currency),
       revenue: cell(row.revenue, "money", currency),
@@ -293,9 +328,10 @@ export function PlatformTables({
           Platform attribution can overlap. Combined revenue and conversions sum platform claims, not deduplicated store
           sales or orders. Platform comparison totals cover the full selected dates and sales channels. CVR is platform
           conversions / clicks. CPO is spend / platform conversions. CTR is clicks / impressions. CPM is spend per
-          thousand impressions. CPC is spend / clicks. ROAS is platform revenue / spend. Ratios use period sums and stay
-          blank for missing or zero denominators. Weeks start Monday. Clicks use ad_clicks; reference dashboards may use
-          a different click field or attribution window.
+          thousand impressions. CPC is spend / clicks. ROAS is platform revenue / spend. CPM, CPC and CVR leave out
+          spend and conversions reported without impressions or clicks. Ratios use period sums and stay blank for
+          missing or zero denominators. Weeks start Monday. Clicks use ad_clicks; reference dashboards may use a
+          different click field or attribution window.
         </p>
       </Disclosure>
     </div>

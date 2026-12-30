@@ -40,7 +40,11 @@ export const EMPTY_PLAN: SetupPlan = {
   preview: { url: null, buildURL: null },
 };
 
-export function readWorkerConfig(text: string): { name: string; vars?: Record<string, string> } {
+export function readWorkerConfig(text: string): {
+  name: string;
+  vars?: Record<string, string>;
+  warehouseSignIn?: unknown;
+} {
   const result = z
     .object({
       name: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
@@ -117,6 +121,8 @@ export function credentialInstructions(
   auth: SetupPlan["auth"],
   target: "local" | "preview" | "production",
   worker: string,
+  /** The production Worker reads with no key (docs/connect.md#connect-without-a-key). */
+  keyless = false,
 ): string[] {
   const where =
     target === "local"
@@ -128,13 +134,20 @@ export function credentialInstructions(
     return ["Choose --auth access or basic with pnpm app:setup plan before entering hosted credentials."];
   return [
     `Private entry: ${where}.`,
-    ...(auth === "access" && target !== "local"
+    ...(keyless && target === "production"
       ? [
-          "Add SM_CONNECTION as an encrypted secret, using only its value from the issued block.",
-          "Set CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD from your Access application in worker-settings.json. Remove APP_BASIC_AUTH if present.",
-          "Do not paste the whole issued block: its shared password conflicts with Access.",
+          "This app reads without a key, so it needs no SM_CONNECTION.",
+          auth === "access"
+            ? "Set CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD from your Access application in worker-settings.json. Remove APP_BASIC_AUTH if present."
+            : "Make up APP_BASIC_AUTH yourself, as user:password with a password of 24 to 128 letters, digits, - or _. Add it as an encrypted secret.",
         ]
-      : ["Enter SM_CONNECTION and APP_BASIC_AUTH privately from the issued block."]),
+      : auth === "access" && target !== "local"
+        ? [
+            "Add SM_CONNECTION as an encrypted secret, using only its value from the issued block.",
+            "Set CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD from your Access application in worker-settings.json. Remove APP_BASIC_AUTH if present.",
+            "Do not paste the whole issued block: its shared password conflicts with Access.",
+          ]
+        : ["Enter SM_CONNECTION and APP_BASIC_AUTH privately from the issued block."]),
     ...(target !== "local"
       ? ["Save and deploy. Existing previews need their own settings updated or a newly created preview."]
       : []),

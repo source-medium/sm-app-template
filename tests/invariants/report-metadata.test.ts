@@ -2,9 +2,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { documentedIn, goLive, isExperimentalLookup, requestHeaders, rowsResponse } from "../helpers/live";
 import { TEST_PASSWORD } from "../helpers/service-account";
 import { resetQueryCache, setQueryCacheEnabled, setQueryCacheStore } from "@/lib/data/query-cache.server";
-import { googleError } from "../fake-bigquery/fake-bigquery";
+import { googleError, type SubmittedQuery } from "../fake-bigquery/fake-bigquery";
 import { requireViewer } from "@/lib/auth/require-viewer";
 import { loadReportMetadata } from "@/lib/data/report-metadata.server";
+import { METADATA_WAIT_MS } from "@/lib/data/evidence";
+import { CACHE_POLICY } from "@/lib/data/query-cache";
 vi.unmock("@/lib/request-scope");
 const schemaFields = ["table_name", "column_name", "data_type"].map((name) => ({ name, type: "STRING" }));
 const payloadFields = [{ name: "payload", type: "STRING" }];
@@ -14,7 +16,10 @@ beforeEach(() => {
   resetQueryCache();
   setQueryCacheEnabled(true);
 });
-afterEach(() => setQueryCacheStore(undefined));
+afterEach(() => {
+  setQueryCacheStore(undefined);
+  vi.useRealTimers();
+});
 const schema = [
   ...["sm_store_id", "dataset_name", "table_name"].map((column_name) => ({
     table_name: "dim_data_dictionary",
@@ -110,6 +115,94 @@ it("runs a probe, the catalog and the store's observations once per request, the
   expect(again.sources[0]?.observedDate).toBe("2026-10-22");
   expect(fake.calls.filter((call) => call.kind === "submit")).toHaveLength(3);
 });
+
+async function observationReads(...batches: (readonly string[])[]) {
+  const reads: string[][] = [];
+  await goLive({
+    submit: (call) => {
+      const { query, queryParameters } = call.body as SubmittedQuery;
+      if (query.includes("INFORMATION_SCHEMA")) return rowsResponse(schemaFields, schema);
+      if (query.includes("dim_semantic_metric_catalog`")) return rowsResponse(payloadFields, []);
+      const value = (name: string) => queryParameters.find((param) => param.name === name)?.parameterValue.value;
+      const sources: [string, string][] = JSON.parse(value("sources") ?? "[]");
+      reads.push(sources.map(([, relation]) => relation));
+      const payloads =
+        batches[reads.length - 1] ??
+        sources.map(([dataset, relation]) =>
+          JSON.stringify({ ...observation, dataset, relation, storeId: value("store_id") }),
+        );
+      return rowsResponse(
+        payloadFields,
+        payloads.map((payload) => ({ payload })),
+      );
+    },
+  });
+  return reads;
+}
+
+it("uses either complete sidebar batch, returns only the requested sources and never splices batches", async () => {
+  const reads = await observationReads();
+  await loadReportMetadata("store-a", ["orders", "items"], { navigation: true });
+  await loadReportMetadata("store-a", ["returns", "refunds"], { navigation: true });
+  requestHeaders.current = new Headers(requestHeaders.current);
+  for (const relation of ["orders", "refunds"]) {
+    const result = await loadReportMetadata("store-a", [relation]);
+    expect(result.sources).toEqual([expect.objectContaining({ relation, observedDate: observation.observedDate })]);
+  }
+  expect(reads).toHaveLength(2);
+  await loadReportMetadata("store-a", ["orders", "returns"]);
+  expect(reads.slice(2)).toEqual([["orders", "returns"]]);
+});
+
+it("retires all overlapping observations when sources move into an incomplete sidebar batch", async () => {
+  const old = { ...observation, observedDate: "2026-10-01" };
+  const reads = await observationReads([JSON.stringify(old)], [JSON.stringify({ ...old, relation: "returns" })], []);
+  await loadReportMetadata("store-a", ["obt_orders", "items"], { navigation: true });
+  await loadReportMetadata("store-a", ["returns", "refunds"], { navigation: true });
+  requestHeaders.current = new Headers(requestHeaders.current);
+  await loadReportMetadata("store-a", ["obt_orders", "returns"], { navigation: true });
+  for (const relation of ["obt_orders", "returns"]) {
+    const result = await loadReportMetadata("store-a", [relation]);
+    expect(result.sources[0]?.observedDate).toBe(observation.observedDate);
+  }
+  expect(reads.slice(3)).toEqual([["obt_orders"], ["returns"]]);
+});
+
+it.each([
+  ["absent", []],
+  ["unavailable", [JSON.stringify({ ...observation, hasData: false })]],
+  ["different store", [JSON.stringify({ ...observation, storeId: "store-b" })]],
+  ["mixed stores", [JSON.stringify(observation), JSON.stringify({ ...observation, storeId: "store-b" })]],
+  ["different dataset", [JSON.stringify({ ...observation, dataset: "other" })]],
+  ["conflicting", [JSON.stringify(observation), JSON.stringify({ ...observation, observedDate: null })]],
+  ["malformed", [JSON.stringify(observation), "{"]],
+] as const)("runs the report's own query for %s sidebar evidence", async (_, payloads) => {
+  const reads = await observationReads(payloads);
+  await loadReportMetadata("store-a", ["obt_orders", "items"], { navigation: true });
+  const result = await loadReportMetadata("store-a", ["obt_orders"]);
+  expect(result.sources[0]).toMatchObject({ hasData: true, observedDate: observation.observedDate });
+  expect(reads).toEqual([["items", "obt_orders"], ["obt_orders"]]);
+});
+
+it("keeps the original observation time and honors store boundaries, refresh and expiry", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const reads = await observationReads();
+  const start = Date.now();
+  await loadReportMetadata("store-a", ["orders", "items", "returns"], { navigation: true });
+  vi.setSystemTime(start + 1000);
+  requestHeaders.current = new Headers(requestHeaders.current);
+  await loadReportMetadata("store-a", ["orders"]);
+  const access = await requireViewer({ live: true });
+  expect(access.request.provenance.oldestQueriedAt).toBe(new Date(start).toISOString());
+  await loadReportMetadata("store-b", ["orders"]);
+  access.request.bypassCache = true;
+  await loadReportMetadata("store-a", ["items"]);
+  requestHeaders.current = new Headers(requestHeaders.current);
+  vi.setSystemTime(start + CACHE_POLICY.observation.maxAgeSeconds * 1000);
+  await loadReportMetadata("store-a", ["returns"]);
+  expect(reads.slice(1)).toEqual([["orders"], ["items"], ["returns"]]);
+});
+
 it("a slow read finishes for the page that needs it; a status line stops waiting without cancelling it", async () => {
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));
@@ -128,9 +221,10 @@ it("a slow read finishes for the page that needs it; a status line stops waiting
   release();
   expect((await page).sources[0]).toMatchObject({ metadata: "accessible", observedDate: "2026-10-22" });
   expect(fake.calls.filter((call) => call.kind === "cancel")).toHaveLength(0);
-  // The next request's status line reads what the finished read cached.
+  // The next request's status line reads what the finished read cached, within its real budget:
+  // a cached read is still asynchronous, and a few milliseconds lose to a busy machine.
   requestHeaders.current = new Headers({ authorization: `Basic ${btoa(`viewer:${TEST_PASSWORD}`)}` });
-  const next = await loadReportMetadata("store-a", ["obt_orders"], { waitMs: 5 });
+  const next = await loadReportMetadata("store-a", ["obt_orders"], { waitMs: METADATA_WAIT_MS });
   expect(next.sources[0]?.observedDate).toBe("2026-10-22");
   expect(fake.calls.filter((call) => call.kind === "submit")).toHaveLength(3);
 });
@@ -227,4 +321,24 @@ it("refuses another store before metadata reads", async () => {
   vi.stubEnv("APP_STORE_ID", "store-b");
   await expect(loadReportMetadata("store-a", ["obt_orders"])).rejects.toThrow("This store is not available");
   expect(fake.calls).toHaveLength(0);
+});
+it("does not emit an unhandled rejection when a waitMs caller returns before readMetadata rejects", async () => {
+  const journeys = "obt_purchase_journeys_with_mta_models";
+  let rejectLookup = (_error: Error) => {};
+  const pending = new Promise<never>((_, reject) => (rejectLookup = reject));
+  await goLive({ submit: () => rowsResponse([], []) });
+  const { warehouse } = await requireViewer({ live: true, storeId: "store-a" });
+  vi.spyOn(warehouse, "query").mockImplementationOnce(() => pending);
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => unhandled.push(reason);
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    const status = await loadReportMetadata("store-a", ["experimental." + journeys], { waitMs: 5 });
+    expect(status.sources[0]).toMatchObject({ dataset: "experimental", relation: journeys, metadata: "unknown" });
+    rejectLookup(new Error("unexpected lookup failure"));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(unhandled).toEqual([]);
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+  }
 });

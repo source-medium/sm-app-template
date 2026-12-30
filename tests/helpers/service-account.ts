@@ -3,6 +3,8 @@
  * helper works in Node and workerd and no real key ever exists in the repo.
  */
 
+import type { ServiceAccountKey, WarehouseConfig } from "@/lib/config/env.server";
+
 export const TEST_JOB_PROJECT = "sm-customer-apps-test";
 export const TEST_APP_ID = "0b6f7a52-3c4e-4d1f-9a2b-1c2d3e4f5a6b";
 export const TEST_PASSWORD = "A1b2C3d4E5f6G7h8I9j0K1l2M3";
@@ -50,4 +52,10 @@ export function liveEnv(
     APP_BASIC_AUTH: `viewer:${TEST_PASSWORD}`,
     ...overrides,
   };
+}
+
+/** The key of a configuration that must have one. */
+export function keyOf(live: WarehouseConfig): ServiceAccountKey {
+  if (!("key" in live)) throw new Error("expected an app key");
+  return live.key;
 }

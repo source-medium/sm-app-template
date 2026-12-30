@@ -3,7 +3,8 @@
  * as real, so the sample chip is loud and the live chip is calm. On a touch
  * screen only its tap area grows, so the chip keeps its size.
  */
-import { CircleCheck, FlaskConical } from "lucide-react";
+import CircleCheck from "lucide-react/icons/circle-check";
+import FlaskConical from "lucide-react/icons/flask-conical";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 

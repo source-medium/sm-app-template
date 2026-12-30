@@ -8,7 +8,7 @@
  * never silently shorter than the data.
  */
 import Link from "next/link";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import {
   flexRender,
   getCoreRowModel,
@@ -17,13 +17,19 @@ import {
   useReactTable,
   type ColumnDef,
   type CellContext,
+  type RowData,
   type SortingState,
 } from "@tanstack/react-table";
-import { ArrowDown, ArrowUp, ArrowUpDown, ExternalLink } from "lucide-react";
+import ArrowDown from "lucide-react/icons/arrow-down";
+import ArrowUp from "lucide-react/icons/arrow-up";
+import ArrowUpDown from "lucide-react/icons/arrow-up-down";
+import ExternalLink from "lucide-react/icons/external-link";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
+import { hasPlatformMark } from "@/lib/platform-marks";
+import { PlatformMark } from "./platform-mark";
 import { Disclosure } from "@/components/ui/disclosure";
 import type { ChangeTone } from "@/lib/comparison";
 import { CHANGE_TONE_CLASS } from "./change-tone";
@@ -47,25 +53,77 @@ export type DataTableCell = {
   /** `href` is a page in another system, such as a help desk: it opens in a new tab. */
   external?: boolean;
   leading?: React.ReactNode;
+  /**
+   * The platform this value names (an ad platform, marketing channel, tracking tool, marketplace or help desk).
+   * Its mark sits before the name, after `leading`; where any row's value in a column has one, every row of that
+   * column keeps its space.
+   */
+  platform?: string | null;
   /** An independent action below the cell value, outside its primary link. */
   secondary?: React.ReactNode;
+  /**
+   * A long name, such as an ad's: at most two lines, the full name on hover. Beside `leading`,
+   * `secondary` sits under the name instead of under the whole cell. A `tone` cell is a short change, never clamped.
+   */
+  clamp?: boolean;
 };
 export type DataTableRow = { id: string; cells: Record<string, DataTableCell> };
+
+declare module "@tanstack/react-table" {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- an augmentation repeats the library's parameters
+  interface ColumnMeta<TData extends RowData, TValue> {
+    /** Some row's value names a platform with a mark. */
+    hasMarks?: boolean;
+  }
+}
+
+/**
+ * The cell's text; a clamped name breaks anywhere, since ad names rarely have spaces, and is capped
+ * like the first column, so one long name in a later column cannot push the others off the table.
+ */
+function CellName({ cell }: { cell: DataTableCell }) {
+  if (!cell.clamp) return cell.display;
+  return (
+    <span title={cell.display} className="line-clamp-2 max-w-40 wrap-anywhere whitespace-normal">
+      {cell.display}
+    </span>
+  );
+}
 
 /** A stable component identity preserves focused links when rows or sorting update. */
 function DataCell({ row, column }: CellContext<DataTableRow, unknown>) {
   const cell = row.original.cells[column.id];
   if (!cell) return null;
+  const leading = column.columnDef.meta?.hasMarks ? (
+    <>
+      <Fragment>{cell.leading}</Fragment>
+      <PlatformMark platform={cell.platform} reserve />
+    </>
+  ) : (
+    cell.leading
+  );
+  const besideLeading = Boolean(cell.clamp && leading && cell.secondary);
+  // `leading` and `secondary` come from the server and can still be streaming here, when React warns that
+  // an element beside a sibling has no key. Alone in a Fragment, each needs none.
   // A leading image belongs to the row's link: the picture opens the same detail as its name.
-  const content = cell.leading ? (
+  const content = leading ? (
     <div className="flex min-w-0 items-center gap-3">
-      {cell.leading}
-      <span className="min-w-0">{cell.display}</span>
+      <Fragment>{leading}</Fragment>
+      {besideLeading ? (
+        <span className="flex min-w-0 flex-col gap-1">
+          <CellName cell={cell} />
+          <Fragment>{cell.secondary}</Fragment>
+        </span>
+      ) : (
+        <span className="min-w-0">
+          <CellName cell={cell} />
+        </span>
+      )}
     </div>
   ) : cell.tone ? (
     <span className={cn("font-medium", CHANGE_TONE_CLASS[cell.tone])}>{cell.display}</span>
   ) : (
-    cell.display
+    <CellName cell={cell} />
   );
   const primary =
     cell.external && cell.href ? (
@@ -84,17 +142,18 @@ function DataCell({ row, column }: CellContext<DataTableRow, unknown>) {
         href={cell.href}
         onNavigate={cell.onNavigate}
         scroll={false}
-        className={cn("font-medium text-primary underline-offset-4 hover:underline", cell.leading && "block")}
+        className={cn("font-medium text-primary underline-offset-4 hover:underline", leading && "block")}
       >
         {content}
       </Link>
     ) : (
       content
     );
-  return cell.secondary ? (
-    <div className="flex flex-col items-start gap-1">
+  return cell.secondary && !besideLeading ? (
+    // Under a right-aligned value in the wide table, the line beneath it aligns right too.
+    <div className="flex flex-col items-start gap-1 sm:[.text-right>&]:items-end">
       {primary}
-      {cell.secondary}
+      <Fragment>{cell.secondary}</Fragment>
     </div>
   ) : (
     primary
@@ -109,6 +168,8 @@ export function DataTable({
   preservePageOnDataChange = false,
   paginate = true,
   stackOnMobile = false,
+  mobileSort = true,
+  mobilePairs = false,
   defaultSortLabel = "Default order",
   truncated = false,
   totals,
@@ -124,6 +185,10 @@ export function DataTable({
   paginate?: boolean;
   /** Show each record as labelled rows on narrow screens. */
   stackOnMobile?: boolean;
+  /** False for a short table in a fixed order, which needs no "Sort by" control above its stacked records. */
+  mobileSort?: boolean;
+  /** Stack each record's values two across, label over value, for a table of many short amounts. */
+  mobilePairs?: boolean;
   defaultSortLabel?: string;
   truncated?: boolean;
   /** Full-query totals supplied by the server, never the visible page's sum. */
@@ -142,6 +207,7 @@ export function DataTable({
     },
     enableSorting: column.sortable ?? true,
     sortUndefined: "last",
+    meta: { hasMarks: hasPlatformMark(rows.map((row) => row.cells[column.key]?.platform)) },
     cell: DataCell,
   }));
 
@@ -158,7 +224,8 @@ export function DataTable({
     getSortedRowModel: getSortedRowModel(),
     ...(paginate ? { getPaginationRowModel: getPaginationRowModel(), initialState: { pagination: { pageSize } } } : {}),
   });
-  const mobileSortColumns = stackOnMobile ? table.getAllLeafColumns().filter((column) => column.getCanSort()) : [];
+  const mobileSortColumns =
+    stackOnMobile && mobileSort ? table.getAllLeafColumns().filter((column) => column.getCanSort()) : [];
   const paginated = paginate && table.getPageCount() > 1;
   const { pageIndex, pageSize: rowsPerPage } = table.getState().pagination;
   const firstVisible = pageIndex * rowsPerPage + 1;
@@ -211,7 +278,7 @@ export function DataTable({
       {/* Only a long table scrolls inside itself under a sticky header; a short one shows every row. */}
       <Table
         containerClassName={cn("rounded-xl border bg-card", table.getRowModel().rows.length > 12 && "max-h-[32rem]")}
-        className={stackOnMobile ? "stacked-records" : undefined}
+        className={stackOnMobile ? cn("stacked-records", mobilePairs && "stacked-pairs") : undefined}
         regionLabel={caption}
       >
         <caption className="sr-only">{caption}</caption>

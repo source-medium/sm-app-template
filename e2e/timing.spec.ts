@@ -1,10 +1,11 @@
 /**
  * Maintainer timing (`pnpm test:timing`): how fast each report becomes usable
  * on the sample fixture, cold and repeated, and how much the layout shifts.
- * Numbers print as one JSON line per page for docs/maintainers; they are
+ * Numbers print as one JSON line per page; they are
  * local evidence from the sample server, not production percentiles, and say
  * nothing about warehouse or cache latency.
  */
+import { hasReportPage } from "../scripts/lib/report-page";
 import { expect, test, type Page } from "@playwright/test";
 
 const SCOPE = "store=sample-store-a&from=2026-09-01&to=2026-09-28";
@@ -47,13 +48,15 @@ async function measure(page: Page, path: string, usable: string) {
 }
 
 for (const { path, usable } of PAGES) {
-  test(`timing ${path.split("?")[0]}`, async ({ page }) => {
+  const route = path.replace(/\?.*$/, "");
+  if (!hasReportPage(route)) continue;
+  test(`timing ${route}`, async ({ page }) => {
     await installLayoutShiftObserver(page);
     const cold = await measure(page, path, usable);
     const warm = await measure(page, path, usable);
     // A same-store date change: the shell stays, the regions reload.
     const changed = await measure(page, path.replace("to=2026-09-28", "to=2026-09-21"), usable);
-    console.log(JSON.stringify({ page: path.split("?")[0], cold, warm, changed }));
+    console.log(JSON.stringify({ page: route, cold, warm, changed }));
     expect(cold.cls).toBeLessThanOrEqual(0.1);
     expect(warm.cls).toBeLessThanOrEqual(0.1);
     expect(changed.cls).toBeLessThanOrEqual(0.1);
