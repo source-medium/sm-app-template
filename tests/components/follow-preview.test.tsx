@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { FollowPreview, followPreview } from "@/components/shell/follow-preview";
 
@@ -147,4 +147,49 @@ it("pauses when hidden, stops on revocation, and ignores late replies after navi
   await tick();
   expect(location.replace).not.toHaveBeenCalled();
   expect(request).toHaveBeenCalledTimes(2);
+});
+
+it("hands off one saved edit to its checked page with filters and stops following", async () => {
+  const commit = "a".repeat(40);
+  const location = { href: current.replace("=1", "=" + commit) + "&store=a", replace: vi.fn() };
+  const checked = next.split("?")[0];
+  request.mockResolvedValueOnce(Response.json({ next })).mockResolvedValueOnce(Response.json({ next: checked }));
+  followPreview(location);
+  await tick();
+  expect(request).toHaveBeenCalledWith("/__sm/preview?route=%2Fweekly&commit=" + commit, expect.anything());
+  expect(location.replace).not.toHaveBeenCalled();
+  await tick();
+  expect(location.replace).toHaveBeenCalledExactlyOnceWith(checked + "?store=a");
+  await tick();
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it("discards a late answer after another save opens on the same report", async () => {
+  const location = { href: current.replace("=1", "=" + "a".repeat(40)), replace: vi.fn() };
+  request.mockImplementationOnce(async () => {
+    location.href = current.replace("=1", "=" + "b".repeat(40));
+    return Response.json({ next: next.split("?")[0] });
+  });
+  followPreview(location);
+  await tick();
+  await tick();
+  expect(location.replace).not.toHaveBeenCalled();
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(followPreview({ href: current + "bad", replace: vi.fn() })).toBeUndefined();
+});
+
+it("marks work in progress until handoff and explains when checks stop", async () => {
+  const open = (mode: string) => window.history.replaceState(null, "", "/weekly?sm_follow=" + mode);
+  request.mockResolvedValueOnce(new Response(null, { status: 403 }));
+  open("a".repeat(40));
+  const view = render(<FollowPreview />);
+  expect(view.getByRole("status").textContent).toContain("Checking this edit");
+  await act(async () => {
+    await tick();
+  });
+  expect(view.getByRole("status").textContent).toContain("Reopen the saved link");
+  open("1");
+  view.rerender(<FollowPreview />);
+  expect(view.queryByRole("status")).toBeNull();
+  window.history.replaceState(null, "", "/");
 });

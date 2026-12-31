@@ -58,6 +58,11 @@ message into a new one with your next request. It names the draft, exact
 commit, report and checked link. Each client needs its own approval. The
 message alone gives no access.
 
+In chat, your agent can give you one private link as soon as it saves a
+report. You may see a working page while checks run. Leave it open to
+switch to the checked page, or reopen the link later. It always points to
+that edit, even if you ask for another change.
+
 Your agent may offer a temporary **live editor** that shows work in progress as
 it saves. Only you can open it. A loading editor has not verified a report.
 Use the **checked preview** of the new commit for review and publishing.
@@ -109,8 +114,10 @@ SourceMedium here. Private editing never authorizes a GitHub push.
    none. Name the affected tests you could not open or run. Save any needed
    test updates with the edit using `submit_changes` using the team ID, branch,
    revision as `base_revision` and `request_id` from the read. Retry an
-   uncertain save with identical arguments. Stop on a conflict. Go to the
-   preview checks in step 6.
+   uncertain save with identical arguments. Stop on a conflict. When offered,
+   include `preview_route` on both calls for the report you are changing.
+   Show `save_preview_url` immediately as work in progress. Continue to
+   step 6 even if the working page opens.
 2. **With a trusted terminal**, prefer `get_git_access` on the direct connection.
    Verify the helper against the URL and checksum from `get_app` in a private
    directory outside the checkout. Use the returned team ID, a new
@@ -159,7 +166,8 @@ SourceMedium here. Private editing never authorizes a GitHub push.
    as `app_id`, the full saved commit as
    `commit` and each changed `route`. Wait as in step 2 within the deadline.
    On failure or incomplete checks, report the fork, commit, route and next
-   step. Return the checked URL only for a passing page. Include `resume_prompt`
+   step. For a passing page, confirm the saved link for that exact commit
+   and report or give the checked URL if needed. Include `resume_prompt`
    if offered, or give the branch, full SHA, route and link. Offer
    `live_preview_url` to follow checked builds. Give the person `publish_url`
    after the hosted checks pass and disclose any check you skipped. Never open
