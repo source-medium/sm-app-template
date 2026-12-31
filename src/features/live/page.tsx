@@ -29,7 +29,7 @@ import { getLiveHours, getLiveToday } from "./queries";
 import type { LiveHourRow, LiveMetricRow } from "./rows";
 import { requireViewer } from "@/lib/auth/require-viewer";
 import { LiveRefresh } from "./refresh";
-import { liveNeedsSource, livePacingEmptyMessage, liveStatusLine } from "./status";
+import { liveDelayedLine, liveNeedsSource, livePacingEmptyMessage, liveStatusLine } from "./status";
 import { comparisonDate, liveDeltas } from "./comparison";
 export const metadata: Metadata = { title: "Today (Live)" };
 const FAMILIES: Family[] = ["orders", "sessions", "ads"];
@@ -246,6 +246,7 @@ function FamilyBlock({
   const byMetric = new Map(rows.map((row) => [row.metric_name, row]));
   const lead = shown[0] && byMetric.get(shown[0].metric);
   const status = lead ?? notYetCaptured;
+  const delayed = lead?.state === "ready" ? liveDelayedLine(lead) : null;
   return (
     <>
       {/* A family with nothing to show says why, without a card of dashes. */}
@@ -283,6 +284,7 @@ function FamilyBlock({
           {liveStatusLine(family, status)}
         </p>
       )}
+      {delayed && <p className="text-sm">{delayed}</p>}
     </>
   );
 }
@@ -315,10 +317,10 @@ function AboutLive({ data, all }: { data: Awaited<ReturnType<typeof loadToday>> 
         );
       })}
       <p>
-        Live rebuilds every hour; numbers older than {staleHours} hours show as delayed. Each change compares with the
-        same hours of the comparison day. Sales retain Shopify checkout tax treatment; refunds and edits settle in Core.
-        An ad counts toward the sales channel its name gives, Online DTC unless it names another. Every session is
-        Online DTC&apos;s.
+        Live rebuilds every hour; numbers built over {staleHours} hours ago are marked as delayed. Each change compares
+        with the same hours of the comparison day. Sales retain Shopify checkout tax treatment; refunds and edits settle
+        in Core. An ad counts toward the sales channel its name gives, Online DTC unless it names another. Every session
+        is Online DTC&apos;s.
       </p>
     </Disclosure>
   );

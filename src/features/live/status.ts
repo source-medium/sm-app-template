@@ -1,5 +1,5 @@
-import { formatLabel } from "@/lib/format";
-import type { Family } from "./sql";
+import { formatInstant, formatLabel } from "@/lib/format";
+import { liveReaders, type Family } from "./sql";
 
 /** What each Live family reads, shown when a store has no source for it today. */
 export const liveSourceNeeds: Record<Family, string> = {
@@ -17,7 +17,6 @@ const familyGuidance: Partial<Record<Family, Record<string, string>>> = {
 const reasonGuidance: Record<string, string> = {
   not_yet_captured: "Today's first numbers arrive within the hour.",
   not_captured: "Waiting for this source's first hourly capture.",
-  stale: "Live numbers are delayed. They resume with the next hourly update.",
   channel_outside_live: "Live doesn't include this channel's numbers. See them in a completed period.",
 };
 
@@ -36,14 +35,23 @@ export function liveStatusLine(family: Family, row: StatusRow): string {
   return reason ? `${formatLabel(row.state)} · ${reason}` : formatLabel(row.state);
 }
 
+/** What marks a store's numbers when its hourly build or its delivery stopped: they still show, dated by their capture. */
+export function liveDelayedLine(
+  row: { table_built_at: { iso: string }; captured_through: { iso: string } | null; store_timezone: string },
+  now = Date.now(),
+): string | null {
+  if (now - Date.parse(row.table_built_at.iso) <= liveReaders.policy.stale_after_seconds * 1000) return null;
+  const latest = row.captured_through
+    ? `These are from ${formatInstant(row.captured_through.iso, row.store_timezone)}. `
+    : "";
+  return `Live numbers are delayed. ${latest}They resume with the next hourly update.`;
+}
+
 /** Empty-state message for a store's pacing section when no cumulative hourly rows are available. */
 export function livePacingEmptyMessage(storeLabel: string, status: StatusRow): string {
   if (liveNeedsSource(status)) return `Live pacing for ${storeLabel} is unavailable. ${liveSourceNeeds.orders}`;
   if (status.reason === "not_yet_captured") return `Today's first hours for ${storeLabel} arrive within the hour.`;
   if (status.reason === "not_captured") return `Waiting for ${storeLabel}'s first hourly sales capture.`;
-  if (status.reason === "stale") {
-    return `Live pacing for ${storeLabel} is delayed. It resumes with the next hourly update.`;
-  }
   if (status.state !== "ready" && status.state !== "partial") {
     return `Live pacing for ${storeLabel}: ${liveStatusLine("orders", status)}`;
   }

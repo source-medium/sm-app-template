@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { liveNeedsSource, livePacingEmptyMessage, liveStatusLine } from "./status";
+import { liveDelayedLine, liveNeedsSource, livePacingEmptyMessage, liveStatusLine } from "./status";
 
 it("says what to connect when a Live family has no source", () => {
   expect(liveStatusLine("sessions", { state: "unavailable", reason: "no_source" })).toBe(
@@ -16,9 +16,6 @@ it("says what to expect for reasons that resolve on their own", () => {
   );
   expect(liveStatusLine("sessions", { state: "unavailable", reason: "not_yet_captured" })).toBe(
     "Unavailable · Today's first sessions can take several hours to arrive.",
-  );
-  expect(liveStatusLine("orders", { state: "unavailable", reason: "stale" })).toBe(
-    "Unavailable · Live numbers are delayed. They resume with the next hourly update.",
   );
   expect(liveStatusLine("sessions", { state: "unavailable", reason: "not_captured" })).toBe(
     "Unavailable · Waiting for this source's first hourly capture.",
@@ -52,9 +49,6 @@ it("explains empty pacing accurately for each orders state", () => {
   expect(livePacingEmptyMessage("Store A", { state: "unavailable", reason: "no_source" })).toBe(
     "Live pacing for Store A is unavailable. Needs Shopify connected in SourceMedium.",
   );
-  expect(livePacingEmptyMessage("Store A", { state: "unavailable", reason: "stale" })).toBe(
-    "Live pacing for Store A is delayed. It resumes with the next hourly update.",
-  );
   expect(livePacingEmptyMessage("Store A", { state: "unavailable", reason: "not_yet_captured" })).toBe(
     "Today's first hours for Store A arrive within the hour.",
   );
@@ -66,5 +60,21 @@ it("explains empty pacing accurately for each orders state", () => {
   );
   expect(livePacingEmptyMessage("Store A", { state: "ready", reason: null })).toBe(
     "Live pacing is unavailable for Store A right now.",
+  );
+});
+
+it("marks numbers delayed once their build is over three hours old, with the time they are from", () => {
+  const row = {
+    table_built_at: { iso: "2026-12-15T18:42:00.000Z" },
+    captured_through: { iso: "2026-12-15T18:30:00.000Z" },
+    store_timezone: "America/New_York",
+  };
+  expect(liveDelayedLine(row, Date.parse("2026-12-15T21:42:00.000Z"))).toBeNull();
+  const late = Date.parse("2026-12-15T21:43:00.000Z");
+  expect(liveDelayedLine(row, late)).toBe(
+    "Live numbers are delayed. These are from Dec 15, 2026, 1:30 PM EST. They resume with the next hourly update.",
+  );
+  expect(liveDelayedLine({ ...row, captured_through: null }, late)).toBe(
+    "Live numbers are delayed. They resume with the next hourly update.",
   );
 });

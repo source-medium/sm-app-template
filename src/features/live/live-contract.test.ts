@@ -183,10 +183,9 @@ it("ignores ?scope=all on a fixed-store deployment and suppresses Core dictionar
   expect(multiEl.props.showDataStatus).toBe(false);
 });
 
-it("renders accurate pacing empty copy when hourly rows are unavailable for stale or unconnected orders", async () => {
+it("renders accurate pacing empty copy when hourly rows are unavailable", async () => {
   const { renderToStaticMarkup } = await import("react-dom/server");
   for (const [reason, expectedText] of [
-    ["stale", "Live pacing for store-1 is delayed. It resumes with the next hourly update."],
     ["no_source", "Live pacing for store-1 is unavailable. Needs Shopify connected in SourceMedium."],
     ["not_yet_captured", "Today&#x27;s first hours for store-1 arrive within the hour."],
   ] as const) {

@@ -65,8 +65,8 @@ Every section compares with the same hours yesterday or on the same weekday last
 week, once the section is ready: sales as the daily build settled them (Live's
 own until it has), ads and sessions from the same hourly sources. **About these
 numbers**, once per page, says when each store's numbers were built and
-captured. A store's numbers show as delayed when its last
-build is more than three hours old. The sales channel filter narrows every
+captured. When a store's last build is more than three hours old, its numbers
+still show, marked as delayed with the time they are from. The sales channel filter narrows every
 section, as on Overview: ads count toward the channel they are named for, and
 all sessions belong to Online DTC. **All stores** (`?scope=all`) shows one block per
 store with no totals, and names the stores that have no Live. Live queries are
