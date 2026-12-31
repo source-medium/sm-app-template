@@ -42,6 +42,9 @@ const ORDERS = "order_count_summary";
 const SPEND = "total_ad_spend_summary";
 const MER = "marketing_efficiency_ratio_summary";
 const AOV = "average_order_value_net_summary";
+const NEW_MER = "marketing_efficiency_ratio_new_customers_summary";
+const CAC = "customer_acquisition_cost_summary";
+const NEW_SHARE = "new_customer_order_share_summary";
 /** Each metric's values: first and last day of the current range, its whole total, and the previous range's. */
 const SERIES: Record<string, [string, string | null, string, string]> = {
   [REVENUE]: ["30.05", "13.25", "36.123456789", "10"],
@@ -49,6 +52,9 @@ const SERIES: Record<string, [string, string | null, string, string]> = {
   [SPEND]: ["10", "5", "15", "3"],
   [MER]: ["4", "2.5", "3.5", "1"],
   [AOV]: ["12.5", "7", "9.25", "8"],
+  [NEW_MER]: ["1.5", "1", "1.25", "0.5"],
+  [CAC]: ["11", "14", "12.5", "9"],
+  [NEW_SHARE]: ["0.5", "0.3", "0.4", "0.2"],
   [ORDERS]: ["3", "2", "5", "4"],
   // A workspace may scale a count, so it need not be whole.
   [SESSIONS]: ["8.5", "3.25", "11.75", "2.5"],
@@ -170,6 +176,9 @@ function setup() {
           revenue: "80",
           orders: "4",
           spend: "40",
+          first_revenue: "20",
+          first_orders: "2",
+          repeat_orders: "2",
           repeat_revenue: "60",
           sessions: "10",
         };
@@ -705,6 +714,26 @@ it("reads a workspace's own average order value whole, and divides the standard 
   const standard = (await getBusiness(filters)).find((row) => row.is_total);
   assert(standard);
   expect(businessRatios(standard).average).toBe(20);
+});
+
+it("reads a workspace's own New customer MER, CAC and new customer % of orders whole, and divides the standard numbers when one is refused", async () => {
+  const api = setup();
+  api.open({ [SPEND]: 2, [NEW_MER]: 4, [CAC]: 5, [NEW_SHARE]: 6 });
+  const totals = async () => {
+    const total = (await getBusiness(filters)).find((row) => row.is_total);
+    assert(total);
+    return businessRatios(total);
+  };
+  // The definitions' own values, never the revenue, spend and orders shown divided.
+  expect(await totals()).toMatchObject({ new_customer_mer: 1.25, cac: 12.5, new_customer_share: 0.4 });
+
+  for (const metric of [NEW_MER, CAC, NEW_SHARE]) api.refuse(metric, { ...UNAVAILABLE, reason: "missing_inputs" });
+  // 20 of new revenue from 2 new orders over the summary's own 40 of spend, not the workspace's 15.
+  expect(await totals()).toMatchObject({ new_customer_mer: 0.5, cac: 20, new_customer_share: 0.5 });
+
+  // An undefined ratio follows the workspace's spend.
+  api.open({ [SPEND]: 2 });
+  expect((await totals()).cac).toBe(7.5);
 });
 
 it("counts missing summary revenue as zero for a spend-only date", async () => {

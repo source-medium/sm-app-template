@@ -1,8 +1,11 @@
 import "server-only";
 import { DataTable } from "@/components/patterns/data-table";
+import { KpiCard, kpiStrip } from "@/components/patterns/kpi-card";
 import { changeCell, kpiDelta } from "@/components/patterns/kpi-delta";
 import { decimalToNumber, ratio, toUnits, fromUnits } from "@/lib/data/decimal";
-import { formatMeasure, formatMoney, formatMoneyIn } from "@/lib/format";
+import { formatMeasure, formatMoney, formatMoneyIn, formatMultiple, formatPercent } from "@/lib/format";
+import { newCustomerShare } from "@/lib/summary-measures";
+import { cn } from "@/lib/utils";
 import type { PurchaseMix, PurchaseMeasures } from "./queries";
 import { SectionHeader } from "@/components/patterns/section-header";
 
@@ -23,6 +26,16 @@ export function unclassified(mix: PurchaseMix | null): PurchaseMeasures {
   };
 }
 
+/** New customers' part of the orders, what they brought in for all ad spend, and what each of their orders cost. */
+export function newCustomerRatios(mix: PurchaseMix | null) {
+  const spend = decimalToNumber(mix?.adSpend ?? null);
+  return {
+    share: newCustomerShare(mix?.first.orders ?? null, mix?.repeat.orders ?? null),
+    mer: ratio(decimalToNumber(mix?.first.netRevenue ?? null), spend),
+    cac: ratio(spend, mix?.first.orders ?? null),
+  };
+}
+
 export function OverviewPurchases({
   current,
   previous,
@@ -36,6 +49,8 @@ export function OverviewPurchases({
   currency: string | null;
 }) {
   const money = formatMoneyIn(currency);
+  const ratios = newCustomerRatios(current);
+  const earlier = newCustomerRatios(previous);
   const rows = (["first", "repeat", "unclassified"] as const).map((key) => {
     const measures = key === "unclassified" ? unclassified(current) : current?.[key];
     const baseline = key === "unclassified" ? unclassified(previous) : previous?.[key];
@@ -68,6 +83,35 @@ export function OverviewPurchases({
         title="New vs repeat purchases"
         description={`Published new- and repeat-customer order measures for the selected store, dates and sales channel. Counts are orders, not unique people. The balance is the headline total less both groups. Adjustments can affect revenue and counts independently, so the balance has no per-order average.${comparedTo ? ` Revenue change vs ${comparedTo}.` : ""}`}
       />
+      <div className={cn(kpiStrip, "sm:grid-cols-3")}>
+        <KpiCard
+          compact
+          label="New customer % of orders"
+          description="New-customer orders divided by new- and repeat-customer orders. It counts orders, not people."
+          value={formatPercent(ratios.share)}
+          deltas={
+            comparedTo
+              ? [kpiDelta(ratios.share, earlier.share, formatPercent, "neutral", `vs ${comparedTo}`)]
+              : undefined
+          }
+        />
+        <KpiCard
+          compact
+          label="New customer MER"
+          description="New-customer net revenue divided by all ad spend. This is a blended ratio, not ad-platform attributed ROAS."
+          value={formatMultiple(ratios.mer)}
+          deltas={
+            comparedTo ? [kpiDelta(ratios.mer, earlier.mer, formatMultiple, "higher", `vs ${comparedTo}`)] : undefined
+          }
+        />
+        <KpiCard
+          compact
+          label="Customer acquisition cost"
+          description="All ad spend divided by new-customer orders."
+          value={money(ratios.cac)}
+          deltas={comparedTo ? [kpiDelta(ratios.cac, earlier.cac, money, "lower", `vs ${comparedTo}`)] : undefined}
+        />
+      </div>
       <DataTable
         caption="New vs repeat purchases"
         paginate={false}

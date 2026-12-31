@@ -42,13 +42,15 @@ const BUSINESS_COLUMNS: Record<MetricGroup, readonly Metric[]> = {
     ["sessions", "Sessions"],
     ["gross", "Gross revenue"],
     ["discounts", "Discounts"],
-    ["demand", "Demand before returns"],
+    ["demand", "Revenue before refunds"],
     ["refunds", "Refunds"],
   ],
   efficiency: [
     ["revenue", "Net revenue"],
     ["spend", "Ad spend"],
     ["mer", "MER"],
+    ["new_customer_mer", "New customer MER"],
+    ["cac", "CAC"],
     ["cpo", "Spend / order"],
     ["cps", "Spend / session"],
     ["spend_share", "Spend / net revenue"],
@@ -57,6 +59,7 @@ const BUSINESS_COLUMNS: Record<MetricGroup, readonly Metric[]> = {
     ["first_revenue", "New purchase revenue"],
     ["first_orders", "New purchase orders"],
     ["first_average", "New purchase AOV"],
+    ["new_customer_share", "New customer % of orders"],
     ["repeat_revenue", "Repeat purchase revenue"],
     ["repeat_orders", "Repeat purchase orders"],
     ["repeat_average", "Repeat purchase AOV"],
@@ -137,22 +140,25 @@ export function BusinessTable({
   const workspaceWarning = workspaceProblem(workspace);
   // Ratios divide the numbers on screen, so they follow any workspace definition they read. Repeat revenue is a
   // part of standard net revenue, so its share is the exception.
-  const { revenue } = BUSINESS_WORKSPACE;
-  const replacedRevenue = workspace?.find((item) => item.metric === revenue.metric && item.state !== "standard");
+  const { revenue, repeat_revenue } = BUSINESS_WORKSPACE;
+  const replaced = workspaceFields(workspace);
   const purchasesNote =
-    group === "purchases" && replacedRevenue
+    group === "purchases"
       ? standardSectionNote(
-          { [revenue.metric]: replacedRevenue.revision },
-          "New and repeat revenue, including Repeat / net revenue,",
-          [revenue],
+          Object.fromEntries(
+            (workspace ?? []).flatMap((item) => (item.state === "standard" ? [] : [[item.metric, item.revision]])),
+          ),
+          replaced.has("first_revenue") || replaced.has("repeat_revenue")
+            ? "Repeat / net revenue"
+            : "New and repeat revenue, including Repeat / net revenue,",
+          [revenue, repeat_revenue],
         )
       : null;
   const workspaceNotes = [workspaceSummary(workspace), workspaceStandardNote(workspace), purchasesNote]
     .filter(Boolean)
     .join(" ");
   const columns: Metric[] = [...BUSINESS_COLUMNS[group]];
-  if (workspaceFields(workspace).has("conversion_rate") && group === "revenue")
-    columns.push(["conversion_rate", "Conversion rate"]);
+  if (replaced.has("conversion_rate") && group === "revenue") columns.push(["conversion_rate", "Conversion rate"]);
   const byPeriod = new Map(records.filter((row) => !row.is_total).map((row) => [row.period_date, row]));
   const movement = (row: BusinessRecord) => {
     const day = row.period_date;
@@ -192,9 +198,9 @@ export function BusinessTable({
                   values[key as keyof typeof values] as string | number | bigint | null,
                   ["orders", "first_orders", "repeat_orders", "sessions"].includes(key)
                     ? "count"
-                    : key === "mer"
+                    : ["mer", "new_customer_mer"].includes(key)
                       ? "multiple"
-                      : ["spend_share", "repeat_share", "conversion_rate"].includes(key)
+                      : ["spend_share", "repeat_share", "new_customer_share", "conversion_rate"].includes(key)
                         ? "percent"
                         : "money",
                   currency,
@@ -207,12 +213,14 @@ export function BusinessTable({
       <Disclosure summary="Metric definitions" variant="note">
         <p className="max-w-prose text-sm text-muted-foreground">
           Newest periods first. Weeks start Monday; edge weeks and months include only the selected dates. Totals cover
-          the full selection. Demand is the published gross revenue after discounts, before returns. Refunds and
+          the full selection. Revenue before refunds is the published gross revenue after discounts. Refunds and
           discounts retain their published signs. Orders are published order measures across every selected sales
           channel. AOV is net revenue divided by orders. New and repeat figures are order measures, not unique
-          customers; classification may not cover every order. MER uses net revenue. Ratios use period sums; missing or
-          zero denominators stay blank. A number with a workspace definition is read whole for each period, and ratios
-          divide the numbers shown.
+          customers; classification may not cover every order. New customer % of orders is new purchase orders divided
+          by new and repeat purchase orders. MER uses net revenue. New customer MER divides new purchase revenue by all
+          ad spend, and CAC divides all ad spend by new purchase orders. Ratios use period sums; missing or zero
+          denominators stay blank. A number with a workspace definition is read whole for each period, and ratios divide
+          the numbers shown.
         </p>
       </Disclosure>
     </section>

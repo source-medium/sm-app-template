@@ -84,8 +84,22 @@ describe("performance fixtures", () => {
   });
   it("uses ratio-of-sums, preserves missing inputs and refuses unsafe count ratios", () => {
     const business = present(sampleBusiness(filters).find((row) => row.is_total));
-    expect(businessRatios({ ...business, revenue: "100", spend: "40", orders: 5, sessions: 10n })).toMatchObject({
+    expect(
+      businessRatios({
+        ...business,
+        revenue: "100",
+        first_revenue: "60",
+        first_orders: 2,
+        repeat_orders: 6,
+        spend: "40",
+        orders: 5,
+        sessions: 10n,
+      }),
+    ).toMatchObject({
       mer: 2.5,
+      new_customer_mer: 1.5,
+      cac: 20,
+      new_customer_share: 0.25,
       cpo: 8,
       cps: 4,
       spend_share: 0.4,

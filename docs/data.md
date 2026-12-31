@@ -77,7 +77,8 @@ Grain and traps:
   with `sm_order_line_type = 'all_orders'`. Its legacy `cohort_month_*` fields are
   misleading: some published implementations sum them across every age.
 - The summary's `new_customer_count` did not reconcile to distinct first-purchase
-  customers. Check it before building acquisition ratios such as CAC on it.
+  customers. CAC divides ad spend by `new_customer_order_count`, the published
+  new-customer order measure, instead.
 - Summary order counts are published FLOAT64 order measures. They are not
   counts of valid orders in `obt_orders`, or of distinct customers.
 

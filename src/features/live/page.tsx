@@ -40,7 +40,7 @@ type LiveCard = { metric: string; label: string; better: Polarity };
 /** The lead chart's default measure: today's sales, set large over the chart, so no card repeats it. */
 const leadCard: LiveCard = {
   metric: "order_gross_revenue_after_discounts_summary",
-  label: "Gross after discounts",
+  label: "Revenue before refunds",
   better: "higher",
 };
 
@@ -53,6 +53,17 @@ export const liveCards: Record<Family, LiveCard[]> = {
     { metric: "order_count_summary", label: "Orders", better: "higher" },
     { metric: "new_customer_order_count_summary", label: "New customer orders", better: "higher" },
     { metric: "repeat_customer_order_count_summary", label: "Repeat customer orders", better: "higher" },
+    { metric: "new_customer_order_share_summary", label: "New customer % of orders", better: "neutral" },
+    {
+      metric: "new_customer_order_gross_revenue_after_discounts_summary",
+      label: "New customer revenue before refunds",
+      better: "higher",
+    },
+    {
+      metric: "repeat_customer_order_gross_revenue_after_discounts_summary",
+      label: "Repeat customer revenue before refunds",
+      better: "higher",
+    },
     { metric: "average_order_value_gross", label: "Average order value (gross)", better: "higher" },
     { metric: "order_gross_revenue_summary", label: "Gross checkout sales", better: "higher" },
     { metric: "order_discounts_summary", label: "Discounts", better: "neutral" },
@@ -61,6 +72,12 @@ export const liveCards: Record<Family, LiveCard[]> = {
   ads: [
     { metric: "total_ad_spend_summary", label: "Ad spend", better: "neutral" },
     { metric: "marketing_efficiency_ratio_gross_after_discounts_summary", label: "Provisional MER", better: "higher" },
+    {
+      metric: "marketing_efficiency_ratio_new_customers_gross_after_discounts_summary",
+      label: "New customer MER (gross)",
+      better: "higher",
+    },
+    { metric: "customer_acquisition_cost_summary", label: "Customer acquisition cost", better: "lower" },
     { metric: "total_ad_impressions", label: "Impressions", better: "higher" },
     { metric: "total_ad_clicks", label: "Clicks", better: "higher" },
     { metric: "click_through_rate", label: "Click-through rate", better: "higher" },
@@ -251,7 +268,14 @@ function FamilyBlock({
     <>
       {/* A family with nothing to show says why, without a card of dashes. */}
       {lead && lead.state !== "unavailable" && (
-        <div className={cn(kpiStrip, shown.length > 1 && "sm:grid-cols-2 lg:grid-cols-3")}>
+        <div
+          className={cn(
+            kpiStrip,
+            // Whole rows: threes when they fit, else fours; an odd last card takes the whole pair.
+            shown.length > 1 && "sm:grid-cols-2 sm:max-lg:[&>[data-slot=card]:last-child:nth-child(odd)]:col-span-2",
+            shown.length > 1 && (shown.length % 3 === 0 ? "lg:grid-cols-3" : "xl:grid-cols-4"),
+          )}
+        >
           {shown.map((card) => {
             const row = byMetric.get(card.metric);
             const format = (value: string | null) => formatLive(card.metric, value, lead.store_currency_code);

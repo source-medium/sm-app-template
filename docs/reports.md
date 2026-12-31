@@ -24,7 +24,13 @@ before comparing.
   changes across matched dates. It describes dates, not causes.
 - **New vs repeat purchases** sums the `new_customer_*` and `repeat_customer_*`
   order measures. They are not customer counts, and the two groups need not add
-  to the headline.
+  to the headline. Above them, **New customer % of orders** divides new-customer
+  orders by new- and repeat-customer orders
+  (`new_customer_order_share_summary`), **New customer MER** divides new-customer net
+  revenue by all ad spend
+  (`marketing_efficiency_ratio_new_customers_summary`), and **Customer
+  acquisition cost** divides all ad spend by new-customer orders
+  (`customer_acquisition_cost_summary`).
 - **Revenue and deductions** shows gross revenue, discounts and refunds with
   their published signs. Any gap to net revenue is an **Unreconciled
   difference**, not an invented category. Summary dates do not say when a refund
@@ -47,15 +53,24 @@ their short labels.
 
 The page leads with **today so far**: one chart of a metric's running total by
 local hour against the comparison day's, with today's value and change set large
-over it. It opens on gross after discounts; its menu offers every metric Live
+over it. It opens on revenue before refunds; its menu offers every metric Live
 has by hour. Each section below is a strip of compact cards; a card with hourly
 values carries a sparkline that opens its metric in the lead chart.
 
-| Section     | Shows                                                                                                                              | Needs connected in SourceMedium    |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| Sales       | Orders, new and repeat customer orders, average order value (gross), gross checkout sales, discounts                               | Shopify                            |
-| Sessions    | Sessions                                                                                                                           | GA4 (export or API) or Audiense    |
-| Advertising | Spend, **Provisional MER** (gross after discounts divided by ad spend), impressions, clicks, click-through rate and cost per click | Meta Ads, Google Ads or TikTok Ads |
+| Section     | Shows                                                                                                                                                             | Needs connected in SourceMedium    |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| Sales       | Orders and revenue before refunds, each also for new and repeat customers; new customer % of orders, average order value (gross), gross checkout sales, discounts | Shopify                            |
+| Sessions    | Sessions                                                                                                                                                          | GA4 (export or API) or Audiense    |
+| Advertising | Spend, Provisional MER, New customer MER (gross), customer acquisition cost, impressions, clicks, click-through rate, cost per click                              | Meta Ads, Google Ads or TikTok Ads |
+
+**Revenue before refunds** is gross revenue minus discounts for every order
+placed, cancelled ones included. **Provisional MER** divides it by ad spend, and **New
+customer MER (gross)** is the same for new customers' orders. Customer
+acquisition cost is all ad spend divided by new customers' orders.
+
+Live tells new from repeat customers by the order's position in its customer's
+Shopify history. An order without one, such as one the TikTok Shop connection
+delivers, counts toward all orders and neither group.
 
 Live uses one session source for each store and day. It prefers the GA4
 streaming export, then Audiense, then the GA4 Data API. For hours the Data API
@@ -76,9 +91,9 @@ itself. It has no date range or download.
 ## Performance tables
 
 Business performance (`rpt_executive_summary_daily`) has three metric groups:
-revenue and orders, marketing efficiency, and new and repeat purchases. Platform
-performance (`rpt_ad_performance_daily`) compares ad platforms, with one
-platform's detail or all combined. Both offer day, week or month rows over up to
+revenue and orders, marketing efficiency (with New customer MER and CAC), and
+new and repeat purchases. Platform performance (`rpt_ad_performance_daily`)
+compares ad platforms, with one platform's detail or all combined. Both offer day, week or month rows over up to
 a year, comparisons and a CSV with the measures and then the ratios the page
 divides them into. CPM, CPC and platform conversion rate leave out spend and
 conversions reported without impressions or clicks; the CSV's `delivered_`

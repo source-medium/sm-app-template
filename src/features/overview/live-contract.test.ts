@@ -217,6 +217,7 @@ describe("overview, live", () => {
       first: { netRevenue: "123456789012345678.123456789", orders: 1.5 },
       repeat: { netRevenue: "-0.01", orders: null },
       total: { netRevenue: "0.3", orders: 20.5 },
+      adSpend: "123456789012345678.123456789",
     });
     expect(data.summaries[0]?.sessions).toBe(9_007_199_254_741_000n);
     expect(data.days[0]?.sessions).toBe(9_007_199_254_740_993n);
