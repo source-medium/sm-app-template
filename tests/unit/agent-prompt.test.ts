@@ -160,6 +160,9 @@ describe("composeAgentPrompt", () => {
     expect(chat).toContain("base_revision=revision");
     expect(chat).toContain("request_id");
     expect(chat).toContain("identical");
+    expect(chat).toContain("If offered, include preview_route on read_app and submit_changes");
+    expect(chat).toContain("Show save_preview_url immediately");
+    expect(prompt).toContain("Only after all pass, confirm the same link is checked");
     expect(chat).not.toMatch(/get_git_access|AGENTS\.md|pnpm|clone/);
     expect(prompt).not.toMatch(/^- (Once you have the code, read|Read) AGENTS\.md/m);
     expect(prompt).toContain("In a checkout");
