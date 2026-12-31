@@ -164,6 +164,60 @@ it("hands off one saved edit to its checked page with filters and stops followin
   expect(request).toHaveBeenCalledTimes(2);
 });
 
+function navigationStart() {
+  const navigation = new EventTarget();
+  vi.stubGlobal("navigation", navigation);
+  return (url: string, downloadRequest: string | null = null) => {
+    const controller = new AbortController();
+    navigation.dispatchEvent(
+      Object.assign(new Event("navigate"), { destination: { url }, downloadRequest, signal: controller.signal }),
+    );
+    return controller;
+  };
+}
+
+it("never lets an earlier check cancel a new preview navigation, even across multiple polls", async () => {
+  const navigate = navigationStart();
+  const location = { href: current.replace("=1", "=" + "a".repeat(40)), replace: vi.fn() };
+  const checked = next.split("?")[0];
+  const pending = Promise.withResolvers<Response>();
+  request.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(Response.json({ next: checked }));
+  const stop = followPreview(location);
+  await tick();
+  // The old document still sees its original address until the new response commits.
+  const departure = navigate("https://control.example/apps/preview?commit=" + "b".repeat(40));
+  pending.resolve(Response.json({ next: checked }));
+  await tick();
+  await tick();
+  expect(location.replace).not.toHaveBeenCalled();
+  expect(request).toHaveBeenCalledTimes(1);
+  departure.abort();
+  await tick();
+  expect(location.replace).toHaveBeenCalledExactlyOnceWith(checked);
+  stop?.();
+});
+
+it("keeps following after a download or returning from another page", async () => {
+  const navigate = navigationStart();
+  const location = { href: current, replace: vi.fn() };
+  request.mockResolvedValueOnce(Response.json({ next: null })).mockResolvedValueOnce(Response.json({ next }));
+  const stop = followPreview(location);
+  navigate("https://one.sourcemedium.app/weekly/export");
+  await tick();
+  expect(request).toHaveBeenCalledTimes(1);
+  navigate("https://two.sourcemedium.app/weekly");
+  await tick();
+  expect(request).toHaveBeenCalledTimes(1);
+  window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+  navigate("https://two.sourcemedium.app/weekly", "report.csv");
+  // A server can also send Content-Disposition without a download attribute.
+  navigate("https://files.example/weekly/export");
+  navigate("mailto:contact@example.org");
+  await tick();
+  expect(location.replace).toHaveBeenCalledExactlyOnceWith(next);
+  stop?.();
+});
+
 it("discards a late answer after another save opens on the same report", async () => {
   const location = { href: current.replace("=1", "=" + "a".repeat(40)), replace: vi.fn() };
   request.mockImplementationOnce(async () => {
