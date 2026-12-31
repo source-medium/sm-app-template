@@ -262,5 +262,21 @@
     "dependsOn": [],
     "verify": "Run pnpm test tests/components/report-action.test.tsx tests/components/top-bar.test.tsx tests/unit/agent-prompt.test.ts tests/unit/home-redirect.test.ts. In a copy you run yourself, copy a prompt and check that nothing is sent to /__sm/event.",
     "custom": "A copy you host yourself sends nothing, so you can take only the home page change. If SourceMedium hosts your app, call reportAction from your own prompt, measure and table controls."
+  },
+  {
+    "id": "live-delayed-numbers",
+    "level": "recommended",
+    "why": "When the hourly update is over three hours late, Today keeps the last numbers and says what time they are from. They used to go blank.",
+    "files": [
+      "contracts/live-hourly-v1/readers.json",
+      "src/features/live/status.ts",
+      "src/features/live/page.tsx",
+      "src/features/live/status.test.ts",
+      "src/features/live/live-contract.test.ts",
+      "docs/reports.md"
+    ],
+    "dependsOn": [],
+    "verify": "Run pnpm test src/features/live. Open Today (Live) and check that each section shows its numbers, with no delayed line while the hourly update is on time.",
+    "custom": "Copy the contract file whole. If you wrote your own Live page, show liveDelayedLine wherever you show a section's numbers."
   }
 ]
