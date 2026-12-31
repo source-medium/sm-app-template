@@ -278,5 +278,14 @@
     "dependsOn": [],
     "verify": "Run pnpm test src/features/live. Open Today (Live) and check that each section shows its numbers, with no delayed line while the hourly update is on time.",
     "custom": "Copy the contract file whole. If you wrote your own Live page, show liveDelayedLine wherever you show a section's numbers."
+  },
+  {
+    "id": "preview-navigation-priority",
+    "level": "recommended",
+    "why": "When you open another preview in the same tab, the previous preview can finish checking and take you back to the older edit. Browsers with the Navigation API now give the new link priority.",
+    "files": ["src/components/shell/follow-preview.tsx", "tests/components/follow-preview.test.tsx"],
+    "dependsOn": ["follow-saved-edit"],
+    "verify": "Run pnpm test tests/components/follow-preview.test.tsx. Open a second preview link in the same tab while the first is checking. Confirm the second preview stays open.",
+    "custom": "Pause automatic redirects while the browser opens a different preview. Resume if that navigation is canceled or the original page is restored."
   }
 ]

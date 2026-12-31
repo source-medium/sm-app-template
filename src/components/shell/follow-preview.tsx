@@ -3,6 +3,18 @@
 import { useEffect, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 
+function sameReportOnAnotherHost(page: URL, target: URL) {
+  return (
+    target.protocol === "https:" &&
+    !target.username &&
+    !target.password &&
+    !target.port &&
+    target.pathname === page.pathname &&
+    target.hostname !== page.hostname &&
+    target.hostname.slice(target.hostname.indexOf(".")) === page.hostname.slice(page.hostname.indexOf("."))
+  );
+}
+
 /**
  * Only a personal preview opened in follow mode gets this component.
  * Ask the gateway about the selected report, never a branch supplied by the page.
@@ -32,9 +44,37 @@ export function followPreview(location: Pick<Location, "href" | "replace">, onSt
     return same && !signal.aborted ? page : null;
   };
   if (!followed()) return;
+  // A different preview opens on another origin. Until it commits, location.href
+  // still names this one and a late replace() would cancel the user's click.
+  let departure: AbortSignal | undefined;
+  if ("navigation" in window && window.navigation instanceof EventTarget) {
+    const navigate = (event: Event) => {
+      const { destination, downloadRequest, signal } = event as Event & {
+        destination: { url: string };
+        downloadRequest: string | null;
+        signal: AbortSignal;
+      };
+      // Only pause for a saved link or the report on another preview host.
+      // An unrelated download can finish without canceling its navigation.
+      if (downloadRequest !== null) return;
+      const target = new URL(destination.url);
+      const savedLink =
+        target.protocol === "https:" && target.origin !== initial.origin && target.pathname === "/apps/preview";
+      if (savedLink || sameReportOnAnotherHost(initial, target)) departure = signal;
+    };
+    window.navigation.addEventListener("navigate", navigate, { signal });
+    window.addEventListener(
+      "pageshow",
+      (event) => {
+        if (event.persisted) departure = undefined;
+      },
+      { signal },
+    );
+  }
+  const active = () => !document.hidden && (!departure || departure.aborted);
   async function check() {
     if (!followed()) return;
-    if (!document.hidden) {
+    if (active()) {
       try {
         const result = await fetch(`/__sm/preview?${params}`, {
           signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
@@ -48,18 +88,12 @@ export function followPreview(location: Pick<Location, "href" | "replace">, onSt
         if (result.ok) {
           const { next } = await result.json();
           const page = followed();
-          if (next && page && !document.hidden) {
+          if (next && page && active()) {
             const url = new URL(next);
             if (
-              url.protocol === "https:" &&
-              !url.username &&
-              !url.password &&
-              !url.port &&
-              url.pathname === pathname &&
+              sameReportOnAnotherHost(page, url) &&
               url.search === (mode === "1" ? "?sm_follow=1" : "") &&
-              !url.hash &&
-              url.hostname !== page.hostname &&
-              url.hostname.slice(url.hostname.indexOf(".")) === page.hostname.slice(page.hostname.indexOf("."))
+              !url.hash
             ) {
               for (const [name, value] of page.searchParams)
                 if (name !== "sm_follow") url.searchParams.append(name, value);
