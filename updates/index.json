@@ -236,5 +236,31 @@
     "dependsOn": [],
     "verify": "Run pnpm test tests/components/follow-preview.test.tsx tests/unit/agent-prompt.test.ts. Open a working preview from chat and change a filter. Check that it carries over once, even if you make another edit.",
     "custom": "Keep your own navigation. Follow a saved commit only to its checked report. Leave ordinary preview links pinned."
+  },
+  {
+    "id": "hosted-usage-events",
+    "level": "optional",
+    "why": "In an app SourceMedium hosts, SourceMedium records when someone copies a prompt, switches a chart's measure or opens its table, never what the prompt says. A link to the home page also keeps its store and campaign parameters.",
+    "files": [
+      "src/lib/analytics.ts",
+      "src/app/layout.tsx",
+      "src/app/page.tsx",
+      "src/app/(app)/connection/page.tsx",
+      "src/components/charts/chart-card.tsx",
+      "src/components/charts/metric-chart.tsx",
+      "src/components/shell/agent-prompt.tsx",
+      "src/components/shell/top-bar.tsx",
+      "src/lib/agent-prompt.ts",
+      "src/lib/config/env.server.ts",
+      "src/lib/use-copy.ts",
+      "tests/components/report-action.test.tsx",
+      "tests/components/top-bar.test.tsx",
+      "tests/unit/agent-prompt.test.ts",
+      "tests/unit/home-redirect.test.ts",
+      "docs/managed.md"
+    ],
+    "dependsOn": [],
+    "verify": "Run pnpm test tests/components/report-action.test.tsx tests/components/top-bar.test.tsx tests/unit/agent-prompt.test.ts tests/unit/home-redirect.test.ts. In a copy you run yourself, copy a prompt and check that nothing is sent to /__sm/event.",
+    "custom": "A copy you host yourself sends nothing, so you can take only the home page change. If SourceMedium hosts your app, call reportAction from your own prompt, measure and table controls."
   }
 ]

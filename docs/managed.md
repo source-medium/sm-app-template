@@ -318,6 +318,21 @@ channels, keeps standard definitions. Sample data,
 self-hosted BigQuery and Live are always standard. A customer-maintained copy
 needs this template update.
 
+## Product analytics
+
+SourceMedium's hosting records how a hosted app is used, the way it records
+the rest of SourceMedium: which reports people open, client navigations and
+exports, seen by the hosting gateway, plus three in-page actions the app
+reports itself (`src/lib/analytics.ts`): copying a **Vibe code** prompt,
+switching a chart's measure and opening a chart's table. Each names the page
+path and short labels such as the measure's key, never row values, filter
+values or prompt text. The app sends them to its own origin's `/__sm/event`
+only when the root layout marks SourceMedium hosting; the gateway decides who
+they belong to. SourceMedium also records that someone allowed editing, or
+saved, published or undid a change, never what the change says. A copy you run
+yourself sends nothing and needs no key, so there is nothing to remove from a
+fork.
+
 ## Local development
 
 An admin or editor of the workspace runs, in the app's folder:
