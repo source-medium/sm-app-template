@@ -221,5 +221,20 @@
     "dependsOn": [],
     "verify": "Run pnpm test tests/components/app-sidebar.test.tsx. Switch stores and check that Needs data updates without moving focus from an unchanged report link.",
     "custom": "Keep your navigation links mounted. Key the availability check’s Suspense boundary by server request so the next report can open immediately. Reuse labels only for the same store and scope."
+  },
+  {
+    "id": "follow-saved-edit",
+    "level": "recommended",
+    "why": "An open working preview can switch to the checked report for the same save and keep the filters you selected.",
+    "files": [
+      "src/components/shell/follow-preview.tsx",
+      "tests/components/follow-preview.test.tsx",
+      "src/lib/agent-prompt.ts",
+      "tests/unit/agent-prompt.test.ts",
+      "docs/managed.md"
+    ],
+    "dependsOn": [],
+    "verify": "Run pnpm test tests/components/follow-preview.test.tsx tests/unit/agent-prompt.test.ts. Open a working preview from chat and change a filter. Check that it carries over once, even if you make another edit.",
+    "custom": "Keep your own navigation. Follow a saved commit only to its checked report. Leave ordinary preview links pinned."
   }
 ]
