@@ -70,8 +70,7 @@ Removing `stores` also removes the All stores picker option when its `scope: "al
 
 Unused sample images live in `public/sample-creatives/`; delete them with
 Creatives.
-The Products example owns `public/sample-products/` and its generation prompts in
-`docs/images/sample-product-prompts.json`; remove them with Products.
+The Products example owns `public/sample-products/`; remove it with Products.
 Both folders also hold SourceMedium's public demo media: when you delete either,
 delete `contracts/demo-media-v1/` and `tests/static/demo-media.test.ts` too.
 

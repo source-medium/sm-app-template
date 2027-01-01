@@ -289,6 +289,15 @@
     "custom": "Pause automatic redirects while the browser opens a different preview. Resume if that navigation is canceled or the original page is restored."
   },
   {
+    "id": "es-toolkit-advisory",
+    "level": "recommended",
+    "why": "Updates es-toolkit, which the charts use, past a high-severity security advisory (CVE-2026-144776). The charts never call the affected function, so this only keeps your copy clear of it.",
+    "files": ["pnpm-lock.yaml"],
+    "dependsOn": [],
+    "verify": "Run pnpm install --frozen-lockfile, then pnpm audit --prod. Confirm es-toolkit is not listed and the Overview charts still draw.",
+    "custom": "If you added or changed packages, keep your own lockfile and update es-toolkit in it to 1.53.1 or later."
+  },
+  {
     "id": "order-items-refunded-sign",
     "level": "recommended",
     "why": "An order's details show one refunded item as 1. They used to show -1. Sample orders now show discounts and refunds as negative amounts, as real orders do.",
