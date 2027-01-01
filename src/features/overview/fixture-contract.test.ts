@@ -221,6 +221,7 @@ describe("overview fixture contract", () => {
         first: { netRevenue: "0.3", orders: 3 },
         repeat: { netRevenue: "-0.4", orders: 0 },
         total: { netRevenue: data.totals?.netRevenue, orders: 220 },
+        adSpend: data.totals?.adSpend,
       });
       expect(data.totals?.orders).toBe(220);
     }
@@ -231,6 +232,7 @@ describe("overview fixture contract", () => {
       first: { netRevenue: null, orders: null },
       repeat: { netRevenue: null, orders: null },
       total: { netRevenue: missing.totals?.netRevenue, orders: missing.totals?.orders },
+      adSpend: missing.totals?.adSpend,
     });
   });
 

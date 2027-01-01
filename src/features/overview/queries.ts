@@ -70,8 +70,16 @@ export type OverviewFilters = ReportFilters & { channel?: string | null; grain?:
 export type OverviewDay = OverviewMeasures & { date: string };
 
 export type PurchaseMeasures = { netRevenue: string | null; orders: number | null };
-/** New and repeat orders, and the standard totals they reconcile against for the unclassified balance. */
-export type PurchaseMix = { first: PurchaseMeasures; repeat: PurchaseMeasures; total: PurchaseMeasures };
+/**
+ * New and repeat orders, the standard totals they reconcile against for the unclassified balance, and the standard ad
+ * spend New customer MER and customer acquisition cost divide by.
+ */
+export type PurchaseMix = {
+  first: PurchaseMeasures;
+  repeat: PurchaseMeasures;
+  total: PurchaseMeasures;
+  adSpend: string | null;
+};
 
 export type RevenueDeductions = {
   gross: string | null;

@@ -110,6 +110,16 @@ export const OVERVIEW_STANDARD_SECTIONS = {
     { metric: SUMMARY_CATALOG_METRICS.order_count, label: "Orders", kind: "number" },
     { metric: SUMMARY_CATALOG_METRICS.new_customer_order_count, label: "New-customer orders", kind: "number" },
     { metric: SUMMARY_CATALOG_METRICS.repeat_customer_order_count, label: "Repeat-customer orders", kind: "number" },
+    { metric: SUMMARY_CATALOG_METRICS.new_customer_order_net_revenue, label: "New-customer revenue", kind: "money" },
+    {
+      metric: SUMMARY_CATALOG_METRICS.repeat_customer_order_net_revenue,
+      label: "Repeat-customer revenue",
+      kind: "money",
+    },
+    { metric: SUMMARY_CATALOG_METRICS.ad_spend, label: "Ad spend", kind: "money" },
+    { metric: SUMMARY_CATALOG_RATIOS.new_customer_mer, label: "New customer MER", kind: "number" },
+    { metric: SUMMARY_CATALOG_RATIOS.cac, label: "Customer acquisition cost", kind: "number" },
+    { metric: SUMMARY_CATALOG_RATIOS.new_customer_share, label: "New customer % of orders", kind: "number" },
   ],
 } as const satisfies Record<string, readonly Replaceable[]>;
 

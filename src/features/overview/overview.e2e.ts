@@ -513,7 +513,8 @@ test("overview: a channel applies by itself while a date draft waits, and invali
   }
   await page.getByRole("form", { name: "Report filters" }).getByRole("button", { name: "Apply", exact: true }).click();
   await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
-  await expect(page.locator('[data-slot="kpi-value"]')).toHaveCount(6);
+  const totals = page.getByRole("region", { name: "Period totals" });
+  await expect(totals.locator('[data-slot="kpi-value"]')).toHaveCount(4);
 });
 
 test("overview: the first KPI and full-width chart notes are readable on a phone", async ({ page }) => {
