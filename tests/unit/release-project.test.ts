@@ -28,7 +28,6 @@ describe("releaseProject", () => {
       ".wrangler",
       ".git",
       ".sm",
-      ".agent-tools",
       ".pnpm-store",
       "playwright-report",
       "test-results",
