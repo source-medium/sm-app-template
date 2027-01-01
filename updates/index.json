@@ -312,12 +312,23 @@
     "custom": "If you show order_refund_quantity anywhere else, put a minus sign in front of it: the warehouse stores refunded quantities as negative numbers."
   },
   {
+    "id": "new-customer-metrics",
+    "level": "recommended",
+    "why": "Adds the published definitions of new customer MER, CAC, new customer share of orders and new and repeat customer revenue, so Explore your data lists them and Live can read them. No number on an existing report changes.",
+    "files": [
+      "contracts/dashboard-metrics-v1/definitions.json",
+      "contracts/live-hourly-v1/readers.json",
+      "src/features/data/data.e2e.ts"
+    ],
+    "dependsOn": [],
+    "verify": "Run pnpm schema rpt_live_executive_summary_hourly and check that it lists new_and_repeat_customer_order_count. Then run pnpm test src/features/live src/features/data and open Today (Live).",
+    "custom": "Copy both contract files whole. If your warehouse has Live but not that column yet, wait for its next delivery: the new Live queries read it."
+  },
+  {
     "id": "new-customer-mer",
     "level": "recommended",
     "why": "See what new customers bring in for your ad spend: New customer MER, customer acquisition cost and new customer % of orders on Overview, Performance tables and Today, with today's revenue split into new and repeat customers. Gross after discounts and Demand before returns are now both called Revenue before refunds, because they are the same number.",
     "files": [
-      "contracts/live-hourly-v1/readers.json",
-      "contracts/dashboard-metrics-v1/definitions.json",
       "app.config.ts",
       "src/lib/summary-measures.ts",
       "src/features/live/sql.ts",
@@ -338,8 +349,8 @@
       "docs/reports.md",
       "docs/data.md"
     ],
-    "dependsOn": ["live-delayed-numbers"],
+    "dependsOn": ["live-delayed-numbers", "new-customer-metrics"],
     "verify": "Run pnpm test src/features/live src/features/overview src/features/performance tests/unit/dashboard-workspace.test.ts. Open Today (Live) and check that New customer MER (gross), Customer acquisition cost and New customer % of orders show a number for a store with orders and ad spend.",
-    "custom": "Copy the contract files whole. New customer MER is new-customer net revenue divided by all ad spend, so keep your own ROAS from ad platforms under a different name."
+    "custom": "New customer MER is new-customer net revenue divided by all ad spend, so keep your own ROAS from ad platforms under a different name."
   }
 ]
