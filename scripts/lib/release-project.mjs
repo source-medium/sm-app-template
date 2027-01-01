@@ -19,7 +19,6 @@ export function releaseProject(source) {
           ".wrangler",
           ".git",
           ".sm",
-          ".agent-tools",
           ".pnpm-store",
           "playwright-report",
           "test-results",

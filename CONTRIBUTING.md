@@ -13,10 +13,8 @@ workflow.
 
 ## SourceMedium maintainers
 
-SourceMedium maintainer cloud-agent setup (customer copies keep their own
-access): [docs/cloud-agents.md](docs/cloud-agents.md). Use the portable
-`python3 scripts/agent_env.py` bootstrap and the dedicated Observer or Operator
-environment; bootstrap must never invoke `doctor`.
+`.agent-env.json` tells SourceMedium's own cloud agents how to set up and check
+this repository. Customer copies do not need it.
 
 Merging to `main` publishes the template. Urchin follows `main` for hosted
 template apps (internal workspaces as canaries first, customers after their
@@ -70,11 +68,6 @@ so never replace a shot with warehouse data. Name one or more images to retake
 only those. Shots live in `scripts/readme-images.ts`; when you add or remove
 one, update the README's image and alt text with it.
 
-The tours end on a change a coding agent made. To show it running, they also
-build a throwaway copy of the app with `scripts/lib/readme-tour-change.patch`
-applied. If the patch no longer applies, redo that change against the current
-Overview and save its `git diff` there.
-
 ## Rules for changes
 
 - Follow [AGENTS.md](AGENTS.md); its five rules apply to template code too.
@@ -97,13 +90,10 @@ Overview and save its `git diff` there.
 
 ## Releases
 
-No stable tag or GitHub release has been published yet. Follow the open gates
-in [release readiness](docs/maintainers/release-readiness.md) before claiming v1 readiness.
+No stable tag or GitHub release has been published yet. Close the
+[open gates](docs/maintainers/release-readiness.md#open-gates) before claiming v1 readiness, and
+run the [release checklist](docs/maintainers/release-readiness.md#release-checklist) before each release.
 Releases will be GitHub releases with semantic version tags. The release notes
 list every changed file that carries a "Template version" header, any change
 to configuration or the deploy flow, and the tested versions of Node.js,
 Next.js, vinext, cf, and the Workers compatibility date.
-Before a release: `pnpm check`, `pnpm test:e2e`, `pnpm test:secrets`,
-`pnpm build:cloudflare && pnpm smoke:worker`, a review of `pnpm audit` for
-anything that reaches the Worker bundle, and a scan of the repository for
-private URLs, customer identifiers, values, and credentials.

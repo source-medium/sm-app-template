@@ -1,22 +1,16 @@
 /**
- * Retakes the screenshots and animated tours README.md shows, into docs/images:
+ * Retakes the screenshots README.md shows, into docs/images:
  *
  *   pnpm readme-images [<name> ...]
  *
  * Builds the app and reads only sample data, so no shot can come from a warehouse.
- * Fixed store and dates keep a retake comparable with the last one. The tours
- * need cwebp and webpmux (macOS: brew install webp).
+ * Fixed store and dates keep a retake comparable with the last one.
  */
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { chromium, type Browser, type Locator, type Page } from "@playwright/test";
-import { buildChangedApp } from "./lib/changed-app";
-import { hideAdminLink, recordTour } from "./lib/readme-tour";
 import {
   assertPortFree,
   buildSampleApp,
-  CHANGED_ORIGIN,
   LOADING_SELECTOR,
   ORIGIN,
   serveSampleApp,
@@ -184,6 +178,14 @@ async function mat(target: Locator, pad: number) {
   return { x: box.x - pad, y: box.y - pad, width: box.width + 2 * pad, height: box.height + 2 * pad };
 }
 
+/** The way back to SourceMedium's admin means nothing to a reader who has not signed up. */
+async function hideAdminLink(app: Page): Promise<void> {
+  // By text, not by role: an open drawer takes the sidebar out of the accessibility tree.
+  await app
+    .locator("a", { hasText: "SourceMedium Admin" })
+    .evaluateAll((links) => links.forEach((link) => ((link.closest("li") ?? link).style.display = "none")));
+}
+
 async function take(browser: Browser, shot: Shot): Promise<void> {
   const [width, height] = shot.size ?? [1440, 900];
   const context = await browser.newContext({
@@ -218,51 +220,29 @@ async function take(browser: Browser, shot: Shot): Promise<void> {
   }
 }
 
-/** The animated tours, named like the shots so one command retakes any of them. */
-const TOURS = [
-  { name: "reel-light", theme: "light" },
-  { name: "reel-dark", theme: "dark" },
-] as const;
-
 async function main(): Promise<void> {
   const names = process.argv.slice(2);
-  const known: string[] = [...TOURS, ...SHOTS].map(({ name }) => name);
+  const known = SHOTS.map(({ name }) => name);
   const unknown = names.filter((name) => !known.includes(name));
   if (unknown.length) {
     throw new Error(`Unknown image ${unknown.join(", ")}; the names are ${known.join(", ")}.`);
   }
-  const wanted = ({ name }: { name: string }) => !names.length || names.includes(name);
-  const tours = TOURS.filter(wanted);
   await assertPortFree();
-  if (tours.length) await assertPortFree(CHANGED_ORIGIN);
   buildSampleApp();
-  const servers = [await serveSampleApp()];
-  // The tours end on a second copy of the app with their change applied, thrown away afterwards.
-  const changed = tours.length ? mkdtempSync(join(tmpdir(), "readme-tour-app-")) : undefined;
-  const stop = () => {
-    for (const server of servers) stopSampleApp(server);
-    if (changed) rmSync(changed, { recursive: true, force: true });
-  };
+  const server = await serveSampleApp();
   const interrupted = () => {
-    stop();
+    stopSampleApp(server);
     process.exit(130);
   };
   process.once("SIGINT", interrupted);
   process.once("SIGTERM", interrupted);
   let browser: Browser | undefined;
   try {
-    if (changed) {
-      buildChangedApp(changed);
-      servers.push(await serveSampleApp(changed, CHANGED_ORIGIN));
-    }
     browser = await chromium.launch();
-    for (const shot of SHOTS.filter(wanted)) await take(browser, shot);
-    for (const { name, theme } of tours) {
-      await recordTour(browser, theme, resolve(IMAGES, `${name}.webp`));
-    }
+    for (const shot of SHOTS) if (!names.length || names.includes(shot.name)) await take(browser, shot);
   } finally {
     await browser?.close();
-    stop();
+    stopSampleApp(server);
   }
 }
 

@@ -77,6 +77,8 @@ describe("orders, live", () => {
     expect(await getOrderDetail("store-1", { processedLocal: "2026-10-04T13:22:11", key: "k" })).toBeNull();
     const submit = fake.submitted(0);
     expect(submit.query).toContain("order_processed_at_local_datetime = @processed_at");
+    // The warehouse stores refunded quantities as negative numbers.
+    expect(submit.query).toContain("-order_refund_quantity AS refunded_items");
   });
 });
 

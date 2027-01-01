@@ -95,7 +95,6 @@ export function creditedBy(dimension: (typeof MTA_DIMENSIONS)[number]) {
 
 /** Journeys need at least this many distinct values of the dimension; 1 keeps every journey its split can credit. */
 export const MIN_VALUE_CHOICES = ["1", "2", "3", "4", "5"] as const;
-export type MinValues = (typeof MIN_VALUE_CHOICES)[number];
 /** Journeys with this many distinct values or more share one depth bucket. */
 export const DEPTH_CAP = 10;
 /** Depth buckets run from 0 (an attributable journey with no counted value) to DEPTH_CAP. */

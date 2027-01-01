@@ -37,10 +37,12 @@ checks use no local ports.
 
 - Record the commit, dependency versions, commands and results in the release
   notes. Check Linux and Windows CI on the final commit.
+- Review `pnpm audit` for anything that reaches the Worker bundle, and explain any
+  advisory you leave open in the release notes.
 - After changes to the shared shell or test infrastructure, test removal of each
   example and of all examples.
-- Scan tracked files and history for credentials, customer identifiers and
-  private URLs. Keep the MIT license and working support and security links.
+- Scan tracked files and history for credentials, customer identifiers, customer
+  values and private URLs. Keep the MIT license and working support and security links.
 - After deployment-config changes, redeploy a sample Worker with
   `pnpm run deploy`. Verify the encrypted password and the store declared in
   `worker-settings.json` by using allowed-store pages and exports and checking

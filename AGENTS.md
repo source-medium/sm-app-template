@@ -80,8 +80,8 @@ contracts/                    SourceMedium's contracts, copied byte for byte (ne
 docs/                         Guides (index below)
 ```
 
-Never edit SourceMedium's copied files: `contracts/*` (except `contracts/demo-media-v1/`, see CONTRIBUTING.md),
-`scripts/agent_env.py` and `.agent-tools.json`. SourceMedium replaces them whole.
+Never edit SourceMedium's copied files: `contracts/*` (except `contracts/demo-media-v1/`, see CONTRIBUTING.md).
+SourceMedium replaces them whole.
 
 ## The five rules
 
@@ -237,7 +237,7 @@ acts for a person needs a real per-person authorization design first.
 - `docs/data.md`: relations, SQL, money, dates, comparisons, cache; `docs/reports.md`: what each report counts.
 - `docs/reconciliation.md`: checking a number; `docs/removing-the-example.md`: deleting views; `docs/prompts.md`: composer context and starter prompts.
 - Self-hosted copies only: `docs/cloud.md`, `docs/connect.md`, `docs/auth.md`, `docs/setup.md`; `docs/operations.md`: errors and secrets.
-- `CONTRIBUTING.md`, `docs/maintainers/`: SourceMedium maintainer work (cloud agents, release checklist, demo media); not customer setup.
+- `CONTRIBUTING.md`, `docs/maintainers/`: SourceMedium maintainer work (release checklist, demo media); not customer setup.
 - `PRODUCT.md`, `DESIGN.md`: who the app serves and how it looks; follow them when you add or restyle a view. `pnpm ui-capture --out <dir>` screenshots the views on sample data for a design review.
 
 <!-- BEGIN:nextjs-agent-rules -->

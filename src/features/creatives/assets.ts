@@ -126,7 +126,6 @@ export const ASSET_PARAMS = ["view", "channel", "role", "entity", "ad", "back", 
 
 /** Reports other than Creative performance that link to one ad's assets, and where Back returns for each. */
 export const ASSET_RETURNS = ["mta"] as const;
-export type AssetReturn = (typeof ASSET_RETURNS)[number];
 
 /**
  * Creative performance's own parameters that the asset view also uses (its layout and its ad platform),
