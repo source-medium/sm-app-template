@@ -12,6 +12,9 @@ import { workspaceColumns, workspaceProblem } from "@/lib/data/workspace-metrics
 const BUSINESS_RATIOS = {
   average: "net_revenue_per_order",
   mer: "mer",
+  new_customer_mer: "new_customer_mer",
+  cac: "customer_acquisition_cost",
+  new_customer_share: "new_customer_fraction_of_orders",
   cpo: "spend_per_order",
   cps: "spend_per_session",
   spend_share: "spend_fraction_of_net_revenue",

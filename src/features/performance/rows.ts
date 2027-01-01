@@ -66,6 +66,12 @@ export type BusinessRecord = Omit<z.output<typeof BusinessRow>, "sessions"> & {
   sessions: bigint | number | null;
   /** A workspace's own MER for the period; absent unless the workspace replaces it. */
   mer?: number | null;
+  /** A workspace's own New customer MER for the period; absent unless the workspace replaces it. */
+  new_customer_mer?: number | null;
+  /** A workspace's own customer acquisition cost for the period; absent unless the workspace replaces it. */
+  cac?: number | null;
+  /** A workspace's own new customer % of orders for the period; absent unless the workspace replaces it. */
+  new_customer_share?: number | null;
   /** A workspace's own average order value for the period; absent unless the workspace replaces it. */
   average?: number | null;
   /** A workspace's own conversion rate for the period (SUMMARY_CATALOG_RATIOS); absent unless the workspace replaces it. */
@@ -79,11 +85,25 @@ export type BusinessRecord = Omit<z.output<typeof BusinessRow>, "sessions"> & {
 export const BUSINESS_WORKSPACE = {
   gross: { metric: SUMMARY_CATALOG_METRICS.order_gross_revenue, label: "Gross revenue", kind: "money" },
   discounts: { metric: SUMMARY_CATALOG_METRICS.order_discounts, label: "Discounts", kind: "money" },
-  demand: { metric: SUMMARY_CATALOG_METRICS.order_gross_revenue_after_discounts, label: "Demand", kind: "money" },
+  demand: {
+    metric: SUMMARY_CATALOG_METRICS.order_gross_revenue_after_discounts,
+    label: "Revenue before refunds",
+    kind: "money",
+  },
   refunds: { metric: SUMMARY_CATALOG_METRICS.order_refunds, label: "Refunds", kind: "money" },
   revenue: { metric: SUMMARY_CATALOG_METRICS.order_net_revenue, label: "Net revenue", kind: "money" },
   spend: { metric: SUMMARY_CATALOG_METRICS.ad_spend, label: "Ad spend", kind: "money" },
   orders: { metric: SUMMARY_CATALOG_METRICS.order_count, label: "Orders", kind: "number" },
+  first_revenue: {
+    metric: SUMMARY_CATALOG_METRICS.new_customer_order_net_revenue,
+    label: "New purchase revenue",
+    kind: "money",
+  },
+  repeat_revenue: {
+    metric: SUMMARY_CATALOG_METRICS.repeat_customer_order_net_revenue,
+    label: "Repeat purchase revenue",
+    kind: "money",
+  },
   first_orders: {
     metric: SUMMARY_CATALOG_METRICS.new_customer_order_count,
     label: "New purchase orders",
@@ -96,6 +116,19 @@ export const BUSINESS_WORKSPACE = {
   },
   sessions: { metric: SUMMARY_CATALOG_METRICS.website_sessions, label: "Sessions", kind: "integer" },
   mer: { metric: SUMMARY_CATALOG_RATIOS.mer, label: "MER", kind: "number", otherwise: "ratio" },
+  new_customer_mer: {
+    metric: SUMMARY_CATALOG_RATIOS.new_customer_mer,
+    label: "New customer MER",
+    kind: "number",
+    otherwise: "ratio",
+  },
+  cac: { metric: SUMMARY_CATALOG_RATIOS.cac, label: "CAC", kind: "number", otherwise: "ratio" },
+  new_customer_share: {
+    metric: SUMMARY_CATALOG_RATIOS.new_customer_share,
+    label: "New customer % of orders",
+    kind: "number",
+    otherwise: "ratio",
+  },
   average: { metric: SUMMARY_CATALOG_RATIOS.average, label: "Average order value", kind: "number", otherwise: "ratio" },
   conversion_rate: {
     metric: SUMMARY_CATALOG_RATIOS.conversion_rate,

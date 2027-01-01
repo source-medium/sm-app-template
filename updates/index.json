@@ -323,5 +323,34 @@
     "dependsOn": [],
     "verify": "Run pnpm schema rpt_live_executive_summary_hourly and check that it lists new_and_repeat_customer_order_count. Then run pnpm test src/features/live src/features/data and open Today (Live).",
     "custom": "Copy both contract files whole. If your warehouse has Live but not that column yet, wait for its next delivery: the new Live queries read it."
+  },
+  {
+    "id": "new-customer-mer",
+    "level": "recommended",
+    "why": "See what new customers bring in for your ad spend: New customer MER, customer acquisition cost and new customer % of orders on Overview, Performance tables and Today, with today's revenue split into new and repeat customers. Gross after discounts and Demand before returns are now both called Revenue before refunds, because they are the same number.",
+    "files": [
+      "app.config.ts",
+      "src/lib/summary-measures.ts",
+      "src/features/live/sql.ts",
+      "src/features/live/page.tsx",
+      "src/features/live/sample.ts",
+      "src/features/live/fixture-contract.test.ts",
+      "src/features/live/live-contract.test.ts",
+      "src/features/overview/metrics.ts",
+      "src/features/overview/purchases.tsx",
+      "src/features/overview/purchases.test.tsx",
+      "src/features/overview/queries.ts",
+      "src/features/overview/rows.ts",
+      "src/features/performance/download.ts",
+      "src/features/performance/measures.ts",
+      "src/features/performance/rows.ts",
+      "src/features/performance/tables.tsx",
+      "tests/unit/dashboard-workspace.test.ts",
+      "docs/reports.md",
+      "docs/data.md"
+    ],
+    "dependsOn": ["live-delayed-numbers", "new-customer-metrics"],
+    "verify": "Run pnpm test src/features/live src/features/overview src/features/performance tests/unit/dashboard-workspace.test.ts. Open Today (Live) and check that New customer MER (gross), Customer acquisition cost and New customer % of orders show a number for a store with orders and ad spend.",
+    "custom": "New customer MER is new-customer net revenue divided by all ad spend, so keep your own ROAS from ad platforms under a different name."
   }
 ]

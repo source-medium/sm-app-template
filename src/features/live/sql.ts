@@ -27,7 +27,7 @@ export function reader(name: keyof typeof readers.templates, relation: string) {
 }
 /**
  * What the lead chart can draw by hour, in its menu's order, and the metrics that get an hourly
- * sparkline: every simple Live metric, gross after discounts first, ad spend once (the summary's).
+ * sparkline: every simple Live metric, revenue before refunds first, ad spend once (the summary's).
  */
 export const PACING_METRICS = [
   "order_gross_revenue_after_discounts_summary",
@@ -36,6 +36,8 @@ export const PACING_METRICS = [
   "order_discounts_summary",
   "new_customer_order_count_summary",
   "repeat_customer_order_count_summary",
+  "new_customer_order_gross_revenue_after_discounts_summary",
+  "repeat_customer_order_gross_revenue_after_discounts_summary",
   "website_sessions_summary",
   "total_ad_spend_summary",
   "total_ad_impressions",

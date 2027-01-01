@@ -166,7 +166,17 @@ it("queries a store/date-scoped roster from both sources without the active chan
   expect(body.query).not.toContain("@channel");
 });
 it.each([
-  { view: "business", ratios: { mer: "5", net_revenue_per_order: "50", repeat_revenue_per_order: "" } },
+  {
+    view: "business",
+    ratios: {
+      mer: "5",
+      new_customer_mer: "3",
+      customer_acquisition_cost: "20",
+      new_customer_fraction_of_orders: "0.5",
+      net_revenue_per_order: "50",
+      repeat_revenue_per_order: "",
+    },
+  },
   // 20 of the 24 spent came with impressions or clicks, and 4 of the 6 conversions.
   { view: "platforms", ratios: { cpc: "2", cpm: "20", platform_cvr_fraction: "0.4", platform_cpo: "4" } },
 ])("exports the $view ratios the page shows beside their measures", async ({ view, ratios }) => {
@@ -177,6 +187,9 @@ it.each([
         revenue: "120",
         spend: "24",
         orders: "2.4",
+        first_revenue: "72",
+        first_orders: "1.2",
+        repeat_orders: "1.2",
         delivered_spend: "20",
         impressions: "1000",
         clicks: "10",

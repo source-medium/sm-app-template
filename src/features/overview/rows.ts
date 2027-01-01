@@ -67,6 +67,7 @@ export function toOverviewData(rows: OverviewRowData[]): OverviewData {
           first: { netRevenue: first.total_first_revenue, orders: first.total_first_orders },
           repeat: { netRevenue: first.total_repeat_revenue, orders: first.total_repeat_orders },
           total: { netRevenue: first.total_net_revenue, orders: first.total_order_count },
+          adSpend: first.total_ad_spend,
         }
       : null,
     days: rows.map((row) => ({

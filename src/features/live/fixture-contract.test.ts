@@ -14,15 +14,19 @@ it("keeps sample sales, spend, MER and running totals consistent per store", () 
     prior_week_value: "36",
   });
   expect(today.get("order_gross_revenue_after_discounts_summary")?.value).toBe("4200");
-  // New and repeat customers' orders add up to all orders, today and on each comparison day.
+  // New and repeat customers' orders and sales add up to the day's, today and on each comparison day.
   for (const field of ["value", "prior_day_value", "prior_week_value"] as const)
-    expect(
-      Number(today.get("new_customer_order_count_summary")?.[field]) +
-        Number(today.get("repeat_customer_order_count_summary")?.[field]),
-    ).toBe(Number(today.get("order_count_summary")?.[field]));
+    for (const metric of ["order_count_summary", "order_gross_revenue_after_discounts_summary"])
+      expect(
+        Number(today.get(`new_customer_${metric}`)?.[field]) + Number(today.get(`repeat_customer_${metric}`)?.[field]),
+      ).toBe(Number(today.get(metric)?.[field]));
   expect(today.get("order_discounts_summary")?.value).toBe("-400");
   expect(today.get("total_ad_spend_summary")?.value).toBe("600");
   expect(today.get("marketing_efficiency_ratio_gross_after_discounts_summary")?.value).toBe("7");
+  expect(Number(today.get("new_customer_order_share_summary")?.value)).toBeCloseTo(17 / 42, 6);
+  // All ad spend is the base of both new-customer ratios.
+  expect(today.get("marketing_efficiency_ratio_new_customers_gross_after_discounts_summary")?.value).toBe("2.5");
+  expect(Number(today.get("customer_acquisition_cost_summary")?.value)).toBeCloseTo(600 / 17, 6);
   expect(today.get("online_dtc_orders_per_website_session_summary")?.value).toBe("0.0175");
   const hours = sampleLiveHours(stores, now);
   const sales = hours.filter((row) => row.metric_name === "order_gross_revenue_after_discounts_summary");

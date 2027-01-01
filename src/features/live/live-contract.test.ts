@@ -305,7 +305,7 @@ it("draws the lead chart from the hourly read, and degrades cleanly when live_to
   });
   const { Pacing } = await import("./page");
   const chartHtml = renderToStaticMarkup(await Pacing({ storeId: "store-1", channel: "all", daysAgo: 7 }));
-  expect(chartHtml).toContain('data-agent-target="Gross after discounts so far"');
+  expect(chartHtml).toContain('data-agent-target="Revenue before refunds so far"');
   expect(chartHtml).toContain("Today against Dec 9 at the same time of day.");
   expect(chartHtml).not.toContain('data-slot="kpi-delta"');
 
@@ -359,7 +359,7 @@ it("draws the lead chart from the hourly read, and degrades cleanly when live_to
     ),
   });
   const mixedHtml = renderToStaticMarkup(await Pacing({ storeId: null, channel: "all", daysAgo: 7 }));
-  expect(mixedHtml).toContain('data-agent-target="Gross after discounts so far at store-1"');
+  expect(mixedHtml).toContain('data-agent-target="Revenue before refunds so far at store-1"');
   expect(mixedHtml).toContain("Live pacing is unavailable for store-2 right now.");
   expect(mixedHtml).not.toContain("arrive within the hour");
 
@@ -402,7 +402,7 @@ it("draws the lead chart from the hourly read, and degrades cleanly when live_to
     ),
   });
   const multiHtml = renderToStaticMarkup(await Pacing({ storeId: null, channel: "all", daysAgo: 7 }));
-  expect(multiHtml).toContain('data-agent-target="Gross after discounts so far at store-1"');
-  expect(multiHtml).toContain('data-agent-target="Gross after discounts so far at store-2"');
+  expect(multiHtml).toContain('data-agent-target="Revenue before refunds so far at store-1"');
+  expect(multiHtml).toContain('data-agent-target="Revenue before refunds so far at store-2"');
   expect(multiHtml.match(/name="live_metric"/g)).toHaveLength(1);
 });
