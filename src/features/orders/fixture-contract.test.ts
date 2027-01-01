@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sumDecimals, toUnits } from "@/lib/data/decimal";
+import { sumDecimals } from "@/lib/data/decimal";
 import { decodeRef, encodeRef, PAGE_SIZE, type OrderRef } from "./queries";
 import { sampleOrderDetail, sampleOrders } from "./sample";
 
@@ -42,25 +42,29 @@ describe("orders fixture contract", () => {
     }
   });
 
-  it("reads one order's details, with amounts that add up exactly", async () => {
-    const [order] = (await sampleOrders(FILTERS)).orders;
-    if (!order?.processedLocal) throw new Error("expected an order with processed date");
-    const detail = await sampleOrderDetail(FILTERS.storeId, { processedLocal: order.processedLocal, key: order.key });
-    expect(detail?.key).toBe(order.key);
-    expect(detail?.netRevenue).toBe(order.netRevenue);
-    if (detail && detail.isValidOrder) {
-      // net = gross - discounts - refunds, in exact decimal arithmetic.
-      const expected =
-        toUnits(detail.grossRevenue ?? "0") - toUnits(detail.discounts ?? "0") - toUnits(detail.refunds ?? "0");
-      expect(toUnits(detail.netRevenue ?? "0")).toBe(expected);
-      expect(sumDecimals([detail.netRevenue, detail.shipping, detail.taxes])).toBe(detail.totalRevenue);
+  it("reads order details with amounts that add up exactly, signed as the warehouse signs them", async () => {
+    const { orders } = await sampleOrders(FILTERS);
+    let discounted = 0;
+    let refunded = 0;
+    for (const order of orders) {
+      if (!order.processedLocal) throw new Error("expected an order with processed date");
+      const ref = { processedLocal: order.processedLocal, key: order.key };
+      const detail = await sampleOrderDetail(FILTERS.storeId, ref);
+      expect(detail?.key).toBe(order.key);
+      expect(detail?.netRevenue).toBe(order.netRevenue);
+      if (detail?.isValidOrder) {
+        // Discounts and refunds are negative, and the count of refunded items is not.
+        expect(sumDecimals([detail.grossRevenue, detail.discounts, detail.refunds])).toBe(detail.netRevenue);
+        expect(sumDecimals([detail.netRevenue, detail.shipping, detail.taxes])).toBe(detail.totalRevenue);
+        expect(detail.refundedItems).toBe(detail.refunds === "0" ? "0" : "1");
+        if (detail.discounts !== "0") discounted += 1;
+        if (detail.refunds !== "0") refunded += 1;
+      }
+      expect(await sampleOrderDetail(FILTERS.storeId, { ...ref, processedLocal: "2020-01-01T00:00:00" })).toBeNull();
+      expect(await sampleOrderDetail("sample-store-b", ref)).toBeNull();
     }
-    expect(
-      await sampleOrderDetail(FILTERS.storeId, { processedLocal: "2020-01-01T00:00:00", key: order.key }),
-    ).toBeNull();
-    expect(
-      await sampleOrderDetail("sample-store-b", { processedLocal: order.processedLocal, key: order.key }),
-    ).toBeNull();
+    expect(discounted).toBeGreaterThan(0);
+    expect(refunded).toBeGreaterThan(0);
   });
 
   it("round-trips the URL reference and ignores anything malformed", () => {

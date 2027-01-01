@@ -296,5 +296,19 @@
     "dependsOn": [],
     "verify": "Run pnpm install --frozen-lockfile, then pnpm audit --prod. Confirm es-toolkit is not listed and the Overview charts still draw.",
     "custom": "If you added or changed packages, keep your own lockfile and update es-toolkit in it to 1.53.1 or later."
+  },
+  {
+    "id": "order-items-refunded-sign",
+    "level": "recommended",
+    "why": "An order's details show one refunded item as 1. They used to show -1. Sample orders now show discounts and refunds as negative amounts, as real orders do.",
+    "files": [
+      "src/features/orders/rows.ts",
+      "src/lib/sample/orders.ts",
+      "src/features/orders/live-contract.test.ts",
+      "src/features/orders/fixture-contract.test.ts"
+    ],
+    "dependsOn": [],
+    "verify": "Run pnpm test src/features/orders. Open an order with a refund and check that Items refunded is not negative.",
+    "custom": "If you show order_refund_quantity anywhere else, put a minus sign in front of it: the warehouse stores refunded quantities as negative numbers."
   }
 ]
