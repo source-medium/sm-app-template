@@ -107,7 +107,7 @@ const stageDocument = (theme: TourTheme) => {
   <div id="ripple"></div>
   <svg id="cursor" viewBox="0 0 24 24"><path d="M4 2l15.5 11.2-6.9 1.1 4 7.2-3.3 1.7-3.9-7.3L4 21z"
     fill="#111" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>
-  <div id="end"><h1>Make it yours.</h1><p>Fifteen commerce reports. Your data, your code.</p><code>pnpm dev</code>
+  <div id="end"><h1>Make it yours.</h1><p>Commerce reports. Your data, your code.</p><code>pnpm dev</code>
     <p style="font-size:22px">Sample data works immediately.</p></div>`;
 };
 

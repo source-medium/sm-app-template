@@ -9,4 +9,3 @@ export const DATA_SOURCES = [
 ] as const;
 /** The page's destinations. Any other `tab`, such as Explore's previous name `metrics`, opens Explore. */
 export const DATA_TABS = ["explore", "fields", "health"] as const;
-export type DataTab = (typeof DATA_TABS)[number];

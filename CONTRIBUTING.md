@@ -97,13 +97,10 @@ Overview and save its `git diff` there.
 
 ## Releases
 
-No stable tag or GitHub release has been published yet. Follow the open gates
-in [release readiness](docs/maintainers/release-readiness.md) before claiming v1 readiness.
+No stable tag or GitHub release has been published yet. Close the
+[open gates](docs/maintainers/release-readiness.md#open-gates) before claiming v1 readiness, and
+run the [release checklist](docs/maintainers/release-readiness.md#release-checklist) before each release.
 Releases will be GitHub releases with semantic version tags. The release notes
 list every changed file that carries a "Template version" header, any change
 to configuration or the deploy flow, and the tested versions of Node.js,
 Next.js, vinext, cf, and the Workers compatibility date.
-Before a release: `pnpm check`, `pnpm test:e2e`, `pnpm test:secrets`,
-`pnpm build:cloudflare && pnpm smoke:worker`, a review of `pnpm audit` for
-anything that reaches the Worker bundle, and a scan of the repository for
-private URLs, customer identifiers, values, and credentials.
