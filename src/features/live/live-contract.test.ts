@@ -51,6 +51,8 @@ it("binds the contract readers to the stores with Live, keeps input in parameter
   const reads = fake.submitted().filter((body) => body.query.includes("@store_ids") && !isScope(body.query));
   expect(reads).toHaveLength(2);
   for (const body of reads) {
+    // The hosted data API caps the final SQL at 64 KiB, including store and channel bindings.
+    expect(Buffer.byteLength(body.query)).toBeLessThanOrEqual(64 * 1024);
     expect(body.query).not.toContain("store-1");
     expect(body.query).not.toContain("${");
     expect(body.query).toContain(LIVE_TABLE);
