@@ -1,6 +1,13 @@
 import { expect, test } from "@playwright/test";
 import definitions from "../../../contracts/dashboard-metrics-v1/definitions.json" with { type: "json" };
 import { expectNoSeriousA11yViolations } from "../../../e2e/helpers";
+import { explorerCatalog, matchesSearch } from "./catalog";
+
+/** How many metrics a search lists. Read from the contract, which SourceMedium extends. */
+const found = (query: string, model = "") =>
+  explorerCatalog(definitions.metrics).metrics.filter(
+    (metric) => matchesSearch(metric, query) && (!model || metric.underlying_model === model),
+  ).length;
 
 test("explore your data: find a metric, understand it, and open its report in three interactions", async ({ page }) => {
   const requests: string[] = [];
@@ -13,11 +20,10 @@ test("explore your data: find a metric, understand it, and open its report in th
   requests.length = 0;
   // 1. Search filters the loaded catalog locally and records the search in the URL.
   await page.getByLabel("Search metrics", { exact: true }).pressSequentially("net revenue");
-  // Revenue before and after refunds, the executive summary, average order value, and MER mention net revenue.
-  await expect(list.getByRole("listitem")).toHaveCount(5);
+  await expect(list.getByRole("listitem")).toHaveCount(found("net revenue"));
   await expect(page).toHaveURL(/q=net\+revenue/);
   // 2. Open the metric: plain meaning first, technical details on request.
-  await list.getByRole("button", { name: /Net Revenue \(Executive Summary\)/ }).click();
+  await list.getByRole("button", { name: /^Net Revenue \(Executive Summary\)/ }).click();
   const drawer = page.getByRole("dialog", { name: "Net Revenue (Executive Summary)" });
   await expect(drawer.getByText(/Net revenue on the sales-report basis/)).toBeVisible();
   await expect(drawer.getByText("order_net_revenue_summary", { exact: true })).toBeHidden();
@@ -31,12 +37,13 @@ test("explore your data: find a metric, understand it, and open its report in th
   await expect(page).toHaveURL(/\/overview\?store=sample-store-a/);
 });
 
-for (const { name, query, category, chip, count } of [
-  { name: "search", query: "order count", category: "", chip: "All categories", count: 5 },
-  { name: "category", query: "revenue", category: "obt_orders", chip: "Orders", count: 2 },
+for (const { name, query, category, chip } of [
+  { name: "search", query: "order count", category: "", chip: "All categories" },
+  { name: "category", query: "revenue", category: "obt_orders", chip: "Orders" },
 ]) {
   test(`explore your data: Back restores the URL's ${name} and matching results`, async ({ page }) => {
     await page.goto("/data?store=sample-store-a&q=revenue");
+    const count = found(query, category);
     const search = page.getByLabel("Search metrics", { exact: true });
     const chips = page.getByRole("group", { name: "Metric categories" });
     const items = page.getByRole("list", { name: "Published metrics" }).getByRole("listitem");
@@ -73,7 +80,7 @@ test("explore your data: categories, aliases, Vibe code, fields and health stay 
   // The bundled catalog predates published categories, so its models stand in as groups.
   const chips = page.getByRole("group", { name: "Metric categories" });
   await chips.getByRole("button", { name: "Ad performance" }).click();
-  await expect(list.getByRole("listitem")).toHaveCount(8);
+  await expect(list.getByRole("listitem")).toHaveCount(found("", "rpt_ad_performance_daily"));
   await expect(page).toHaveURL(/category=/);
   await page.getByLabel("Search metrics", { exact: true }).fill("ctr");
   await expect(list.getByRole("listitem")).toHaveCount(1);

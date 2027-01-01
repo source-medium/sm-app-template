@@ -37,6 +37,20 @@ type Shot = {
 const viewport = (page: Page) => Promise.resolve(page);
 const geography = { path: `/geography?${SCOPE}`, size: [1440, 1100] as [number, number], prepare: viewport };
 
+/** Cuts a long panel off just below `last`, so the picture ends on a whole row. */
+async function endAfter(panel: Locator, last: Locator): Promise<Locator> {
+  const [from, to] = await Promise.all([panel.boundingBox(), last.boundingBox()]);
+  if (!from || !to) throw new Error("The panel to picture did not open.");
+  await panel.evaluate(
+    (element, height) => {
+      element.style.height = `${height}px`;
+      element.style.overflow = "hidden";
+    },
+    to.y + to.height - from.y + 6,
+  );
+  return panel;
+}
+
 const SHOTS: Shot[] = [
   { name: "overview-light", path: `/overview?${SCOPE}`, prepare: viewport },
   { name: "overview-dark", path: `/overview?${SCOPE}`, theme: "dark", prepare: viewport },
@@ -51,17 +65,7 @@ const SHOTS: Shot[] = [
       await summary.first().click();
       const card = summary.first().locator("xpath=ancestor::*[@data-slot='card'][1]");
       // The full list runs for screens; stop after the grain, which follows the source and calculation.
-      const last = card.getByText("Grain", { exact: true }).locator("xpath=..");
-      const [from, to] = await Promise.all([card.boundingBox(), last.boundingBox()]);
-      if (!from || !to) throw new Error("The definition panel did not open.");
-      await card.evaluate(
-        (element, height) => {
-          element.style.height = `${height}px`;
-          element.style.overflow = "hidden";
-        },
-        to.y + to.height - from.y + 6,
-      );
-      return card;
+      return endAfter(card, card.getByText("Grain", { exact: true }).locator("xpath=.."));
     },
   },
   {
@@ -75,7 +79,7 @@ const SHOTS: Shot[] = [
         .getByRole("table", { name: "Orders, newest first" })
         .getByRole("link")
         .evaluateAll((links) => links.map((link) => (link as HTMLAnchorElement).href));
-      // The caption shows a winner with its UTMs beside survey evidence; not every order has both.
+      // The caption shows a winner with its UTMs; not every order has one.
       for (const order of orders) {
         await page.goto(order, { waitUntil: "networkidle" });
         const drawer = page.getByRole("dialog", { name: "Order details" });
@@ -83,12 +87,11 @@ const SHOTS: Shot[] = [
         const heading = drawer.getByRole("heading", { name: "Why attributed here?" });
         await heading.waitFor();
         const evidence = heading.locator("xpath=..");
-        const survey = evidence.getByText("Contextual survey / zero-party evidence");
-        const utm = evidence.getByText("raw_utm", { exact: true });
-        await evidence.getByText("Published primary winner").or(survey).first().waitFor();
-        if ((await survey.count()) && (await utm.count())) return evidence;
+        const winner = evidence.getByText("Published primary winner").locator("xpath=..");
+        await evidence.getByText("All evidence", { exact: true }).waitFor();
+        if (await winner.getByText("raw_utm", { exact: true }).count()) return endAfter(evidence, winner);
       }
-      throw new Error("No listed order has both a UTM winner and survey evidence.");
+      throw new Error("No listed order has a UTM winner.");
     },
   },
   {

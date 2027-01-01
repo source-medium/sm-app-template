@@ -157,7 +157,7 @@ status strip raises a finding for maintainer review instead of silently
 changing a number.
 
 <p>
-  <img src="docs/images/attribution.jpg" width="300" alt="Why attributed here? for one order: the published primary winner with its rank, marketing channel, canonical source and medium, and inference method, then contextual survey evidence listed separately.">
+  <img src="docs/images/attribution.jpg" width="300" alt="Why attributed here? for one order: the one source reports attribute it to beside the first and last touches the multi-touch models credit, then the published primary winner with its rank, marketing channel, canonical source and medium, and inference method.">
   <img src="docs/images/data.jpg" width="640" alt="Explore your data, searching for revenue with the Order Net Revenue drawer open: its plain-language definition, unit and source, View in Geography, Use in Vibe code, and technical details with the canonical name, calculation, published filter, time basis and grains.">
 </p>
 
