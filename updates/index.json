@@ -296,5 +296,14 @@
     "dependsOn": [],
     "verify": "Run pnpm install --frozen-lockfile, then pnpm audit --prod. Confirm es-toolkit is not listed and the Overview charts still draw.",
     "custom": "If you added or changed packages, keep your own lockfile and update es-toolkit in it to 1.53.1 or later."
+  },
+  {
+    "id": "new-customer-metrics",
+    "level": "recommended",
+    "why": "Adds the published definitions of new customer MER, CAC, new customer share of orders and new and repeat customer revenue, so Explore your data lists them and Live can read them. No number on an existing report changes.",
+    "files": ["contracts/dashboard-metrics-v1/definitions.json", "contracts/live-hourly-v1/readers.json"],
+    "dependsOn": [],
+    "verify": "Run pnpm schema rpt_live_executive_summary_hourly and check that it lists new_and_repeat_customer_order_count. Then run pnpm test src/features/live src/features/data and open Today (Live).",
+    "custom": "Copy both contract files whole. If your warehouse has Live but not that column yet, wait for its next delivery: the new Live queries read it."
   }
 ]
