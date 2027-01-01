@@ -13,10 +13,8 @@ workflow.
 
 ## SourceMedium maintainers
 
-SourceMedium maintainer cloud-agent setup (customer copies keep their own
-access): [docs/cloud-agents.md](docs/cloud-agents.md). Use the portable
-`python3 scripts/agent_env.py` bootstrap and the dedicated Observer or Operator
-environment; bootstrap must never invoke `doctor`.
+`.agent-env.json` tells SourceMedium's own cloud agents how to set up and check
+this repository. Customer copies do not need it.
 
 Merging to `main` publishes the template. Urchin follows `main` for hosted
 template apps (internal workspaces as canaries first, customers after their
