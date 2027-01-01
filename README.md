@@ -12,13 +12,12 @@ rework a view, or build your next report. The app and its source code are yours.
 [Open the demo](https://app-demo.sourcemedium.app/?utm_source=github&utm_medium=readme&utm_campaign=sm-app-template)
 
 <picture>
-  <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/images/overview-dark.jpg">
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/overview-light.jpg">
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/reel-dark.webp">
-  <img alt="A short tour of the app: see which ads earn their spend and how customers come back by cohort, then point at a card, ask your coding agent for a change, and see the new number appear on the Overview." src="docs/images/reel-light.webp" width="1440">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.jpg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/overview-light.jpg">
+  <img alt="The Overview report: net revenue with its change against the previous 28 days and the same period last year, which sales channels and factors moved it, then orders, ad spend and marketing efficiency." src="docs/images/overview-light.jpg" width="1440">
 </picture>
 
-_The tour and screenshots use the starter's sample data._
+_The screenshots use the starter's sample data._
 
 ## Use it hosted
 
