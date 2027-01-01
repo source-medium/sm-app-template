@@ -66,11 +66,16 @@ values carries a sparkline that opens its metric in the lead chart.
 **Revenue before refunds** is gross revenue minus discounts for every order
 placed, cancelled ones included. **Provisional MER** divides it by ad spend, and **New
 customer MER (gross)** is the same for new customers' orders. Customer
-acquisition cost is all ad spend divided by new customers' orders.
+acquisition cost is ad spend divided by new customers' orders. Today's ad spend is
+Meta, Google and TikTok Ads only. The daily reports count every ad platform, so a
+store that also spends elsewhere sees a higher MER and a lower acquisition cost
+today than on the finished day.
 
 Live tells new from repeat customers by the order's position in its customer's
 Shopify history. An order without one, such as one the TikTok Shop connection
-delivers, counts toward all orders and neither group.
+delivers, counts toward all orders and neither group. The daily reports count every
+order on a customer's first day as new, so today's new-customer figures can read
+slightly lower.
 
 Live uses one session source for each store and day. It prefers the GA4
 streaming export, then Audiense, then the GA4 Data API. For hours the Data API

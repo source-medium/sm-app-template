@@ -15,6 +15,7 @@ test("Live leads with today's sales over the pacing chart, then cards whose spar
   await expect(lead.getByText("$4,200.00", { exact: true })).toBeVisible();
   await expect(lead.getByText(/^Today against .+ at the same time of day\./)).toBeVisible();
   await expect(page.getByText("Provisional MER", { exact: true })).toBeVisible();
+  await expect(page.getByText(/^Today counts Meta, Google and TikTok Ads\./)).toBeVisible();
   await expect(page.getByText("7.00x", { exact: true })).toBeVisible();
   await expect(page.locator('[data-agent-target="New customer MER (gross)"]')).toContainText("2.50x");
   // Cards compare with the same local hours of the comparison day.

@@ -26,6 +26,9 @@ export function unclassified(mix: PurchaseMix | null): PurchaseMeasures {
   };
 }
 
+/** Orders that count toward neither group: Retail, Wholesale, and those whose customer the store does not know. */
+const NEITHER_GROUP = "Retail, Wholesale and orders without a known customer are in neither group.";
+
 /** New customers' part of the orders, what they brought in for all ad spend, and what each of their orders cost. */
 export function newCustomerRatios(mix: PurchaseMix | null) {
   const spend = decimalToNumber(mix?.adSpend ?? null);
@@ -51,6 +54,8 @@ export function OverviewPurchases({
   const money = formatMoneyIn(currency);
   const ratios = newCustomerRatios(current);
   const earlier = newCustomerRatios(previous);
+  // Orders were placed, but none by a customer counted as new or repeat: say why the figures are blank.
+  const noneCounted = Boolean(current?.total.orders) && !current?.first.orders && !current?.repeat.orders;
   const rows = (["first", "repeat", "unclassified"] as const).map((key) => {
     const measures = key === "unclassified" ? unclassified(current) : current?.[key];
     const baseline = key === "unclassified" ? unclassified(previous) : previous?.[key];
@@ -87,7 +92,7 @@ export function OverviewPurchases({
         <KpiCard
           compact
           label="New customer % of orders"
-          description="New-customer orders divided by new- and repeat-customer orders. It counts orders, not people."
+          description={`New-customer orders divided by new- and repeat-customer orders. It counts orders, not people. ${NEITHER_GROUP}`}
           value={formatPercent(ratios.share)}
           deltas={
             comparedTo
@@ -112,6 +117,11 @@ export function OverviewPurchases({
           deltas={comparedTo ? [kpiDelta(ratios.cac, earlier.cac, money, "lower", `vs ${comparedTo}`)] : undefined}
         />
       </div>
+      {noneCounted && (
+        <p className="text-sm text-muted-foreground">
+          None of these orders count as new or repeat purchases. {NEITHER_GROUP}
+        </p>
+      )}
       <DataTable
         caption="New vs repeat purchases"
         paginate={false}

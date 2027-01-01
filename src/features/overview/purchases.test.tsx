@@ -89,3 +89,20 @@ it("divides new customers' orders by both groups' and their revenue and orders w
   for (const label of ["New customer MER", "Customer acquisition cost"])
     expect(card(label).querySelector('[data-slot="kpi-value"]')).toHaveTextContent(EMPTY_VALUE);
 });
+
+it("says why the new-customer figures are blank when no order counts as new or repeat", () => {
+  const mix = (first: number, total: number) => ({
+    first: { netRevenue: "0", orders: first },
+    repeat: { netRevenue: "0", orders: 0 },
+    total: { netRevenue: "500", orders: total },
+    adSpend: "0",
+  });
+  const note = /None of these orders count as new or repeat purchases\. Retail, Wholesale/;
+  const { rerender } = render(<OverviewPurchases current={mix(0, 5)} previous={null} currency={null} />);
+  expect(screen.getByText(note)).toBeInTheDocument();
+  // One counted order, or no orders at all, needs no explanation.
+  for (const current of [mix(1, 5), mix(0, 0), null]) {
+    rerender(<OverviewPurchases current={current} previous={null} currency={null} />);
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+  }
+});

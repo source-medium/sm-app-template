@@ -216,11 +216,11 @@ export function BusinessTable({
           the full selection. Revenue before refunds is the published gross revenue after discounts. Refunds and
           discounts retain their published signs. Orders are published order measures across every selected sales
           channel. AOV is net revenue divided by orders. New and repeat figures are order measures, not unique
-          customers; classification may not cover every order. New customer % of orders is new purchase orders divided
-          by new and repeat purchase orders. MER uses net revenue. New customer MER divides new purchase revenue by all
-          ad spend, and CAC divides all ad spend by new purchase orders. Ratios use period sums; missing or zero
-          denominators stay blank. A number with a workspace definition is read whole for each period, and ratios divide
-          the numbers shown.
+          customers; Retail, Wholesale and orders without a known customer are in neither group. New customer % of
+          orders is new purchase orders divided by new and repeat purchase orders. MER uses net revenue. New customer
+          MER divides new purchase revenue by all ad spend, and CAC divides all ad spend by new purchase orders. Ratios
+          use period sums; missing or zero denominators stay blank. A number with a workspace definition is read whole
+          for each period, and ratios divide the numbers shown.
         </p>
       </Disclosure>
     </section>

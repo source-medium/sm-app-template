@@ -34,6 +34,9 @@ import { comparisonDate, liveDeltas } from "./comparison";
 export const metadata: Metadata = { title: "Today (Live)" };
 const FAMILIES: Family[] = ["orders", "sessions", "ads"];
 const headings = { orders: "Sales", sessions: "Sessions", ads: "Advertising" };
+/** Live reads three ad platforms; the daily reports count them all, so today's ratios can differ from the finished day's. */
+const ADS_COVERAGE =
+  "Today counts Meta, Google and TikTok Ads. Spend on other ad platforms arrives with the daily reports, so today's MER can read higher and acquisition cost lower than the finished day's.";
 
 type LiveCard = { metric: string; label: string; better: Polarity };
 
@@ -428,7 +431,7 @@ export default async function LivePage({ searchParams }: { searchParams: Promise
             </section>
             {FAMILIES.map((family) => (
               <section key={family} className="flex flex-col gap-3">
-                <SectionHeader title={headings[family]} />
+                <SectionHeader title={headings[family]} description={family === "ads" ? ADS_COVERAGE : undefined} />
                 <SectionBoundary heading={headings[family]} key={`${family}-${storeId}-${daysAgo}-${selectedChannel}`}>
                   <Suspense fallback={<LoadingState variant="kpis" label={`Loading ${headings[family]}`} />}>
                     <DataRegion
