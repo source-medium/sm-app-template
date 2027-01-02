@@ -73,7 +73,9 @@ today than on the finished day.
 
 Live tells new from repeat customers by the order's position in its customer's
 Shopify history. An order without one, such as one the TikTok Shop connection
-delivers, counts toward all orders and neither group. The daily reports count every
+delivers, counts toward all orders and neither group. When no order has one, and on
+Retail and Wholesale, which these figures do not cover, each new and repeat customer
+card says why it has no number. The daily reports count every
 order on a customer's first day as new, so today's new-customer figures can read
 slightly lower.
 
@@ -86,9 +88,10 @@ week, once the section is ready: sales as the daily build settled them (Live's
 own until it has), ads and sessions from the same hourly sources. **About these
 numbers**, once per page, says when each store's numbers were built and
 captured. When a store's last build is more than three hours old, its numbers
-still show, marked as delayed with the time they are from. The sales channel filter narrows every
-section, as on Overview: ads count toward the channel they are named for, and
-all sessions belong to Online DTC. **All stores** (`?scope=all`) shows one block per
+still show, marked as delayed with the time they are from. If it stopped before
+today began, the page shows no numbers and says they are delayed. The sales
+channel filter narrows every section, as on Overview: ads count toward the
+channel they are named for, and all sessions belong to Online DTC. **All stores** (`?scope=all`) shows one block per
 store with no totals, and names the stores that have no Live. Live queries are
 cached for at most 60 seconds, never across a build, and the page refreshes
 itself. It has no date range or download.

@@ -29,7 +29,7 @@ import { getLiveHours, getLiveToday } from "./queries";
 import type { LiveHourRow, LiveMetricRow } from "./rows";
 import { requireViewer } from "@/lib/auth/require-viewer";
 import { LiveRefresh } from "./refresh";
-import { liveDelayedLine, liveNeedsSource, livePacingEmptyMessage, liveStatusLine } from "./status";
+import { liveCardReason, liveDelayedLine, liveNeedsSource, livePacingEmptyMessage, liveStatusLine } from "./status";
 import { comparisonDate, liveDeltas } from "./comparison";
 export const metadata: Metadata = { title: "Today (Live)" };
 const FAMILIES: Family[] = ["orders", "sessions", "ads"];
@@ -92,9 +92,6 @@ const cardByMetric = new Map([leadCard, ...Object.values(liveCards).flat()].map(
 /** A published Live value in its contract format and the row's own currency. */
 const formatLive = (metricName: string, value: string | null, currency: string | null) =>
   formatMetricValue(value, liveMetrics.get(metricName)?.value_format as ValueFormat, undefined, currency);
-
-/** A store with Live but no row today yet: its first build of the day has not landed. */
-const notYetCaptured = { state: "unavailable", reason: "not_yet_captured" };
 
 /** The lead chart's section; each card's sparkline opens its metric there. */
 const LEAD_ID = "live-pacing";
@@ -213,10 +210,16 @@ export async function Pacing({
   const grouped = panels.filter((panel) => panel.date).length > 1 && panels.some((panel) => panel.metrics.length > 1);
   const charts = panels.map(({ store, todayRows, metrics, date, final }) => {
     if (!date) {
-      const orderStatus = today
-        ? (todayRows.find((row) => row.metric_name === liveCards.orders[0]?.metric) ?? notYetCaptured)
-        : { state: "ready", reason: null };
-      return <p key={store.id}>{livePacingEmptyMessage(store.label, orderStatus)}</p>;
+      const lead = todayRows.find((row) => row.metric_name === liveCards.orders[0]?.metric);
+      return (
+        <p key={store.id}>
+          {livePacingEmptyMessage(
+            store.label,
+            lead ?? { state: "ready", reason: null },
+            lead ? liveDelayedLine(lead) : null,
+          )}
+        </p>
+      );
     }
     return (
       <div key={store.id} className="space-y-4">
@@ -251,7 +254,7 @@ export async function Pacing({
 }
 
 /** One store's section: compact cards, each simple metric with its hourly sparkline, then the section's status. */
-function FamilyBlock({
+export function FamilyBlock({
   family,
   rows,
   hours,
@@ -265,8 +268,8 @@ function FamilyBlock({
   const shown = liveCards[family];
   const byMetric = new Map(rows.map((row) => [row.metric_name, row]));
   const lead = shown[0] && byMetric.get(shown[0].metric);
-  const status = lead ?? notYetCaptured;
-  const delayed = lead?.state === "ready" ? liveDelayedLine(lead) : null;
+  const status = lead ?? { state: "unavailable", reason: null };
+  const delayed = lead ? liveDelayedLine(lead) : null;
   return (
     <>
       {/* A family with nothing to show says why, without a card of dashes. */}
@@ -289,6 +292,7 @@ function FamilyBlock({
                 compact
                 label={card.label}
                 value={format(row?.value ?? null)}
+                period={liveCardReason(row)}
                 description={liveMetrics.get(card.metric)?.description}
                 deltas={row ? liveDeltas(row, format, card.better, daysAgo) : undefined}
                 trend={
@@ -308,10 +312,10 @@ function FamilyBlock({
       {/* On screen only when it changes how the numbers read. */}
       {(status.state !== "ready" || liveNeedsSource(status)) && (
         <p className={liveNeedsSource(status) ? "text-sm" : "text-sm text-muted-foreground"}>
-          {liveStatusLine(family, status)}
+          {liveStatusLine(family, status, delayed)}
         </p>
       )}
-      {delayed && <p className="text-sm">{delayed}</p>}
+      {delayed && status.state === "ready" && <p className="text-sm">{delayed}</p>}
     </>
   );
 }
@@ -326,7 +330,7 @@ function AboutLive({ data, all }: { data: Awaited<ReturnType<typeof loadToday>> 
           const row = data.rows.find(
             (item) => item.sm_store_id === store.id && item.metric_name === liveCards[family][0]?.metric,
           );
-          // A family with no source, or no row yet, has no freshness to describe.
+          // A family with no source has no freshness to describe.
           return row && !liveNeedsSource(row) ? [{ family, row }] : [];
         });
         const built = leads[0]?.row.table_built_at.iso;
