@@ -128,7 +128,8 @@ For a report that reads data, follow these steps.
    passes `missing={missingSection?.(key, heading)}` to each section's `DataRegion`.
 4. Wrap each data region in `<Suspense key={…the filters it reads…} fallback={<LoadingState …/>}>`
    and `<DataRegion timestamp={timeZone}>` (from the `ReportPage` context), so it
-   has loading, empty, error, and incompatible-schema states. In a report of
+   has loading, empty, error, and incompatible-schema states. One that shows something even without rows,
+   such as a table naming every store, also passes `hasRows`, so a store missing the report's data sees only the notice. In a report of
    several sections, wrap each in `<SectionBoundary key={…the filters it reads…} heading>` so one failure stays in its section; the key lets new filters retry it (Next resets a caught error only on a new pathname) and remounts the Suspense inside, which then needs no key of its own. A bounded aggregate view may opt into `maxDays={appConfig.summaryMaxDays}`; pass the same maximum to its `csvExport`. Keep detail views at the shorter default. A view with no date
    range (current state, such as inventory) passes `dates={false}` to `ReportPage`.
    **About this data** lists each `KpiCard description`; mark any other metric

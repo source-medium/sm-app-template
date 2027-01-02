@@ -7,8 +7,8 @@
  * configuration) is rethrown to the nearest error boundary: a report section
  * wraps its region in SectionBoundary so one failure stays in that section.
  *
- * Loaded rows show at once. An empty or failed region first waits to hear
- * whether the store lacks the whole report's data, whose notice then replaces it.
+ * Loaded rows show at once. A region that failed or found no rows first waits to
+ * hear whether the store lacks the whole report's data, whose notice then replaces it.
  */
 import { WarehouseError } from "@/lib/data/warehouse-error";
 import { requireViewer } from "@/lib/auth/require-viewer";
@@ -27,6 +27,7 @@ export type RegionMissing = {
 export async function DataRegion<T>({
   load,
   isEmpty,
+  hasRows = (data) => !isEmpty(data),
   emptyMessage,
   emptyAction,
   timestamp,
@@ -38,6 +39,11 @@ export async function DataRegion<T>({
 }: {
   load: () => Promise<T>;
   isEmpty: (data: T) => boolean;
+  /**
+   * Whether the load found any rows, for a region that shows something even without them, such as a table
+   * naming every store. Otherwise the region counts as having rows whenever it is not empty.
+   */
+  hasRows?: (data: T) => boolean;
   emptyMessage: string;
   /** A link that widens or clears the filter behind an empty result. */
   emptyAction?: { href: string; label: string };
@@ -87,7 +93,7 @@ export async function DataRegion<T>({
     );
   }
   const empty = isEmpty(data);
-  if (empty && (await reportMissing())) return null;
+  if (!hasRows(data) && (await reportMissing())) return null;
   const unavailable = empty ? await missing : null;
   if (unavailable) return unavailable.notice;
   // Stamp only successful loads, including empty results, after every query and decoder finishes.

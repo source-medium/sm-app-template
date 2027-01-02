@@ -56,6 +56,7 @@ export default async function StoresPage({ searchParams }: { searchParams: Promi
               timestamp={timeZone}
               load={() => getStoreComparison(filters.range, planRanges(plan))}
               isEmpty={(data) => !data.length}
+              hasRows={(data) => data.some((row) => row.summary)}
               emptyMessage="No stores are available yet."
             >
               {(data) => {
