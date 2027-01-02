@@ -385,5 +385,22 @@
     "dependsOn": [],
     "verify": "Run pnpm test tests/unit/report-streaming.test.ts tests/components/sidebar-hydration.test.tsx. Open a report on a phone and check that nothing flickers, then open one the store has no data for and check that it shows a single notice.",
     "custom": "Take the sidebar and the report files together: without the sidebar change, phones can redraw a report while it loads. Put your own sections in DataRegion, so an empty one waits for the notice instead of showing its own message first. Give hasRows to a section that shows something even without rows."
+  },
+  {
+    "id": "live-unknown-customers",
+    "level": "recommended",
+    "why": "Today (Live) showed 0 for new and repeat customer orders, revenue, New customer MER and customer acquisition cost when it could not know them: on TikTok Shop, Retail and Wholesale. Those cards now have no number and say why. When the hourly update stopped before midnight, the page promised today's first numbers within the hour. It now says they are delayed.",
+    "files": [
+      "contracts/live-hourly-v1/readers.json",
+      "src/features/live/page.tsx",
+      "src/features/live/status.ts",
+      "src/features/live/status.test.ts",
+      "src/features/live/live-contract.test.ts",
+      "docs/reports.md",
+      "docs/reconciliation.md"
+    ],
+    "dependsOn": ["new-customer-mer", "live-query-size"],
+    "verify": "Run pnpm test src/features/live. Open Today (Live) in a hosted preview and choose Retail as the sales channel: New customer orders, New customer MER (gross) and Customer acquisition cost show a dash and say they cover consumer channels only, while Orders and Ad spend still show.",
+    "custom": "Copy the reader contract whole. If you added your own card for a new or repeat customer metric, pass period={liveCardReason(row)} to it so it says why it has no number."
   }
 ]

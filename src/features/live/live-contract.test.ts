@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import type { ReactElement } from "react";
 import { appConfig } from "@/app.config";
 import { VALUE_FORMATS } from "@/lib/metric-binding";
+import type { LiveMetricRow } from "./rows";
 import { LIVE_TABLE, PACING_METRICS, liveMetrics, liveReaders } from "./sql";
 
 // The lead chart's measure menu reads the URL; a server render has none.
@@ -185,18 +186,62 @@ it("ignores ?scope=all on a fixed-store deployment and suppresses Core dictionar
   expect(multiEl.props.showDataStatus).toBe(false);
 });
 
+/** A `reader_today` row, built `hoursAgo`. */
+const todayRow = (metric_name: string, hoursAgo: number, row: Partial<LiveMetricRow>) => ({
+  sm_store_id: "store-1",
+  date: "2026-12-16",
+  store_timezone: "America/New_York",
+  store_currency_code: "USD",
+  table_built_at: { iso: new Date(Date.now() - hoursAgo * 3600000).toISOString() } as LiveMetricRow["table_built_at"],
+  metric_name,
+  value: null,
+  state: "unavailable",
+  reason: null,
+  captured_through: null,
+  prior_day_value: null,
+  prior_week_value: null,
+  ...row,
+});
+
+it("says why a card alone has no value, and that a stopped build is delayed before today's first numbers", async () => {
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { FamilyBlock } = await import("./page");
+  const render = (rows: LiveMetricRow[]) =>
+    renderToStaticMarkup(FamilyBlock({ family: "orders", rows, hours: undefined, daysAgo: 7 }));
+  const cards = render([
+    todayRow("order_count_summary", 0, { value: "50", state: "ready" }),
+    todayRow("new_customer_order_count_summary", 0, { reason: "customers_unknown" }),
+  ]);
+  expect(cards).toContain(">50<");
+  expect(cards.match(/Today&#x27;s orders don&#x27;t say whether their customers are new or repeat\./g)).toHaveLength(
+    1,
+  );
+  const waiting = (hoursAgo: number) =>
+    render([todayRow("order_count_summary", hoursAgo, { reason: "not_yet_captured" })]);
+  expect(waiting(1)).toContain("Today&#x27;s first numbers arrive within the hour.");
+  expect(waiting(10)).toContain("Live numbers are delayed. They resume with the next hourly update.");
+  expect(waiting(10)).not.toContain("within the hour");
+  // A store the readers give nothing for promises nothing.
+  expect(render([])).not.toContain("within the hour");
+});
+
 it("renders accurate pacing empty copy when hourly rows are unavailable", async () => {
   const { renderToStaticMarkup } = await import("react-dom/server");
-  for (const [reason, expectedText] of [
-    ["no_source", "Live pacing for store-1 is unavailable. Needs Shopify connected in SourceMedium."],
-    ["not_yet_captured", "Today&#x27;s first hours for store-1 arrive within the hour."],
+  const micros = (hoursAgo: number) => String(BigInt(Date.now() - hoursAgo * 3600000) * 1000n);
+  for (const [reason, builtAt, expectedText] of [
+    ["no_source", micros(0), "Live pacing for store-1 is unavailable. Needs Shopify connected in SourceMedium."],
+    ["not_yet_captured", micros(0), "Today&#x27;s first hours for store-1 arrive within the hour."],
+    [
+      "not_yet_captured",
+      micros(10),
+      "Live pacing for store-1: Unavailable · Live numbers are delayed. They resume with the next hourly update.",
+    ],
   ] as const) {
     await goLive({
       submit: withStores(
         (call) => {
           const query = (call.body as { query: string }).query;
-          if (isScope(query))
-            return rowsResponse(scopeFields, [{ sm_store_id: "store-1", built_at: "1765900000000000" }]);
+          if (isScope(query)) return rowsResponse(scopeFields, [{ sm_store_id: "store-1", built_at: builtAt }]);
           if (query.includes("cumulative_value")) return rowsResponse([], []);
           return rowsResponse(todayFields, [
             {
@@ -204,7 +249,7 @@ it("renders accurate pacing empty copy when hourly rows are unavailable", async 
               date: "2026-12-16",
               store_timezone: "America/New_York",
               store_currency_code: "USD",
-              table_built_at: "1765900000000000",
+              table_built_at: builtAt,
               metric_name: "order_count_summary",
               value: null,
               state: "unavailable",
@@ -222,7 +267,7 @@ it("renders accurate pacing empty copy when hourly rows are unavailable", async 
     const html = renderToStaticMarkup(await Pacing({ storeId: "store-1", channel: "all", daysAgo: 7 }));
     expect(html).toContain(expectedText);
     expect(html).not.toContain("so far");
-    if (reason !== "not_yet_captured") expect(html).not.toContain("arrive within the hour");
+    expect(html.includes("arrive within the hour")).toBe(expectedText.includes("arrive within the hour"));
   }
 });
 

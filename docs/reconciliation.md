@@ -102,8 +102,7 @@ close them.
 - Summary order measures count valid [sales
   channels](data.md#sales-channels-and-ad-platforms) only and spend counts every
   row; record the same definition in the reference.
-- Unique customer totals are not additive across periods or channel groups; CAC
-  needs a separately reviewed customer denominator.
+- Unique customer totals are not additive across periods or channel groups.
 - Revenue before refunds is published gross revenue after discounts. MER uses
   store net revenue. Platform revenue and conversions add platform claims, which
   can overlap and are not deduplicated store sales.
