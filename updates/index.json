@@ -361,5 +361,29 @@
     "dependsOn": ["new-customer-metrics"],
     "verify": "Run pnpm test src/features/live. Open Today (Live) in a hosted preview, select a channel and check the totals against yesterday and last week.",
     "custom": "Copy the reader contract whole. Keep custom filters in your query wrapper and check the size of the final SQL with those filters applied."
+  },
+  {
+    "id": "report-opens-first",
+    "level": "recommended",
+    "why": "Reports open faster, most of all the first time someone opens one that day. Each section now shows its figures as soon as they load. Before, the whole page stayed blank until the app had checked that the store has the report's data.",
+    "files": [
+      "src/components/patterns/data-region.tsx",
+      "src/components/shell/gated-body.tsx",
+      "src/components/shell/report-body.tsx",
+      "src/components/shell/report-page.tsx",
+      "src/components/shell/top-bar.tsx",
+      "src/components/ui/sidebar.tsx",
+      "src/features/creatives/page.tsx",
+      "src/features/paid-marketing/page.tsx",
+      "src/features/stores/page.tsx",
+      "src/hooks/use-mobile.ts",
+      "src/lib/data/report-miss.server.ts",
+      "tests/components/sidebar-hydration.test.tsx",
+      "tests/unit/report-streaming.test.ts"
+    ],
+    "renames": [["src/components/shell/gated-body.tsx", "src/components/shell/report-body.tsx"]],
+    "dependsOn": [],
+    "verify": "Run pnpm test tests/unit/report-streaming.test.ts tests/components/sidebar-hydration.test.tsx. Open a report on a phone and check that nothing flickers, then open one the store has no data for and check that it shows a single notice.",
+    "custom": "Take the sidebar and the report files together: without the sidebar change, phones can redraw a report while it loads. Put your own sections in DataRegion, so an empty one waits for the notice instead of showing its own message first. Give hasRows to a section that shows something even without rows."
   }
 ]

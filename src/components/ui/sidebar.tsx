@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import PanelLeftIcon from "lucide-react/icons/panel-left";
 import { Slot } from "radix-ui";
 
-import { useIsMobile } from "@/hooks/use-mobile";
+import { isMobileViewport, useIsMobile } from "@/hooks/use-mobile";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -27,19 +27,21 @@ type SidebarContextProps = {
   state: "expanded" | "collapsed";
   openMobile: boolean;
   setOpenMobile: (open: boolean) => void;
-  isMobile: boolean;
   toggleSidebar: () => void;
 };
 
+// The provider wraps the report, and a phone is only known after hydration. Were that in the context, every
+// phone would change it while the report still streams, and React would discard the server's HTML and redraw it.
 const SidebarContext = React.createContext<SidebarContextProps | null>(null);
 
 function useSidebar() {
   const context = React.useContext(SidebarContext);
+  const isMobile = useIsMobile();
   if (!context) {
     throw new Error("useSidebar must be used within a SidebarProvider.");
   }
 
-  return context;
+  return { ...context, isMobile };
 }
 
 function SidebarProvider({
@@ -56,7 +58,6 @@ function SidebarProvider({
   onOpenChange?: (open: boolean) => void;
 }) {
   useDocumentNonce();
-  const isMobile = useIsMobile();
   const [openMobile, setOpenMobile] = React.useState(false);
 
   // This is the internal state of the sidebar.
@@ -77,8 +78,8 @@ function SidebarProvider({
 
   // Helper to toggle the sidebar.
   const toggleSidebar = React.useCallback(() => {
-    return isMobile ? setOpenMobile((open) => !open) : setOpen((open) => !open);
-  }, [isMobile, setOpen, setOpenMobile]);
+    return isMobileViewport() ? setOpenMobile((open) => !open) : setOpen((open) => !open);
+  }, [setOpen, setOpenMobile]);
 
   // Adds a keyboard shortcut to toggle the sidebar.
   React.useEffect(() => {
@@ -100,12 +101,11 @@ function SidebarProvider({
   const contextValue = React.useMemo<SidebarContextProps>(
     () => ({
       state,
-      isMobile,
       openMobile,
       setOpenMobile,
       toggleSidebar,
     }),
-    [state, isMobile, openMobile, setOpenMobile, toggleSidebar],
+    [state, openMobile, setOpenMobile, toggleSidebar],
   );
 
   return (

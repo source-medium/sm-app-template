@@ -301,6 +301,21 @@ test("a bookmarked date preset keeps rolling through other choices until the dat
   expect(new URL(page.url()).searchParams.has("range")).toBe(false);
 });
 
+const checkedReport = appConfig.nav.find((item) => item.requirement && item.scope !== "all-stores");
+
+test("a store without a report's data sees one notice in its place, until it switches to a store that has it", async ({
+  page,
+}) => {
+  test.skip(!checkedReport, "No report names one source it needs.");
+  await page.goto(`${checkedReport?.href}?store=sample-store-c`);
+  const report = page.locator("#report");
+  await expect(report.getByRole("heading", { level: 2 })).toHaveText([`${checkedReport?.dataNeeded} is missing`]);
+  await expect(report.getByText("Synthetic sample data for demonstration")).toBeHidden();
+  await switchStore(page, "sample-store-a");
+  await expect(report.getByText("Synthetic sample data for demonstration")).toBeVisible();
+  await expect(report.getByText(`${checkedReport?.dataNeeded} is missing`)).toHaveCount(0);
+});
+
 test("the first Tab reaches a skip link that moves focus to the report", async ({ page }) => {
   await page.goto(home);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
