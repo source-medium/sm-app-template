@@ -352,5 +352,14 @@
     "dependsOn": ["live-delayed-numbers", "new-customer-metrics"],
     "verify": "Run pnpm test src/features/live src/features/overview src/features/performance tests/unit/dashboard-workspace.test.ts. Open Today (Live) and check that New customer MER (gross), Customer acquisition cost and New customer % of orders show a number for a store with orders and ad spend.",
     "custom": "New customer MER is new-customer net revenue divided by all ad spend, so keep your own ROAS from ad platforms under a different name."
+  },
+  {
+    "id": "live-query-size",
+    "level": "recommended",
+    "why": "Today (Live) could fail to load and block preview checks because its query exceeded the hosted data API's 64 KiB limit. The shorter queries keep the same metrics and comparisons.",
+    "files": ["contracts/live-hourly-v1/readers.json", "src/features/live/live-contract.test.ts"],
+    "dependsOn": ["new-customer-metrics"],
+    "verify": "Run pnpm test src/features/live. Open Today (Live) in a hosted preview, select a channel and check the totals against yesterday and last week.",
+    "custom": "Copy the reader contract whole. Keep custom filters in your query wrapper and check the size of the final SQL with those filters applied."
   }
 ]
