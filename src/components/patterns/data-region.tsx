@@ -6,9 +6,13 @@
  * the copy is never redacted. Anything else (a bug, a denied viewer, bad
  * configuration) is rethrown to the nearest error boundary: a report section
  * wraps its region in SectionBoundary so one failure stays in that section.
+ *
+ * Loaded rows show at once. An empty or failed region first waits to hear
+ * whether the store lacks the whole report's data, whose notice then replaces it.
  */
 import { WarehouseError } from "@/lib/data/warehouse-error";
 import { requireViewer } from "@/lib/auth/require-viewer";
+import { reportMissing } from "@/lib/data/report-miss.server";
 import { formatInstant } from "@/lib/format";
 import { CachedFrom } from "./cached-results-note";
 import { EmptyState, WarehouseErrorState } from "./data-states";
@@ -64,6 +68,7 @@ export async function DataRegion<T>({
     data = await load();
   } catch (error) {
     if (!(error instanceof WarehouseError)) throw error;
+    if (await reportMissing()) return null;
     const unavailable = await missing;
     if (unavailable?.absent) return unavailable.notice;
     const failure = (
@@ -82,6 +87,7 @@ export async function DataRegion<T>({
     );
   }
   const empty = isEmpty(data);
+  if (empty && (await reportMissing())) return null;
   const unavailable = empty ? await missing : null;
   if (unavailable) return unavailable.notice;
   // Stamp only successful loads, including empty results, after every query and decoder finishes.
