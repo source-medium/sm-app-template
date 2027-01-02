@@ -22,10 +22,10 @@ import { DataStatus, PendingDataStatus } from "./data-status";
  * trip. Otherwise the page first waits for the list.
  *
  * Whether the store publishes the report's data is checked beside those
- * queries, never before them: the body's queries start with the page, and
- * only the choice between the body and a confirmed miss waits for the check
- * (see GatedBody). The check covers this report alone; the navigation's
- * checks for every other report do not hold up its body.
+ * queries and holds up none of them: a section shows its rows as they arrive,
+ * and only an empty or failed one waits for the check, in case the whole view
+ * is missing (see ReportBody). The check covers this report alone; the
+ * navigation's checks for every other report do not hold up its body.
  */
 import { EmptyState, ErrorState, WarehouseErrorState } from "@/components/patterns/data-states";
 import { isPublicDemoVisitor } from "@/lib/auth/authenticate";
@@ -51,7 +51,8 @@ import type { ReportSource } from "@/lib/report-data";
 import { ReportFilterBar } from "./report-filter-bar";
 import { ReportHeader } from "./report-header";
 import { ReportBusy, ReportNavigationProvider } from "./report-navigation";
-import { GatedBody } from "./gated-body";
+import { ReportBody } from "./report-body";
+import { setReportMissing } from "@/lib/data/report-miss.server";
 import { STANDARD_DEFINITIONS_NOTE } from "@/lib/data/workspace-metrics";
 
 /**
@@ -340,6 +341,15 @@ export async function ReportPage({
     dataStatus,
     publicDemo,
   };
+  const miss = checked ? viewMiss(issue || !confirmEmpty ? undefined : () => confirmEmpty(context)) : null;
+  // A failed check hides nothing. Handled here so a report whose sections all have rows leaves no unhandled failure.
+  if (miss)
+    setReportMissing(
+      miss.then(
+        (notice) => notice !== null,
+        () => false,
+      ),
+    );
   const body = (
     <>
       {!dataStatusAfterControls && dataStatus}
@@ -415,15 +425,7 @@ export async function ReportPage({
           allStores={allStores}
           fixedStore={fixedStore}
         />
-        <ReportBusy>
-          {checked ? (
-            <GatedBody miss={viewMiss(issue || !confirmEmpty ? undefined : () => confirmEmpty(context))}>
-              {body}
-            </GatedBody>
-          ) : (
-            body
-          )}
-        </ReportBusy>
+        <ReportBusy>{miss ? <ReportBody miss={miss}>{body}</ReportBody> : body}</ReportBusy>
       </div>
     </ReportNavigationProvider>
   );

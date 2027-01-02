@@ -179,6 +179,7 @@ export default async function PaidMarketingPage({ searchParams }: { searchParams
                     showSampleTimestamp={false}
                     load={() => totals}
                     isEmpty={() => false}
+                    hasRows={(summary) => summary.totals !== null}
                     emptyMessage="This store has no ad delivery in the selected dates."
                   >
                     {async (summary) => (

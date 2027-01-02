@@ -353,6 +353,7 @@ export default async function CreativesPage({ searchParams }: { searchParams: Pr
                       timestamp={false}
                       load={loadSummary}
                       isEmpty={() => false}
+                      hasRows={(summary) => summary.totals !== null || summary.uncoveredSpend !== null}
                       emptyMessage="No ad creatives match this store, ad platform, and date range."
                     >
                       {async (summary) => (
@@ -484,6 +485,7 @@ export default async function CreativesPage({ searchParams }: { searchParams: Pr
                     timestamp={timeZone}
                     load={loadFinalSummary}
                     isEmpty={() => false}
+                    hasRows={(summary) => summary !== null && summary.totals !== null}
                     emptyMessage="No ad creatives match this store, ad platform, and date range."
                   >
                     {async (summary) =>

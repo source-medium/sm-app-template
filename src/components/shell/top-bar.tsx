@@ -39,10 +39,13 @@ export function TopBar({ mode, viewer }: { mode: "sample" | "live"; viewer: View
           </span>
         </a>
       </Button>
-      {/* Keep the store legible below the navigation on narrow screens. */}
+      {/*
+        Keep the store legible below the navigation on narrow screens. The browser fills this in,
+        so a report holds its row open and nothing below moves when the store appears.
+      */}
       <div
         id={STORE_SWITCHER_SLOT}
-        className="order-last min-w-0 basis-full lg:order-none lg:min-w-52 lg:flex-1 lg:basis-auto"
+        className="order-last min-w-0 basis-full max-lg:group-has-[#report-filters]/sidebar-wrapper:min-h-11 lg:order-none lg:min-w-52 lg:flex-1 lg:basis-auto"
       />
       <div className="ml-auto flex min-w-0 items-center justify-end gap-2 sm:flex-1 sm:gap-3 lg:flex-initial">
         {viewer.kind === "access" && (

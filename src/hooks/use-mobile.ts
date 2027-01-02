@@ -9,11 +9,10 @@ function subscribe(onChange: () => void) {
   return () => mql.removeEventListener("change", onChange);
 }
 
+/** The live answer, for an event handler. */
+export const isMobileViewport = () => window.matchMedia(QUERY).matches;
+
 /** False on the server and during hydration, then the live media-query result. */
 export function useIsMobile() {
-  return React.useSyncExternalStore(
-    subscribe,
-    () => window.matchMedia(QUERY).matches,
-    () => false,
-  );
+  return React.useSyncExternalStore(subscribe, isMobileViewport, () => false);
 }
